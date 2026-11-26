@@ -36,11 +36,25 @@ pub fn default_maker() -> Arc<dyn PromptMaker> {
     }
 }
 
-/// Free the encoder's video memory before a render, so the engine's main model fits on a 4 GB
-/// card. The next dropped clip loads the encoder again.
-pub fn release() {
+/// Free the encoder's video memory before a render, so the main model fits on a 4 GB card.
+/// The next dropped clip loads the encoder again.
+///
+/// The call waits until the encoder thread has dropped its model, so a render that follows
+/// finds the memory free. A failure says what the user can do.
+pub fn release() -> Result<(), String> {
     #[cfg(feature = "cuda-kernels")]
-    jeuvoice_omnivoice::audio_encode::release_encoder();
+    {
+        jeuvoice_omnivoice::audio_encode::release_encoder().map_err(|e| {
+            crate::i18n::trf!(
+                "The graphics card could not be freed before the render: {e}",
+                "Seslendirmeden önce ekran kartı boşaltılamadı: {e}"
+            )
+        })
+    }
+    #[cfg(not(feature = "cuda-kernels"))]
+    {
+        Ok(())
+    }
 }
 
 /// The Rust encoder on the first graphics card.

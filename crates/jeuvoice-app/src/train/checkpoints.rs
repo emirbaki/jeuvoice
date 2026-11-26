@@ -148,7 +148,7 @@ fn render_checkpoint(
     out_dir: &Path,
 ) -> Result<PathBuf, String> {
     // The encoder and the main model share the card.
-    crate::services::clone_prompt::release();
+    crate::services::clone_prompt::release()?;
     let load = api.load(&preset.model.base, Some(ck_dir), "auto").map_err(|e| e.to_string())?;
     wait_job(api, &load)?;
     let mut wire: jeuvoice_engine_client::Preset =

@@ -1034,7 +1034,9 @@ fn run_generate(
     let fail = |e: String| say(VoiceEvent::Failed(e));
     say(VoiceEvent::Progress(crate::i18n::tr!("Preparing the voice model…", "Ses modeli hazırlanıyor…").into()));
     // The encoder and the main model share the card.
-    crate::services::clone_prompt::release();
+    if let Err(e) = crate::services::clone_prompt::release() {
+        return fail(e);
+    }
     let adapter_dir = match resolved_adapter(&api, &preset, &settings, store.as_ref()) {
         Ok(dir) => dir,
         Err(e) => return fail(e),
@@ -1170,7 +1172,9 @@ fn run_retakes(
     let fail = |e: String| say(VoiceEvent::Failed(e));
     say(VoiceEvent::Progress(crate::i18n::tr!("Preparing the voice model…", "Ses modeli hazırlanıyor…").into()));
     // The encoder and the main model share the card.
-    crate::services::clone_prompt::release();
+    if let Err(e) = crate::services::clone_prompt::release() {
+        return fail(e);
+    }
     let adapter_dir = match resolved_adapter(&api, &preset, &settings, store.as_ref()) {
         Ok(dir) => dir,
         Err(e) => return fail(e),
