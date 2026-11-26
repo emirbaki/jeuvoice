@@ -111,6 +111,27 @@ fn semantic_features_and_encoder_match_the_reference() {
 
 #[test]
 #[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
+fn acoustic_encoder_matches_the_reference() {
+    use jeuvoice_omnivoice::audio_encode::acoustic_encoder;
+    let (gpu, blas, w) = weights();
+    let r = fixture();
+    let started = std::time::Instant::now();
+    let y = acoustic_encoder(&gpu, &blas, &w, &r["wave"]).unwrap();
+    eprintln!("acoustic: {} values in {:.2} s", y.len(), started.elapsed().as_secs_f64());
+    let want = &r["acoustic_encoder"];
+    let t = y.len() / 256;
+    let max = (0..256)
+        .flat_map(|c| (0..t).map(move |p| (c, p)))
+        .map(|(c, p)| (y[c * t + p].to_f32() - want[c * t + p]).abs())
+        .fold(0.0f32, f32::max);
+    let peak = want.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    eprintln!("acoustic max {max:.6} against peak {peak:.6}");
+    // The engine fp16 acoustic encoder is NaN, so there is no fp16 floor. The bound is 3%.
+    assert!(max < 0.03 * peak, "acoustic max {max} against peak {peak}");
+}
+
+#[test]
+#[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
 fn hubert_matches_the_reference() {
     let (gpu, blas, w) = weights();
     let r = fixture();

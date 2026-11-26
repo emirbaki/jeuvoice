@@ -335,3 +335,178 @@ fn fill_zero(gpu: &Gpu, arena: &Arena, t: &Tensor) -> Result<()> {
     jeuvoice_gpu::ops::fill_f16(gpu, arena, t, 0.0)?;
     Ok(())
 }
+
+const DAC_CHANNELS: [usize; 6] = [64, 128, 256, 512, 1024, 2048];
+const DAC_STRIDES: [usize; 5] = [8, 5, 4, 2, 3];
+
+/// One k7 convolution with dilation and padding `3·dilation`, plus bias. Channels-first.
+fn run_conv7(
+    gpu: &Gpu,
+    blas: &Blas,
+    w: &EncoderWeights,
+    weight: &str,
+    bias: &Option<String>,
+    input: &[half::f16],
+    t: usize,
+    cin: usize,
+    cout: usize,
+    dilation: usize,
+) -> Result<Vec<half::f16>> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[cin, t]);
+    let cols = plan.add(DType::F16, &[cin * 7, t]);
+    let out = plan.add(DType::F16, &[cout, t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, input)?;
+    jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, &arena, &x, &cols, t, t, 7, 1, 3 * dilation, dilation)?;
+    blas.gemm_f16(gpu, &w.arena.slice(w.get(weight)), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), cout, t, cin * 7, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("acoustic GEMM {weight} failed: {e}")))?;
+    if let Some(b) = bias {
+        bias_add_rows(gpu, &arena, &out, &w.arena, w.get(b))?;
+    }
+    Ok(arena.download::<half::f16>(gpu, &out)?)
+}
+
+/// One k3 convolution with padding 1, plus bias. Channels-first.
+fn run_conv3(
+    gpu: &Gpu,
+    blas: &Blas,
+    w: &EncoderWeights,
+    weight: &str,
+    bias: &str,
+    input: &[half::f16],
+    t: usize,
+    cin: usize,
+    cout: usize,
+) -> Result<Vec<half::f16>> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[cin, t]);
+    let cols = plan.add(DType::F16, &[cin * 3, t]);
+    let out = plan.add(DType::F16, &[cout, t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, input)?;
+    jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, &arena, &x, &cols, t, t, 3, 1, 1, 1)?;
+    blas.gemm_f16(gpu, &w.arena.slice(w.get(weight)), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), cout, t, cin * 3, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("acoustic GEMM {weight} failed: {e}")))?;
+    bias_add_rows(gpu, &arena, &out, &w.arena, w.get(bias))?;
+    Ok(arena.download::<half::f16>(gpu, &out)?)
+}
+
+/// One k1 convolution plus bias. Channels-first.
+fn run_conv1(
+    gpu: &Gpu,
+    blas: &Blas,
+    w: &EncoderWeights,
+    weight: &str,
+    bias: &str,
+    input: &[half::f16],
+    t: usize,
+    c: usize,
+) -> Result<Vec<half::f16>> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[c, t]);
+    let out = plan.add(DType::F16, &[c, t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, input)?;
+    blas.gemm_f16(gpu, &w.arena.slice(w.get(weight)), Op::N, &arena.slice(&x), Op::N, &arena.slice(&out), c, t, c, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("acoustic GEMM {weight} failed: {e}")))?;
+    bias_add_rows(gpu, &arena, &out, &w.arena, w.get(bias))?;
+    Ok(arena.download::<half::f16>(gpu, &out)?)
+}
+
+/// One stride-`s` convolution, kernel `2s`, padding `ceil(s/2)`, plus bias. Channels-first.
+#[allow(clippy::too_many_arguments)]
+fn run_downsample(
+    gpu: &Gpu,
+    blas: &Blas,
+    w: &EncoderWeights,
+    weight: &str,
+    bias: &str,
+    input: &[half::f16],
+    t: usize,
+    cin: usize,
+    cout: usize,
+    stride: usize,
+) -> Result<Vec<half::f16>> {
+    let tout = t / stride;
+    let pad = stride.div_ceil(2);
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[cin, t]);
+    let cols = plan.add(DType::F16, &[cin * 2 * stride, tout]);
+    let out = plan.add(DType::F16, &[cout, tout]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, input)?;
+    jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, &arena, &x, &cols, t, tout, 2 * stride, stride, pad, 1)?;
+    blas.gemm_f16(gpu, &w.arena.slice(w.get(weight)), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), cout, tout, cin * 2 * stride, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("acoustic GEMM {weight} failed: {e}")))?;
+    bias_add_rows(gpu, &arena, &out, &w.arena, w.get(bias))?;
+    Ok(arena.download::<half::f16>(gpu, &out)?)
+}
+
+/// Snake on a channels-first host vector, per channel.
+fn snake_host(gpu: &Gpu, w: &EncoderWeights, name: &str, input: &[half::f16], t: usize, c: usize) -> Result<Vec<half::f16>> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[c, t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, input)?;
+    jeuvoice_gpu::ops::snake(gpu, &arena, &x, &w.arena, &w.get(name).reshaped(&[c]))?;
+    Ok(arena.download::<half::f16>(gpu, &x)?)
+}
+
+/// One DAC residual unit: snake, k7 dilated conv, snake, k1 conv, plus the input.
+fn acoustic_residual(
+    gpu: &Gpu,
+    blas: &Blas,
+    w: &EncoderWeights,
+    base: &str,
+    input: &[half::f16],
+    t: usize,
+    c: usize,
+    dilation: usize,
+) -> Result<Vec<half::f16>> {
+    let s1 = snake_host(gpu, w, &format!("{base}.snake1.alpha"), input, t, c)?;
+    let conv = run_conv7(gpu, blas, w, &format!("{base}.conv1.weight"), &Some(format!("{base}.conv1.bias")), &s1, t, c, c, dilation)?;
+    let s2 = snake_host(gpu, w, &format!("{base}.snake2.alpha"), &conv, t, c)?;
+    let out = run_conv1(gpu, blas, w, &format!("{base}.conv2.weight"), &format!("{base}.conv2.bias"), &s2, t, c)?;
+    let mut sum = out;
+    for (a, b) in sum.iter_mut().zip(input) {
+        *a = half::f16::from_f32(a.to_f32() + b.to_f32());
+    }
+    Ok(sum)
+}
+
+/// The DAC acoustic encoder: 24 kHz waveform in, `[256, 186]` features out.
+pub fn acoustic_encoder(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave: &[f32]) -> Result<Vec<half::f16>> {
+    let mut x: Vec<half::f16> = wave.iter().map(|&v| half::f16::from_f32(v)).collect();
+    let mut t = wave.len();
+    let mut c = 1usize;
+    // conv1 takes 1 channel to 64.
+    let mut plan = ArenaPlan::new();
+    let xin = plan.add(DType::F16, &[1, t]);
+    let cols = plan.add(DType::F16, &[7, t]);
+    let out = plan.add(DType::F16, &[64, t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &xin, &x)?;
+    jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, &arena, &xin, &cols, t, t, 7, 1, 3, 1)?;
+    blas.gemm_f16(gpu, &w.arena.slice(w.get("acoustic_encoder.conv1.weight")), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), 64, t, 7, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("acoustic GEMM conv1 failed: {e}")))?;
+    bias_add_rows(gpu, &arena, &out, &w.arena, w.get("acoustic_encoder.conv1.bias"))?;
+    x = arena.download::<half::f16>(gpu, &out)?;
+    c = 64;
+
+    for b in 0..DAC_STRIDES.len() {
+        let co = DAC_CHANNELS[b + 1];
+        let stride = DAC_STRIDES[b];
+        let base = format!("acoustic_encoder.block.{b}");
+        let mut cur = acoustic_residual(gpu, blas, w, &format!("{base}.res_unit1"), &x, t, c, 1)?;
+        cur = acoustic_residual(gpu, blas, w, &format!("{base}.res_unit2"), &cur, t, c, 3)?;
+        cur = acoustic_residual(gpu, blas, w, &format!("{base}.res_unit3"), &cur, t, c, 9)?;
+        cur = snake_host(gpu, w, &format!("{base}.snake1.alpha"), &cur, t, c)?;
+        cur = run_downsample(gpu, blas, w, &format!("{base}.conv1.weight"), &format!("{base}.conv1.bias"), &cur, t, c, co, stride)?;
+        t /= stride;
+        c = co;
+        x = cur;
+    }
+    let s = snake_host(gpu, w, "acoustic_encoder.snake1.alpha", &x, t, c)?;
+    run_conv3(gpu, blas, w, "acoustic_encoder.conv2.weight", "acoustic_encoder.conv2.bias", &s, t, c, 256)
+}
