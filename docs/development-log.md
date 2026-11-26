@@ -1250,3 +1250,15 @@ Decode now captures one graph per forward shape and replays them after each inpu
 Sampling stays on the host. `inputs::check` still runs at every step before the upload. Capture needs `valid = None`, which is the production path. The real decode keeps 214 frames and the same token shares. The quality gate passes with cond argmax 98.7%, 97.7% and 99.0%. With the cache warm, s1 takes 2.04 s, down from 2.09 s.
 
 The other option was measured and rejected. Streaming V from global memory removed the V tile from shared memory and built each B fragment from two 2-byte global loads. Shared fell from 8704 to 4352 bytes, but registers rose from 164 to 176, so only two blocks fit per SM instead of three. The bench gave 380 us at `t = 486` and 112 us at `t = 214`, worse than 270 and 89. The scattered loads and the lost block cost more than the shared memory saving. Lesson 13 records the result. No flash work remains open.
+
+### Phase 3, Task 1: audio decoder fixtures (2026-11-26)
+
+Phase 3 turns the Phase 2 `[8, T]` tokens into a 24 kHz waveform. The plan is `docs/superpowers/plans/2026-11-26-rust-cuda-phase3-audio-decoder.md`. Work happens on branch `rust-cuda-phase3`.
+
+The authoritative source is the installed `transformers` model code, not the plan prose. `HiggsAudioV2TokenizerModel.decode` (L564–590) sums eight `project_out(codebook[id])` results, applies `fc2`, then runs a DAC decoder with five upsampling blocks. The engine changes every transposed-conv `output_padding` to `stride % 2` and replaces the final tanh with identity (`modeling_higgs_audio_v2_tokenizer.py` L476–488). The lengths multiply to 960 samples per frame, so 25 frames per second gives 24000 Hz.
+
+The reference tool `tools/reference/audio_decoder_reference.py` reads the 805 MB `audio_tokenizer/model.safetensors` and the Phase 2 s1 token fixture. It writes two 398 MB safetensors files with tokens, RVQ, fc2, conv1, every block and residual unit, snake1, conv2 and the final waveform. The fp32 file is the reference.
+
+A measured finding changes the quality plan. The engine keeps the tokenizer on the CPU in fp32 (`omnivoice_backend.py` L35–36). A diagnostic fp16 run overflows in the snake activation, and every output from the first decoder block onward is NaN. There is no engine fp16 floor for the waveform, so the Rust decoder will be compared with the engine fp32 output.
+
+The 805 MB checkpoint holds 527 tensors, but decode needs only the 8 quantizers, `fc2` and `acoustic_decoder`. In f16 those weights are about 40 MB, so both model arenas fit on the 4 GB card.

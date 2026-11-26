@@ -92,3 +92,12 @@ powershell -ExecutionPolicy Bypass -File scripts\tts-baseline.ps1
 ```
 
 The audio tokenizer runs on the CPU, as in the engine. With it on the GPU beside the model the 4 GB card thrashes and one render takes 202 s instead of 6 s. A voice prompt longer than about 10 s has the same effect (the model recommends 3 to 10 s).
+
+## Make the audio decoder reference files (Phase 3)
+
+```powershell
+engine\.venv\Scripts\python.exe -I tools\reference\audio_decoder_reference.py
+engine\.venv\Scripts\python.exe -I tools\reference\audio_decoder_reference.py --device cuda
+```
+
+The tool reads `target\reference\omnivoice\s1.det.npz` and writes `target\reference\omnivoice\audio\s1.decoder.f32.safetensors` and `s1.decoder.fp16.safetensors`. The f32 file holds `tokens`, `rvq` `[1,1024,T]`, `fc2` `[1,256,T]`, `conv1`, each block and residual unit output, `snake1`, `conv2` and `wave` `[1,1,960·T]`. The f32 file is the reference. The engine decodes on the CPU in fp32 because its fp16 snake activation overflows and the fp16 waveform is NaN from block 0. Use the fp16 file for diagnosis only.
