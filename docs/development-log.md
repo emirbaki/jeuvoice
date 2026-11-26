@@ -1268,3 +1268,13 @@ The 805 MB checkpoint holds 527 tensors, but decode needs only the 8 quantizers,
 `audio_weights.rs` now loads exactly 136 tensors into one arena. Matrices and convolutions go in as F16. Snake alphas stay F32, because they scale the sine term and a small rounding there changes the whole waveform. The loader checks every dtype and shape before it allocates the arena, so a broken checkpoint is an error and not a quiet change in the sound.
 
 The real test failed first on the `conv1` shape. I had planned `[1024, 1024, 7]`; the file holds `[1024, 256, 7]`, with 256 channels from `fc2`. After the fix the test loads 43.1 MB in 0.13 s and checks one exact F16 weight and one exact F32 alpha against the file.
+
+### Phase 3, Task 3: RVQ and fc2 (2026-11-26)
+
+The eight quantizers fold into one gather and two GEMMs. At load, the eight codebook tables are concatenated into `rvq_embed [8192, 64]`, the eight projection matrices into `rvq_weight [1024, 512]`, and their biases are summed in F32 into `rvq_bias [1024]`. One gather fills `[512, t]`. Two plain `Op::N` GEMMs produce `[1024, t]` and `[256, t]`, and a row-bias kernel adds the bias per channel. Keeping every GEMM operand in `Op::N` removed a transpose flag that made an early version wrong.
+
+The real test failed twice before it passed. The first failure was the GEMM orientation: a `Op::T` on the gathered operand wrote a time-major result into a channel-major tensor. The second was the comparison itself. The reference tool saves `rvq` from a non-contiguous transpose view, so its flat data is position-major, while `fc2` is contiguous and channel-major. The test now names that difference and compares with the right indexing.
+
+Measured against the s1 fixture: RVQ max abs 0.0075, mean 0.0006, against engine fp16 max 0.0149. `fc2` max abs 0.065, mean 0.0042, against engine fp16 max 0.0378. The bound is twice the engine fp16 error plus 1e-3, so both pass.
+
+New bench rows at `t = 214`: `rvq_gather_f16` 20.6 us at 21.3 GB/s (11%), `bias_add_rows_f16` 21.8 us at 40.2 GB/s (21%). PTX: 22 and 16 registers, no spills and no barriers. Both kernels are memory bound and small next to the GEMMs.

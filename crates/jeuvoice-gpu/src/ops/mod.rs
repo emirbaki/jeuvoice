@@ -5,6 +5,7 @@ use cuda_core::LaunchConfig;
 
 mod attention;
 mod attention_decode;
+mod audio;
 mod conv1d;
 mod elementwise;
 mod embed;
@@ -20,6 +21,7 @@ mod rope;
 mod swiglu;
 mod softmax;
 pub use attention::{ATTN_SCALE, AttnKind, BidirScratch, attention, attention_bidir, attention_bidir_grouped, attention_flash128, merge_heads, split_heads};
+pub use audio::{bias_add_rows, rvq_gather};
 pub use attention_decode::{DecodeAttnKind, ProbsOut, attention_decode, attention_decode_with, decode_split_scratch};
 pub use conv1d::{ConvKind, Layout, conv1d, conv1d_with_layout};
 pub use elementwise::{Width, add_into, add_into_f32, add_rows, bias_add, bias_gelu, bias_gelu_with, add_into_f32_f32, f16_to_f32};

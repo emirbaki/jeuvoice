@@ -1,0 +1,104 @@
+//! The Higgs decoder gather and row-bias kernels against CPU references.
+
+use half::f16;
+use jeuvoice_gpu::blas::{Blas, Op};
+use jeuvoice_gpu::ops::{bias_add_rows, rvq_gather};
+use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu};
+
+#[test]
+fn rvq_gather_matches_the_cpu_reference() {
+    let gpu = Gpu::open(0).unwrap();
+    let (codebooks, codes, dim, t) = (3usize, 5usize, 4usize, 7usize);
+    let ids: Vec<i32> = (0..codebooks * t).map(|i| (i * 3 + 1) as i32 % codes as i32).collect();
+    let table: Vec<f16> = (0..codebooks * codes * dim).map(|i| f16::from_f32(i as f32 * 0.25)).collect();
+
+    let mut plan = ArenaPlan::new();
+    let t_ids = plan.add(DType::I32, &[codebooks, t]);
+    let t_table = plan.add(DType::F16, &[codebooks * codes, dim]);
+    let out = plan.add(DType::F16, &[codebooks * dim, t]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &t_ids, &ids).unwrap();
+    arena.upload(&gpu, &t_table, &table).unwrap();
+    rvq_gather(&gpu, &arena, &t_ids, &arena, &t_table, &arena, &out, t, codebooks, codes, dim).unwrap();
+
+    let got = arena.download::<f16>(&gpu, &out).unwrap();
+    for pos in 0..t {
+        for q in 0..codebooks {
+            for k in 0..dim {
+                let want = table[(q * codes + ids[q * t + pos] as usize) * dim + k];
+                assert_eq!(got[(q * dim + k) * t + pos], want, "pos {pos} q {q} k {k}");
+            }
+        }
+    }
+}
+
+#[test]
+fn gemm_two_n_operands_matches_the_cpu_reference() {
+    let gpu = Gpu::open(0).unwrap();
+    let blas = Blas::load(&gpu).unwrap();
+    let (m, n, k) = (4usize, 3usize, 6usize);
+    let a: Vec<f16> = (0..m * k).map(|i| f16::from_f32((i % 5) as f32)).collect();
+    let b: Vec<f16> = (0..k * n).map(|i| f16::from_f32((i % 3) as f32 + 1.0)).collect();
+
+    let mut plan = ArenaPlan::new();
+    let ta = plan.add(jeuvoice_gpu::DType::F16, &[m, k]);
+    let tb = plan.add(jeuvoice_gpu::DType::F16, &[k, n]);
+    let tc = plan.add(jeuvoice_gpu::DType::F16, &[m, n]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &ta, &a).unwrap();
+    arena.upload(&gpu, &tb, &b).unwrap();
+    blas.gemm_f16(&gpu, &arena.slice(&ta), Op::N, &arena.slice(&tb), Op::N, &arena.slice(&tc), m, n, k, 1.0, 0.0).unwrap();
+
+    let got = arena.download::<f16>(&gpu, &tc).unwrap();
+    for i in 0..m {
+        for j in 0..n {
+            let want: f32 = (0..k).map(|x| a[i * k + x].to_f32() * b[x * n + j].to_f32()).sum();
+            assert!((got[i * n + j].to_f32() - want).abs() < 0.01, "C[{i},{j}] = {} want {want}", got[i * n + j].to_f32());
+        }
+    }
+}
+
+#[test]
+fn gemm_at_the_decoder_shape_matches_a_few_cpu_values() {
+    let gpu = Gpu::open(0).unwrap();
+    let blas = Blas::load(&gpu).unwrap();
+    let (m, n, k) = (1024usize, 214usize, 512usize);
+    let a: Vec<f16> = (0..m * k).map(|i| f16::from_f32(((i % 7) as f32 - 3.0) * 0.25)).collect();
+    let b: Vec<f16> = (0..k * n).map(|i| f16::from_f32(((i % 5) as f32 - 2.0) * 0.5)).collect();
+
+    let mut plan = ArenaPlan::new();
+    let ta = plan.add(jeuvoice_gpu::DType::F16, &[m, k]);
+    let tb = plan.add(jeuvoice_gpu::DType::F16, &[k, n]);
+    let tc = plan.add(jeuvoice_gpu::DType::F16, &[m, n]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &ta, &a).unwrap();
+    arena.upload(&gpu, &tb, &b).unwrap();
+    blas.gemm_f16(&gpu, &arena.slice(&ta), Op::N, &arena.slice(&tb), Op::N, &arena.slice(&tc), m, n, k, 1.0, 0.0).unwrap();
+    let got = arena.download::<f16>(&gpu, &tc).unwrap();
+    for (row, col) in [(0, 0), (1, 0), (2, 0), (0, 1), (7, 13), (500, 200)] {
+        let want: f32 = (0..k).map(|x| a[row * k + x].to_f32() * b[x * n + col].to_f32()).sum();
+        assert!((got[row * n + col].to_f32() - want).abs() < 1.0, "C[{row},{col}] = {} want {want}", got[row * n + col].to_f32());
+    }
+}
+
+#[test]
+fn bias_add_rows_matches_the_cpu_reference() {
+    let gpu = Gpu::open(0).unwrap();
+    let (rows, cols) = (5usize, 7usize);
+    let x: Vec<f16> = (0..rows * cols).map(|i| f16::from_f32(i as f32 * 0.5)).collect();
+    let bias: Vec<f16> = (0..rows).map(|i| f16::from_f32(i as f32 * 0.125)).collect();
+
+    let mut plan = ArenaPlan::new();
+    let t_x = plan.add(DType::F16, &[rows, cols]);
+    let t_bias = plan.add(DType::F16, &[rows]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &t_x, &x).unwrap();
+    arena.upload(&gpu, &t_bias, &bias).unwrap();
+    bias_add_rows(&gpu, &arena, &t_x, &arena, &t_bias).unwrap();
+
+    let got = arena.download::<f16>(&gpu, &t_x).unwrap();
+    for (i, &v) in got.iter().enumerate() {
+        let want = f16::from_f32(x[i].to_f32() + bias[i / cols].to_f32());
+        assert_eq!(v, want, "value {i}");
+    }
+}

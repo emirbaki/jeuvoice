@@ -52,7 +52,7 @@ impl AudioWeights {
         let index = TensorIndex::open(&path)?;
         let expected = expected_shapes();
         let mut plan = ArenaPlan::new();
-        let mut planned = Vec::with_capacity(expected.len());
+        let mut planned = Vec::with_capacity(expected.len() + 3);
         for (name, shape) in &expected {
             let e = index.entry(name)?;
             if e.dtype != SafeDtype::F32 {
@@ -64,13 +64,26 @@ impl AudioWeights {
             let dtype = if keeps_f32(name) { DType::F32 } else { DType::F16 };
             planned.push((name.clone(), plan.add(dtype, shape)));
         }
+        // One gather and one GEMM replace eight gathers and eight GEMMs. The three stacked
+        // tensors are built from the base weights on the host before the upload.
+        for (name, shape) in derived_shapes() {
+            planned.push((name, plan.add(DType::F16, &shape)));
+        }
         let weight_bytes = plan.total_bytes();
         let arena = Arena::new(gpu, &plan)?;
+
+        let mut host: HashMap<String, Vec<f32>> = HashMap::with_capacity(expected.len());
+        for (name, _) in &expected {
+            host.insert(name.clone(), index.read_f32(name)?);
+        }
+        for (name, values) in stacked_weights(&host) {
+            host.insert(name, values);
+        }
         let mut tensors = HashMap::with_capacity(planned.len());
         for (name, t) in planned {
-            let values = index.read_f32(&name)?;
+            let values = &host[&name];
             if keeps_f32(&name) {
-                arena.upload(gpu, &t, &values)?;
+                arena.upload(gpu, &t, values)?;
             } else {
                 let half: Vec<half::f16> = values.iter().map(|&v| half::f16::from_f32(v)).collect();
                 arena.upload(gpu, &t, &half)?;
@@ -122,6 +135,41 @@ fn expected_shapes() -> Vec<(String, Vec<usize>)> {
     v
 }
 
+/// The three tensors that fold the eight quantizers into one gather and one GEMM.
+fn derived_shapes() -> Vec<(String, Vec<usize>)> {
+    vec![
+        ("rvq_embed".to_string(), vec![QUANTIZERS * CODE_SIZE, CODE_DIM]),
+        ("rvq_weight".to_string(), vec![CODE_SIZE, QUANTIZERS * CODE_DIM]),
+        ("rvq_bias".to_string(), vec![CODE_SIZE]),
+    ]
+}
+
+/// Concatenate the eight codebooks and projection matrices, and sum their biases in F32.
+fn stacked_weights(host: &HashMap<String, Vec<f32>>) -> Vec<(String, Vec<f32>)> {
+    let mut embed = vec![0.0f32; QUANTIZERS * CODE_SIZE * CODE_DIM];
+    let mut weight = vec![0.0f32; CODE_SIZE * QUANTIZERS * CODE_DIM];
+    let mut bias = vec![0.0f32; CODE_SIZE];
+    for q in 0..QUANTIZERS {
+        let e = &host[&format!("quantizer.quantizers.{q}.codebook.embed")];
+        let from = q * CODE_SIZE * CODE_DIM;
+        embed[from..from + e.len()].copy_from_slice(e);
+        let w = &host[&format!("quantizer.quantizers.{q}.project_out.weight")];
+        for c in 0..CODE_SIZE {
+            let dst = c * QUANTIZERS * CODE_DIM + q * CODE_DIM;
+            weight[dst..dst + CODE_DIM].copy_from_slice(&w[c * CODE_DIM..(c + 1) * CODE_DIM]);
+        }
+        let b = &host[&format!("quantizer.quantizers.{q}.project_out.bias")];
+        for c in 0..CODE_SIZE {
+            bias[c] += b[c];
+        }
+    }
+    vec![
+        ("rvq_embed".to_string(), embed),
+        ("rvq_weight".to_string(), weight),
+        ("rvq_bias".to_string(), bias),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,6 +178,7 @@ mod tests {
     fn the_decoder_plan_has_every_tensor() {
         let expected = expected_shapes();
         assert_eq!(expected.len(), 136, "the decoder tensor count changed");
+        assert_eq!(derived_shapes().len(), 3, "the stacked RVQ tensors changed");
         assert!(expected.iter().any(|(n, s)| n == "acoustic_decoder.block.4.conv_t1.weight" && s == &[64, 32, 6]));
         assert!(expected.iter().any(|(n, s)| n == "quantizer.quantizers.7.project_out.bias" && s == &[1024]));
         assert!(expected.iter().any(|(n, _)| n == "acoustic_decoder.snake1.alpha"));

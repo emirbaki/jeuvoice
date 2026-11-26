@@ -3283,6 +3283,49 @@ pub mod device {
         });
     }
 
+    // ---- The Higgs audio decoder (Phase 3) ----
+
+    /// Gather one 64-value codebook row per frame and quantizer into `[codebooks·dim, t]`.
+    /// The eight blocks of `table` hold one codebook each, in quantizer order. The output is
+    /// channels-first, so every GEMM that follows can use two plain `Op::N` operands.
+    ///
+    /// # Safety
+    /// `ids` has `codebooks·t` values, each in `0..codes`. `table` has `codebooks·codes·dim`
+    /// values and `out` has `t·codebooks·dim`. The three do not overlap.
+    #[kernel]
+    pub unsafe fn rvq_gather_f16(ids: *const i32, table: *const f16, out: *mut f16, t: usize, codebooks: usize, codes: usize, dim: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= t * codebooks * dim {
+            return;
+        }
+        let pos = i % t;
+        let d = i / t;
+        let k = d % dim;
+        let q = d / dim;
+        // SAFETY: the host checks every token id against `codes` before this launch.
+        let id = unsafe { *ids.add(q * t + pos) } as usize;
+        // SAFETY: q < codebooks, id < codes and k < dim, so the index is inside `table`.
+        unsafe { *out.add(i) = *table.add((q * codes + id) * dim + k) };
+    }
+
+    /// Add one F16 bias per row across all columns of a channels-first `[rows, cols]` tensor.
+    ///
+    /// # Safety
+    /// `x` has `rows·cols` values and `bias` has `rows`. They do not overlap.
+    #[kernel]
+    pub unsafe fn bias_add_rows_f16(x: *mut f16, bias: *const f16, rows: usize, cols: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= rows * cols {
+            return;
+        }
+        // SAFETY: i < rows·cols, so the row index is inside `bias` and the index is inside `x`.
+        unsafe {
+            let b = *bias.add(i / cols) as f32;
+            let v = *x.add(i) as f32 + b;
+            *x.add(i) = v as f16;
+        }
+    }
+
     // ---- The log-mel spectrogram (lesson 7: docs/cuda-lessons/07-mel.md) ----    // The steps: frames with a Hann window, the DFT as an f32 GEMM (cuBLAS), the power,
     // the mel projection as a second f32 GEMM (cuBLAS), then log10 and the max over the
     // whole file, then one 3000-frame window clamped, normalized and transposed to f16.

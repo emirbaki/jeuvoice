@@ -8,6 +8,7 @@ use jeuvoice_gpu::blas::{Blas, Op};
 use jeuvoice_gpu::ops::{
     AttnKind, ConvKind, DecodeAttnKind, ProbsOut, attention_decode_with, decode_split_scratch, GemmKind, LayerNormKind, SoftmaxKind, Width, attention, bias_gelu_with, conv1d, embed_one, embed_with, gemm_lesson, layernorm_with, rmsnorm, rmsnorm_naive,
     BidirScratch, RopeKind, SwigluKind, attention_bidir_grouped, attention_flash128, embed_audio_sum, product_topk, rmsnorm_rows, rmsnorm_rows_naive, rmsnorm_rows_warp, rope_with, softmax_rows_with, swiglu_strided, swiglu_with,
+    bias_add_rows, rvq_gather,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, GpuError};
 
@@ -198,6 +199,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The 8-codebook audio embedding of one pass: [8, 486] ids into [8200, 1024].
     if "embed_audio_sum_f16".contains(&filter) {
         rows.push(bench_embed_audio(&gpu, "embed_audio_sum_f16", 486, 1024)?);
+    }
+    // Higgs RVQ gather and row bias at one decode pass of 214 frames.
+    if "rvq_gather_f16".contains(&filter) {
+        rows.push(bench_rvq_gather(&gpu, "rvq_gather_f16", 214)?);
+    }
+    if "bias_add_rows_f16".contains(&filter) {
+        rows.push(bench_bias_add_rows(&gpu, "bias_add_rows_f16", 1024, 214)?);
     }
     // SwiGLU on the MLP buffer of one pass: [486, 3072], read gate and up, write out.
     for (name, kind) in [("swiglu_f16", SwigluKind::Two), ("swiglu_f16_x1", SwigluKind::One)] {
@@ -666,6 +674,46 @@ fn bench_attention_p5(gpu: &Gpu, name: &str, t_len: usize, flash: bool) -> Resul
 }
 
 /// The audio embedding reads eight table rows per frame and writes one row.
+/// Eight codebooks of 64 values gathered into `[512, t]`.
+fn bench_rvq_gather(gpu: &Gpu, name: &str, t: usize) -> Result<Row, GpuError> {
+    let (codebooks, codes, dim) = (8usize, 1024usize, 64usize);
+    let mut plan = ArenaPlan::new();
+    let ids = plan.add(DType::I32, &[codebooks, t]);
+    let table = plan.add(DType::F16, &[codebooks * codes, dim]);
+    let out = plan.add(DType::F16, &[codebooks * dim, t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &ids, &vec![7i32; codebooks * t])?;
+    arena.upload(gpu, &table, &vec![f16::from_f32(0.01); codebooks * codes * dim])?;
+    let time = time_on_stream(gpu, 3, 50, || rvq_gather(gpu, &arena, &ids, &arena, &table, &arena, &out, t, codebooks, codes, dim))?;
+    let bytes = (codebooks * dim * t * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("8x64x{t}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// One F16 bias per channel across a channels-first `[1024, t]` tensor.
+fn bench_bias_add_rows(gpu: &Gpu, name: &str, rows: usize, cols: usize) -> Result<Row, GpuError> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[rows, cols]);
+    let bias = plan.add(DType::F16, &[rows]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(1.0); rows * cols])?;
+    arena.upload(gpu, &bias, &vec![f16::from_f32(0.5); rows])?;
+    let time = time_on_stream(gpu, 3, 50, || bias_add_rows(gpu, &arena, &x, &arena, &bias))?;
+    let bytes = (rows * cols * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{rows}x{cols}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
 fn bench_embed_audio(gpu: &Gpu, name: &str, rows: usize, d: usize) -> Result<Row, GpuError> {
     let mut plan = ArenaPlan::new();
     let ids = plan.add(DType::I32, &[8, rows]);
