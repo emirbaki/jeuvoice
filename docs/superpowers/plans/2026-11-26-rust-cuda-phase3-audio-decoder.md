@@ -34,6 +34,8 @@ Engine post-processing: `omnivoice.py` L834–872 (`decode` then `_post_process_
 
 ## Tasks
 
+All eight tasks are complete on branch `rust-cuda-phase3`. The decoder matches the engine fp32 waveform fixture. The engine fp16 decoder is NaN, so fp32 is the only reference. The pydub silence removal and the long-script cross-fade stay deferred.
+
 ### Task 1: Reference tool and decoder fixtures
 
 Write `tools/reference/audio_decoder_reference.py`. It loads `audio_tokenizer/model.safetensors` through `HiggsAudioV2TokenizerModel`, reads the Phase 2 `s1.det.npz` `tokens`, and saves a safetensors fixture with tokens, RVQ output, `fc2` output, each decoder block output, and the final waveform. Write both fp32 and fp16 runs. Document the command in `tools/reference/README.md`. Generate the fixture and record the sizes in `docs/development-log.md`.
