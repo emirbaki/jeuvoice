@@ -3599,6 +3599,20 @@ pub mod device {
         unsafe { *out.add(i) = best as i32 };
     }
 
+    /// In-place exact GELU on an F16 tensor of any shape.
+    ///
+    /// # Safety
+    /// `x` has `n` values.
+    #[kernel]
+    pub unsafe fn gelu_f16(x: *mut f16, n: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= n {
+            return;
+        }
+        // SAFETY: i < n, so the read and the write stay inside `x`.
+        unsafe { *x.add(i) = gelu(*x.add(i) as f32) as f16 };
+    }
+
     /// In-place ELU: `x` for `x > 0`, `exp(x) - 1` otherwise.
     ///
     /// # Safety

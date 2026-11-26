@@ -20,6 +20,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+import torchaudio
 from huggingface_hub import snapshot_download
 from safetensors.numpy import save_file
 from transformers import HiggsAudioV2TokenizerModel
@@ -91,8 +92,11 @@ def run(model_name: str, dtype: torch.dtype, device: str, wave: np.ndarray, out:
     for h in handles:
         h.remove()
 
+    # The 16 kHz signal before the 160-sample pad, for the Rust feature extractor.
+    wave16 = torchaudio.functional.resample(torch.from_numpy(wave).unsqueeze(0).to(device), 24000, 16000)[0].float().cpu().numpy()
     payload: dict[str, np.ndarray] = {
         "wave": wave.astype(np.float32),
+        "wave16": np.ascontiguousarray(wave16, dtype=np.float32),
         "codes": codes[0].cpu().numpy().astype(np.int32),
     }
     for name, value in taps.items():

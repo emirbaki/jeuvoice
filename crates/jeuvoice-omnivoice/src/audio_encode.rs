@@ -475,6 +475,89 @@ fn acoustic_residual(
     Ok(sum)
 }
 
+/// The HuBERT feature extractor: seven convs with GroupNorm on the first, then LayerNorm and a
+/// 512→768 projection. Input is the 16 kHz waveform without the 160-sample pad. Output
+/// `[T, C]` time-major.
+pub fn hubert_features(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave16: &[f32]) -> Result<Vec<half::f16>> {
+    // Pad 160 samples at each end, as `_extract_semantic_features` does.
+    let mut padded = vec![0.0f32; wave16.len() + 320];
+    padded[160..160 + wave16.len()].copy_from_slice(wave16);
+    let padded16: Vec<half::f16> = padded.iter().map(|&v| half::f16::from_f32(v)).collect();
+    let mut t = padded.len();
+    let mut c = 1usize;
+    let mut x = padded16;
+
+    // conv_layers.0: k10, stride 5, GroupNorm plus GELU.
+    let mut plan = ArenaPlan::new();
+    let tout0 = (t - 10) / 5 + 1;
+    let xin = plan.add(DType::F16, &[1, t]);
+    let cols = plan.add(DType::F16, &[10, tout0]);
+    let out = plan.add(DType::F16, &[512, tout0]);
+    let gw = plan.add(DType::F32, &[512]);
+    let gb = plan.add(DType::F32, &[512]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &xin, &x)?;
+    jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, &arena, &xin, &cols, t, tout0, 10, 5, 0, 1)?;
+    blas.gemm_f16(gpu, &w.arena.slice(w.get("semantic_model.feature_extractor.conv_layers.0.conv.weight")), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), 512, tout0, 10, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("feature conv0 failed: {e}")))?;
+    let gwh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_extractor.conv_layers.0.layer_norm.weight"))?;
+    let gbh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_extractor.conv_layers.0.layer_norm.bias"))?;
+    arena.upload(gpu, &gw, &gwh)?;
+    arena.upload(gpu, &gb, &gbh)?;
+    jeuvoice_gpu::ops::groupnorm_gelu(gpu, &arena, &out, &gw, &gb, 512, tout0, 1e-5)?;
+    x = arena.download::<half::f16>(gpu, &out)?;
+    t = tout0;
+    c = 512;
+
+    // Layers 1 to 6: no padding, GELU only. Kernel and stride alternate 3/2 and 2/2.
+    for l in 1..7usize {
+        let (k, stride) = if l <= 4 { (3usize, 2usize) } else { (2usize, 2usize) };
+        let tout = (t - k) / stride + 1;
+        let mut plan = ArenaPlan::new();
+        let xin = plan.add(DType::F16, &[c, t]);
+        let cols = plan.add(DType::F16, &[c * k, tout]);
+        let out = plan.add(DType::F16, &[c, tout]);
+        let arena = Arena::new(gpu, &plan)?;
+        arena.upload(gpu, &xin, &x)?;
+        jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, &arena, &xin, &cols, t, tout, k, stride, 0, 1)?;
+        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("semantic_model.feature_extractor.conv_layers.{l}.conv.weight"))), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), c, tout, c * k, 1.0, 0.0)
+            .map_err(|e| TtsError::Render(format!("feature conv{l} failed: {e}")))?;
+        jeuvoice_gpu::ops::gelu(gpu, &arena, &out)?;
+        x = arena.download::<half::f16>(gpu, &out)?;
+        t = tout;
+    }
+
+    // Feature projection: LayerNorm(512), then Linear 512→768.
+    let mut plan = ArenaPlan::new();
+    let xin = plan.add(DType::F16, &[t, c]);
+    let normed = plan.add(DType::F16, &[t, c]);
+    let out = plan.add(DType::F16, &[t, C]);
+    let gamma = plan.add(DType::F16, &[c]);
+    let beta = plan.add(DType::F16, &[c]);
+    let scratch = plan.add(DType::F32, &[c]);
+    let arena = Arena::new(gpu, &plan)?;
+    // Transpose to time-major for LayerNorm.
+    let mut xt = vec![half::f16::from_f32(0.0); t * c];
+    for ch in 0..c {
+        for p in 0..t {
+            xt[p * c + ch] = x[ch * t + p];
+        }
+    }
+    arena.upload(gpu, &xin, &xt)?;
+    let gh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_projection.layer_norm.weight"))?;
+    let bh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_projection.layer_norm.bias"))?;
+    arena.upload(gpu, &scratch, &gh)?;
+    let gh16: Vec<half::f16> = gh.into_iter().map(half::f16::from_f32).collect();
+    arena.upload(gpu, &gamma, &gh16)?;
+    let bh16: Vec<half::f16> = bh.into_iter().map(half::f16::from_f32).collect();
+    arena.upload(gpu, &beta, &bh16)?;
+    layernorm(gpu, &arena, &xin, &gamma, &beta, &normed, EPS)?;
+    blas.gemm_f16(gpu, &arena.slice(&normed), Op::N, &w.arena.slice(w.get("semantic_model.feature_projection.projection.weight")), Op::T, &arena.slice(&out), t, C, c, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("feature projection failed: {e}")))?;
+    bias_add_cols(gpu, &arena, &out, &w.arena, w.get("semantic_model.feature_projection.projection.bias"))?;
+    Ok(arena.download::<half::f16>(gpu, &out)?)
+}
+
 /// `fc` on the concatenated `[acoustic 256 | semantic 768]` features. Returns `[1024, SEM_T]`.
 pub fn fc(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, acoustic: &[half::f16], semantic: &[half::f16]) -> Result<Vec<half::f16>> {
     let (ca, cs) = (256usize, C);
@@ -548,6 +631,17 @@ pub fn rvq_encode(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, embeddings: &[half
         ids[q * SEM_T..(q + 1) * SEM_T].copy_from_slice(&frame_ids);
     }
     Ok(ids)
+}
+
+/// The public entry point: a trimmed 24 kHz waveform and its 16 kHz resample in, the
+/// codebook-major prompt ids `[8, 186]` out. The caller resamples with `jeuvoice_core`.
+pub fn encode_wav(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave24: &[f32], wave16: &[f32]) -> Result<Vec<i32>> {
+    let features = hubert_features(gpu, blas, w, wave16)?;
+    let hub = hubert_encoder_with_taps(gpu, blas, w, &features, &mut |_, _, _| {})?;
+    let semantic = encoder_semantic(gpu, blas, w, &hub.semantic)?;
+    let acoustic = acoustic_encoder(gpu, blas, w, wave24)?;
+    let emb = fc(gpu, blas, w, &acoustic, &semantic)?;
+    rvq_encode(gpu, blas, w, &emb)
 }
 
 /// The DAC acoustic encoder: 24 kHz waveform in, `[256, 186]` features out.

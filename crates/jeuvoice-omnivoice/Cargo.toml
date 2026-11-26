@@ -22,6 +22,7 @@ cuda-kernels = ["dep:jeuvoice-gpu"]
 tempfile.workspace = true
 safetensors.workspace = true
 hound.workspace = true
+jeuvoice-core = { path = "../jeuvoice-core" }
 
 [[example]]
 name = "render_tokens"
@@ -29,4 +30,8 @@ required-features = ["cuda-kernels"]
 
 [[example]]
 name = "render_wav"
+required-features = ["cuda-kernels"]
+
+[[example]]
+name = "encode_prompt"
 required-features = ["cuda-kernels"]

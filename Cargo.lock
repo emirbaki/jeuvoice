@@ -2099,6 +2099,7 @@ dependencies = [
  "fancy-regex",
  "half",
  "hound",
+ "jeuvoice-core",
  "jeuvoice-gpu",
  "safetensors",
  "serde_json",

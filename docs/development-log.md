@@ -1370,3 +1370,25 @@ The last column is the tokenizer's own HuBERT encoder run in fp16 on `hubert_inp
 Consequence: do not convert HuBERT to F32. Keep F16 data with F32 accumulation. The test bound is 2% of the peak, about twice the engine fp16 level. The HuBERT test now checks the stages in order and names the first wrong one.
 
 The position convolution is slow: 12.0 ms at the encoder shape, 0.3 TF/s (2% of the tensor limit). It is a scalar kernel with no shared-memory reuse over 48 × 128 terms. A follow-up can stage K in shared memory or use the im2col plus GEMM path. This is a speed item, not a correctness item.
+
+### Phase 4, Tasks 5 to 7: the rest of the encoder (2026-11-26)
+
+`hubert_features` runs the seven feature convs, GroupNorm on the first, GELU on all, then LayerNorm and the 512→768 projection. `hubert_encoder` now also returns the semantic features: the mean of the 13 hidden states in F32, every second frame. `encoder_semantic` runs the ELU residual blocks and the stride-1 downsample conv. `acoustic_encoder` runs the DAC encoder: conv1, five blocks with residual units and Snake, and the final k3 conv. `fc` concatenates acoustic then semantic and projects to 1024. `rvq_encode` runs the eight quantizers with a nearest-code kernel.
+
+New kernels and ops: `elu_f16`, `gelu_f16`, `nearest_code_f16`. The codebook and `project_out` tensors joined the encoder loader.
+
+Errors against the fp32 fixture:
+
+| Stage | Max error | Peak | Share |
+|---|---|---|---|
+| HuBERT features | 0.0388 | 8.73 | 0.44% |
+| Semantic features | 0.0116 | 4.97 | 0.23% |
+| `encoder_semantic` | 0.0076 | 7.17 | 0.11% |
+| `acoustic_encoder` | 0.2645 | 11.55 | 2.3% |
+| `fc` | 0.0130 | 19.64 | 0.07% |
+| RVQ on fixture `fc` | — | — | 1486/1488 ids (99.87%) |
+| End to end | — | — | 1327/1488 ids (89.18%) |
+
+The acoustic encoder is the weak stage. Its output correlates with the reference at 0.99987, so it is precision, not a logic error. The DAC path has more Snake layers with small alphas than the decoder, and F16 rounding there changes the nearest code. The isolated test shows the split: the acoustic path alone keeps 89.45% of the codes, the semantic path alone keeps 99.87%.
+
+The engine's own fp16 acoustic encoder is NaN, so there is no fp16 floor. Exact prompt codes need an F32 acoustic path or a Snake that keeps F32 through the residual adds. That is the follow-up. Today the Rust encoder produces 89.2% of the fixture ids, and the semantic half is exact enough to reach 99.87% when the acoustic features are given.

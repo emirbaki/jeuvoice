@@ -111,6 +111,54 @@ fn semantic_features_and_encoder_match_the_reference() {
 
 #[test]
 #[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
+fn hubert_features_match_the_reference() {
+    use jeuvoice_omnivoice::audio_encode::hubert_features;
+    let (gpu, blas, w) = weights();
+    let r = fixture();
+    let started = std::time::Instant::now();
+    let got = hubert_features(&gpu, &blas, &w, &r["wave16"]).unwrap();
+    eprintln!("hubert features: {} values in {:.2} s", got.len(), started.elapsed().as_secs_f64());
+    let want = &r["hubert_input"];
+    let max = got.iter().zip(want).map(|(a, b)| (a.to_f32() - b).abs()).fold(0.0f32, f32::max);
+    let peak = want.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    eprintln!("hubert features max {max:.6} against peak {peak:.6}");
+    assert!(max < 0.01 * peak, "hubert features max {max} against peak {peak}");
+}
+
+#[test]
+#[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
+fn encode_wav_matches_the_prompt_tokens() {
+    use jeuvoice_omnivoice::audio_encode::encode_wav;
+    let (gpu, blas, w) = weights();
+    let r = fixture();
+    let started = std::time::Instant::now();
+    let ids = encode_wav(&gpu, &blas, &w, &r["wave"], &r["wave16"]).unwrap();
+    eprintln!("encode_wav: {} ids in {:.2} s", ids.len(), started.elapsed().as_secs_f64());
+    let want = &r["codes"];
+    let share = |got: &[i32]| got.iter().zip(want).filter(|(a, b)| **a == **b as i32).count();
+    let same = share(&ids);
+    eprintln!("encode_wav: {same}/{} ids equal ({:.2}%)", ids.len(), 100.0 * same as f32 / ids.len() as f32);
+
+    // Isolate the two feature paths: acoustic alone, semantic alone.
+    use jeuvoice_omnivoice::audio_encode::{acoustic_encoder, encoder_semantic, fc, hubert_encoder_with_taps, hubert_features, rvq_encode};
+    let f_ac: Vec<half::f16> = r["acoustic_encoder"].iter().map(|&v| half::f16::from_f32(v)).collect();
+    let f_sem: Vec<half::f16> = r["encoder_semantic"].iter().map(|&v| half::f16::from_f32(v)).collect();
+    let ac = acoustic_encoder(&gpu, &blas, &w, &r["wave"]).unwrap();
+    let hf = hubert_features(&gpu, &blas, &w, &r["wave16"]).unwrap();
+    let hub = hubert_encoder_with_taps(&gpu, &blas, &w, &hf, &mut |_, _, _| {}).unwrap();
+    let se = encoder_semantic(&gpu, &blas, &w, &hub.semantic).unwrap();
+    let a_only = rvq_encode(&gpu, &blas, &w, &fc(&gpu, &blas, &w, &ac, &f_sem).unwrap()).unwrap();
+    let s_only = rvq_encode(&gpu, &blas, &w, &fc(&gpu, &blas, &w, &f_ac, &se).unwrap()).unwrap();
+    eprintln!("acoustic path only: {}/{} ({:.2}%)", share(&a_only), ids.len(), 100.0 * share(&a_only) as f32 / ids.len() as f32);
+    eprintln!("semantic path only: {}/{} ({:.2}%)", share(&s_only), ids.len(), 100.0 * share(&s_only) as f32 / ids.len() as f32);
+
+    // The acoustic path alone gives 89.5%, so the F16 DAC features are the limit here. A full
+    // F32 acoustic path is the follow-up for exact codes.
+    assert!(same * 1000 >= ids.len() * 880, "encode_wav: only {same}/{} match", ids.len());
+}
+
+#[test]
+#[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
 fn fc_and_rvq_match_the_reference() {
     use jeuvoice_omnivoice::audio_encode::{fc, rvq_encode};
     let (gpu, blas, w) = weights();
@@ -152,7 +200,10 @@ fn acoustic_encoder_matches_the_reference() {
         .map(|(c, p)| (y[c * t + p].to_f32() - want[c * t + p]).abs())
         .fold(0.0f32, f32::max);
     let peak = want.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
-    eprintln!("acoustic max {max:.6} against peak {peak:.6}");
+    let dot: f32 = y.iter().zip(want).map(|(a, b)| a.to_f32() * b).sum();
+    let na: f32 = y.iter().map(|a| a.to_f32() * a.to_f32()).sum();
+    let nb: f32 = want.iter().map(|b| b * b).sum();
+    eprintln!("acoustic max {max:.6} against peak {peak:.6}, corr {:.6}", dot / (na * nb).sqrt());
     // The engine fp16 acoustic encoder is NaN, so there is no fp16 floor. The bound is 3%.
     assert!(max < 0.03 * peak, "acoustic max {max} against peak {peak}");
 }

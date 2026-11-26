@@ -320,6 +320,21 @@ pub fn nearest_code(
     Ok(())
 }
 
+/// In-place exact GELU on an F16 tensor of any shape.
+pub fn gelu(gpu: &Gpu, arena: &Arena, x: &Tensor) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F16, "gelu: x must be F16");
+    let n = x.numel();
+    if n == 0 {
+        return Ok(());
+    }
+    let x = arena.slice::<half::f16>(x);
+    // SAFETY: one thread per value, and the kernel stops at `n`.
+    unsafe {
+        gpu.kernels()?.gelu_f16(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), x.as_mut_ptr().cast(), n)
+    }?;
+    Ok(())
+}
+
 /// In-place ELU on an F16 tensor of any shape.
 pub fn elu(gpu: &Gpu, arena: &Arena, x: &Tensor) -> Result<(), GpuError> {
     assert_eq!(x.dtype, DType::F16, "elu: x must be F16");
