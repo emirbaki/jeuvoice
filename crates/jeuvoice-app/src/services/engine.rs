@@ -6,7 +6,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use jeuvoice_engine_client::{EngineApi, EngineConfig, EngineError, EngineProcess, Health};
+use jeuvoice_engine_client::{EngineApi, EngineConfig, EngineError, EngineProcess, Health, JobId, JobStatus, RenderRequest};
 use rune::Waker;
 
 /// What the engine is doing now.
@@ -52,6 +52,154 @@ pub fn state_for_health(health: Health) -> EngineState {
     }
 }
 
+/// True when the environment asks for the Rust voice engine (`JEUVOICE_RUST_VOICE=1`).
+pub fn rust_voice_requested(value: Option<&str>) -> bool {
+    value == Some("1")
+}
+
+/// True when this build can render with the Rust models. Without the GPU kernels the Python
+/// engine always runs.
+pub fn rust_voice_built() -> bool {
+    cfg!(feature = "cuda-kernels")
+}
+
+/// Which engine the app calls now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    /// The Rust models, in this process.
+    Local,
+    /// The Python engine process.
+    Python,
+}
+
+/// Pick the engine for the app: the Rust one when it is asked for and built, else the Python
+/// one. `local` is called only when the request asks for it. A Python engine that is missing
+/// leaves the Rust engine alone, so the Rust path renders without the process.
+pub fn pick_engine(
+    requested: bool,
+    local: impl FnOnce() -> Option<Arc<dyn EngineApi>>,
+    python: Option<Arc<dyn EngineApi>>,
+    target: Arc<Mutex<Target>>,
+) -> Option<Arc<dyn EngineApi>> {
+    let local = if requested { local() } else { None };
+    match (local, python) {
+        (Some(local), Some(python)) => Some(Arc::new(Fallback::with_decision(local, python, target))),
+        (Some(local), None) => Some(local),
+        (None, python) => python,
+    }
+}
+
+/// The Rust engine in front of the Python engine.
+///
+/// The app calls `load` before every render. The wrapper waits for the Rust load at that
+/// point, so a failure is known before the render starts: every later call goes to the
+/// Python engine. A good load keeps the Rust engine for the rest of the run.
+pub struct Fallback {
+    local: Arc<dyn EngineApi>,
+    python: Arc<dyn EngineApi>,
+    target: Arc<Mutex<Target>>,
+}
+
+impl Fallback {
+    pub fn new(local: Arc<dyn EngineApi>, python: Arc<dyn EngineApi>) -> Self {
+        Self::with_decision(local, python, Arc::new(Mutex::new(Target::Local)))
+    }
+
+    pub fn with_decision(local: Arc<dyn EngineApi>, python: Arc<dyn EngineApi>, target: Arc<Mutex<Target>>) -> Self {
+        Self { local, python, target }
+    }
+
+    /// The engine in use. A test reads it.
+    pub fn target(&self) -> Target {
+        *self.target.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// True when the Rust engine runs.
+    fn is_local(&self) -> bool {
+        self.target() == Target::Local
+    }
+
+    /// The Rust load failed: the Python engine takes every later call.
+    fn use_python(&self, why: EngineError) {
+        eprintln!("the Rust voice engine did not load, so the Python engine runs: {why}");
+        *self.target.lock().unwrap_or_else(|e| e.into_inner()) = Target::Python;
+        // The card must not stay half full from the failed load.
+        let _ = self.local.unload();
+    }
+}
+
+/// The load limit of the switch: the model takes about 25 s, so 120 s means a stuck load.
+const LOAD_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Wait for a job of the Rust engine, because the switch must know whether the load works.
+fn wait_done(api: &dyn EngineApi, job: &JobId) -> Result<(), EngineError> {
+    let started = std::time::Instant::now();
+    loop {
+        let status = api.job(job)?;
+        match status.state {
+            jeuvoice_engine_client::JobState::Done => return Ok(()),
+            jeuvoice_engine_client::JobState::Failed | jeuvoice_engine_client::JobState::Cancelled => {
+                return Err(EngineError::Failed(status.error.unwrap_or_else(|| "The voice model did not load.".into())));
+            }
+            _ => {}
+        }
+        if started.elapsed() > LOAD_LIMIT {
+            return Err(EngineError::Failed("The voice model did not load in time. Try again.".into()));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+impl EngineApi for Fallback {
+    fn health(&self) -> Result<Health, EngineError> {
+        if self.is_local() { self.local.health() } else { self.python.health() }
+    }
+
+    fn load(&self, model: &str, adapter_dir: Option<&str>, device: &str) -> Result<JobId, EngineError> {
+        if self.is_local() {
+            match self.local.load(model, adapter_dir, device) {
+                Ok(job) => match wait_done(self.local.as_ref(), &job) {
+                    Ok(()) => return Ok(job),
+                    Err(e) => self.use_python(e),
+                },
+                Err(e) => self.use_python(e),
+            }
+        }
+        self.python.load(model, adapter_dir, device)
+    }
+
+    fn unload(&self) -> Result<(), EngineError> {
+        // Both engines drop their model: the card is one, and a later load must find it free.
+        let local = self.local.unload();
+        let python = self.python.unload();
+        local.and(python)
+    }
+
+    fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError> {
+        if self.is_local() { self.local.render(req) } else { self.python.render(req) }
+    }
+
+    fn job(&self, id: &JobId) -> Result<JobStatus, EngineError> {
+        // The Rust engine names its jobs `local-<n>`, the Python one numbers its own.
+        if id.starts_with("local-") { self.local.job(id) } else { self.python.job(id) }
+    }
+
+    fn cancel(&self, id: &JobId) -> Result<(), EngineError> {
+        if id.starts_with("local-") { self.local.cancel(id) } else { self.python.cancel(id) }
+    }
+
+    fn fetch_adapter(&self, repo: &str, subfolder: Option<&str>, token: Option<&str>) -> Result<std::path::PathBuf, EngineError> {
+        // The Rust engine cannot download yet, and the Python engine can. A failed Python
+        // call gives the Rust engine's plain error, which says what to do.
+        let downloaded = self.python.fetch_adapter(repo, subfolder, token);
+        match downloaded {
+            Ok(path) => Ok(path),
+            Err(_) if self.is_local() => self.local.fetch_adapter(repo, subfolder, token),
+            Err(e) => Err(e),
+        }
+    }
+}
+
 /// Starts, watches and restarts the engine process.
 pub struct EngineService {
     state: Arc<Mutex<EngineState>>,
@@ -66,6 +214,12 @@ pub struct EngineService {
     waker: Waker,
     /// No supported graphics card: the engine refuses to start (CPU mode).
     gpu_missing: bool,
+    /// True when the environment asks for the Rust voice engine and this build has it.
+    rust_voice: bool,
+    /// The Rust engine, built on the first render that needs it.
+    local: Mutex<Option<Arc<dyn EngineApi>>>,
+    /// Which engine the switch uses. A failed Rust load keeps the Python engine for the run.
+    target: Arc<Mutex<Target>>,
     /// A test double that answers instead of the process (tests only).
     #[cfg(test)]
     test_api: Option<Arc<dyn EngineApi>>,
@@ -88,6 +242,9 @@ impl EngineService {
             paths,
             waker,
             gpu_missing: false,
+            rust_voice: rust_voice_built() && rust_voice_requested(std::env::var("JEUVOICE_RUST_VOICE").ok().as_deref()),
+            local: Mutex::new(None),
+            target: Arc::new(Mutex::new(Target::Local)),
             #[cfg(test)]
             test_api: None,
         }
@@ -130,13 +287,35 @@ impl EngineService {
     }
 
     /// The engine API for a Voice render. `None` until the engine is ready.
+    ///
+    /// With `JEUVOICE_RUST_VOICE=1` and the GPU kernels, the Rust engine runs in this process
+    /// and the Python engine is the fallback. Otherwise the Python engine runs alone.
     pub fn api(&self) -> Option<Arc<dyn EngineApi>> {
         #[cfg(test)]
         if let Some(api) = self.test_api.as_ref() {
             return Some(api.clone());
         }
-        let guard = self.process.lock().unwrap_or_else(|e| e.into_inner());
-        guard.as_ref().map(|p| Arc::new(p.api()) as Arc<dyn EngineApi>)
+        let python = self.process.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|p| Arc::new(p.api()) as Arc<dyn EngineApi>);
+        pick_engine(self.rust_voice, || self.local_api(), python, self.target.clone())
+    }
+
+    /// The Rust engine, built once. A build that fails to start leaves the Python engine.
+    fn local_api(&self) -> Option<Arc<dyn EngineApi>> {
+        #[cfg(feature = "cuda-kernels")]
+        {
+            let mut slot = self.local.lock().unwrap_or_else(|e| e.into_inner());
+            if slot.is_none() {
+                match crate::services::local_engine::rust_engine() {
+                    Ok(api) => *slot = Some(api),
+                    Err(e) => eprintln!("the Rust voice engine did not start: {e}"),
+                }
+            }
+            return slot.clone();
+        }
+        #[cfg(not(feature = "cuda-kernels"))]
+        {
+            None
+        }
     }
 
     /// Point the service at a test double (tests only).
@@ -225,7 +404,7 @@ impl EngineService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jeuvoice_engine_client::{JobId, JobStatus, RenderRequest};
+    use jeuvoice_engine_client::JobState;
 
     fn health(version: &str) -> Health {
         Health {
@@ -359,5 +538,177 @@ mod tests {
         assert!(!unload_for_transcribe(Some(engine.as_ref()), &EngineState::Off, false));
         assert!(!unload_for_transcribe(None, &small_cuda(), false), "no engine, nothing to unload");
         assert_eq!(engine.unloads.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    /// One engine double: it counts the calls and can fail its load job.
+    struct Stub {
+        name: &'static str,
+        loads: std::sync::atomic::AtomicUsize,
+        renders: std::sync::atomic::AtomicUsize,
+        unloads: std::sync::atomic::AtomicUsize,
+        load_fails: bool,
+    }
+
+    impl Stub {
+        fn new(name: &'static str, load_fails: bool) -> Arc<Self> {
+            Arc::new(Self {
+                name,
+                loads: Default::default(),
+                renders: Default::default(),
+                unloads: Default::default(),
+                load_fails,
+            })
+        }
+
+        fn count(c: &std::sync::atomic::AtomicUsize) -> usize {
+            c.load(std::sync::atomic::Ordering::SeqCst)
+        }
+    }
+
+    impl EngineApi for Stub {
+        fn health(&self) -> Result<Health, EngineError> {
+            Ok(Health {
+                ok: true,
+                backend: self.name.into(),
+                device: "cuda".into(),
+                vram_total_gb: Some(4.0),
+                model_loaded: false,
+                version: crate::version::ENGINE_VERSION.into(),
+            })
+        }
+
+        fn load(&self, _model: &str, _adapter: Option<&str>, _device: &str) -> Result<JobId, EngineError> {
+            self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(format!("{}-load", self.name))
+        }
+
+        fn unload(&self) -> Result<(), EngineError> {
+            self.unloads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+
+        fn render(&self, _req: &RenderRequest) -> Result<JobId, EngineError> {
+            self.renders.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(format!("{}-render", self.name))
+        }
+
+        fn job(&self, id: &JobId) -> Result<JobStatus, EngineError> {
+            if self.load_fails && id.ends_with("-load") {
+                return Ok(JobStatus {
+                    state: JobState::Failed,
+                    progress: 0.0,
+                    message: String::new(),
+                    result: None,
+                    error: Some("The model folder is not there.".into()),
+                });
+            }
+            Ok(JobStatus { state: JobState::Done, progress: 1.0, message: String::new(), result: None, error: None })
+        }
+
+        fn cancel(&self, _id: &JobId) -> Result<(), EngineError> {
+            Ok(())
+        }
+
+        fn fetch_adapter(&self, _repo: &str, _subfolder: Option<&str>, _token: Option<&str>) -> Result<std::path::PathBuf, EngineError> {
+            Err(EngineError::Failed("This engine cannot download a model.".into()))
+        }
+    }
+
+    fn decision() -> Arc<Mutex<Target>> {
+        Arc::new(Mutex::new(Target::Local))
+    }
+
+    fn request() -> RenderRequest {
+        RenderRequest {
+            script: "Bir cümle.".into(),
+            paragraphs: None,
+            preset: Default::default(),
+            terms: Default::default(),
+            base_seed: 1,
+            part_overrides: Default::default(),
+            out_dir: std::env::temp_dir(),
+        }
+    }
+
+    #[test]
+    fn only_the_value_one_asks_for_the_rust_voice() {
+        assert!(rust_voice_requested(Some("1")));
+        assert!(!rust_voice_requested(None));
+        assert!(!rust_voice_requested(Some("0")));
+        assert!(!rust_voice_requested(Some("true")));
+    }
+
+    /// Case one: no variable. The Python engine runs and the Rust engine is never built.
+    #[test]
+    fn without_the_variable_the_python_engine_runs() {
+        let python = Stub::new("python", false);
+        let engine = pick_engine(
+            false,
+            || panic!("the Rust engine must not be built without JEUVOICE_RUST_VOICE=1"),
+            Some(python.clone()),
+            decision(),
+        )
+        .expect("an engine");
+        assert!(Arc::ptr_eq(&engine, &(python.clone() as Arc<dyn EngineApi>)), "the Python engine answers");
+        engine.render(&request()).unwrap();
+        assert_eq!(Stub::count(&python.renders), 1);
+    }
+
+    /// Case two: the variable and a good load. The Rust engine renders and the Python engine
+    /// waits.
+    #[test]
+    fn the_variable_with_a_good_load_uses_the_rust_engine() {
+        let local = Stub::new("local", false);
+        let python = Stub::new("python", false);
+        let engine = pick_engine(
+            true,
+            || Some(local.clone() as Arc<dyn EngineApi>),
+            Some(python.clone()),
+            decision(),
+        )
+        .expect("an engine");
+
+        let job = engine.load("k2-fsa/OmniVoice", None, "auto").expect("the Rust load works");
+        assert!(job.starts_with("local-"), "{job}");
+        engine.render(&request()).unwrap();
+        assert_eq!(Stub::count(&local.renders), 1, "the Rust engine renders");
+        assert_eq!(Stub::count(&python.renders), 0, "the Python engine waits");
+        assert_eq!(Stub::count(&python.loads), 0);
+    }
+
+    /// Case three: the variable and a failed load. The Python engine takes over and the
+    /// half-loaded Rust engine lets go of the card.
+    #[test]
+    fn the_variable_with_a_failed_load_falls_back_to_python() {
+        let local = Stub::new("local", true);
+        let python = Stub::new("python", false);
+        let target = decision();
+        let engine = pick_engine(
+            true,
+            || Some(local.clone() as Arc<dyn EngineApi>),
+            Some(python.clone()),
+            target.clone(),
+        )
+        .expect("an engine");
+
+        let job = engine.load("k2-fsa/OmniVoice", None, "auto").expect("the Python load works");
+        assert!(job.starts_with("python-"), "{job}");
+        assert_eq!(*target.lock().unwrap(), Target::Python);
+        assert_eq!(Stub::count(&local.unloads), 1, "the Rust engine frees the card");
+        engine.render(&request()).unwrap();
+        assert_eq!(Stub::count(&python.renders), 1, "the Python engine renders");
+        assert_eq!(Stub::count(&local.renders), 0);
+        // The next load goes straight to Python: the decision sticks.
+        engine.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        assert_eq!(Stub::count(&local.loads), 1, "the Rust engine is not tried again");
+    }
+
+    #[test]
+    fn the_rust_engine_renders_without_the_python_process() {
+        let local = Stub::new("local", false);
+        let engine = pick_engine(true, || Some(local.clone() as Arc<dyn EngineApi>), None, decision()).expect("an engine");
+        let job = engine.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        assert!(job.starts_with("local-"));
+        assert_eq!(engine.health().unwrap().backend, "local");
     }
 }
