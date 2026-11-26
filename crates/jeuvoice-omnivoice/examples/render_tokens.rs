@@ -71,7 +71,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 eprintln!("run {run} step {}/{total}: {:.0} ms", step + 1, step_started.elapsed().as_secs_f64() * 1e3);
             }
             step_started = Instant::now();
-        })?;
+        }, None)?;
         let seconds = render.elapsed().as_secs_f64();
         if run >= warm {
             let clock = std::process::Command::new("nvidia-smi")

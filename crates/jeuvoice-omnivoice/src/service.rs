@@ -72,7 +72,12 @@ impl Voice {
     }
 
     /// The main model: the text and the prompt in, the `[8, T]` ids out.
-    pub fn render_tokens(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize)) -> Result<Tokens> {
+    pub fn render_tokens(
+        &self,
+        req: &PartRequest,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Tokens> {
         let (ref_text, prompt_ids, prompt_len) = match req.prompt {
             Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
             None => (None, &[][..], 0),
@@ -92,7 +97,7 @@ impl Voice {
             prompt_len,
             frames,
         )?;
-        decode(&self.weights, &self.cfg, &self.gpu, &self.blas, &layout, prompt_len, frames, &req.params, progress)
+        decode(&self.weights, &self.cfg, &self.gpu, &self.blas, &layout, prompt_len, frames, &req.params, progress, cancel)
     }
 
     /// The audio decoder and the post-process: the ids in, a finished 24 kHz part out.
@@ -102,8 +107,8 @@ impl Voice {
     }
 
     /// Tokens and audio in one call.
-    pub fn render(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize)) -> Result<Vec<f32>> {
-        let tokens = self.render_tokens(req, progress)?;
+    pub fn render(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize), cancel: Option<&AtomicBool>) -> Result<Vec<f32>> {
+        let tokens = self.render_tokens(req, progress, cancel)?;
         self.wave_from_tokens(&tokens, req.prompt.map(|p| p.rms))
     }
 
@@ -152,7 +157,7 @@ pub fn render_script(
             params: Params { seed, ..settings.params },
             speed: settings.speed,
         };
-        voice.render(&req, &mut |_, _| {})
+        voice.render(&req, &mut |_, _| {}, Some(cancel))
     })
 }
 
@@ -177,7 +182,16 @@ pub fn render_parts_with(
             return Ok(done);
         }
         let seed = seed_for(part.index, settings.base_seed, has_prompt);
-        let wave = render_one(part, seed)?;
+        let wave = match render_one(part, seed) {
+            Ok(wave) => wave,
+            // A cancel inside a part keeps the parts finished before it, as a cancel between
+            // parts does. The app shows a stopped render, not an error.
+            Err(TtsError::Cancelled) => {
+                progress(n, total);
+                return Ok(done);
+            }
+            Err(e) => return Err(e),
+        };
         let file = out_dir.join(format!("part_{}.wav", part.index));
         write_wav(&file, &wave, RATE)?;
         done.push(RenderedPart {
@@ -279,6 +293,28 @@ mod tests {
         assert_eq!(seen, vec![(1, 4), (2, 5)], "the seed counts up with a prompt");
         assert_eq!(progress, vec![(1, 2), (2, 2)]);
         assert!((out[0].seconds - 480.0 / RATE as f64).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_cancel_inside_a_part_returns_the_parts_done_so_far() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut calls = 0;
+        let mut progress = Vec::new();
+        let mut report = |done: usize, total: usize| progress.push((done, total));
+        let out = render_parts_with(&two_parts(), &settings(), true, dir.path(), &cancel, &mut report, |_, _| {
+            calls += 1;
+            if calls == 1 {
+                return Ok(vec![0.1f32; 48]);
+            }
+            // The second part stops inside its decode, after a step.
+            Err(TtsError::Cancelled)
+        })
+        .unwrap();
+        assert_eq!(out.len(), 1, "only the finished part comes back");
+        assert_eq!(out[0].index, 1);
+        assert!(out[0].file.is_file());
+        assert_eq!(*progress.last().expect("a progress report"), (1, 2), "the loop reports the part it stopped in");
     }
 
     #[test]

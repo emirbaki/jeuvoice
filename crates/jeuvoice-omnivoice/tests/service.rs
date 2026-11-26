@@ -52,7 +52,7 @@ fn the_service_renders_the_fixture_frames() {
     assert_eq!(voice.expected_frames(&req), want, "the duration estimate");
 
     let started = Instant::now();
-    let tokens = voice.render_tokens(&req, &mut |_, _| {}).unwrap();
+    let tokens = voice.render_tokens(&req, &mut |_, _| {}, None).unwrap();
     let token_secs = started.elapsed().as_secs_f64();
     assert_eq!(tokens.len, want, "the frame count");
 
@@ -74,4 +74,61 @@ fn the_service_renders_the_fixture_frames() {
     let quiet = voice.wave_from_tokens(&tokens, Some(0.05)).unwrap();
     let quiet_peak = quiet.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
     assert!((quiet_peak / peak - 0.5).abs() < 0.02, "a quiet reference halves the level: {peak} then {quiet_peak}");
+}
+
+/// A cancel inside a part stops the decode after the current step. The progress callback asks
+/// for the stop after the first step, and the decode returns at the start of the second. One
+/// warm render first, so the elapsed time is the cancel delay and not the graph capture.
+#[test]
+#[ignore = "needs the GPU, the main model and the text fixtures"]
+fn a_cancel_stops_the_render_inside_the_first_part() {
+    use jeuvoice_omnivoice::TtsError;
+
+    let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()).unwrap();
+    let voice = Voice::load(&dir, None).unwrap();
+    let data = vectors();
+    let script = data["scripts"].as_array().expect("scripts").iter().find(|s| s["id"] == "s1").expect("s1");
+    let text = script["text"].as_str().expect("text");
+    let ref_text = data["ref_text"].as_str().unwrap_or("");
+    let language = data["language"].as_str().filter(|l| *l != "None");
+    let prompt_ids: Vec<i32> = script["prompt_ids"]
+        .as_array()
+        .expect("prompt rows")
+        .iter()
+        .flat_map(|row| row.as_array().expect("a row").iter().map(|v| v.as_i64().expect("an id") as i32))
+        .collect();
+    let prompt = ClonePrompt::new(prompt_ids, 0.1260, ref_text.to_string()).expect("a prompt");
+    let req = PartRequest {
+        text,
+        language,
+        prompt: Some(&prompt),
+        params: Params { mode: Mode::Deterministic, ..Params::default() },
+        speed: 1.0,
+    };
+
+    // The first render pays the graph capture and the kernel load.
+    let warm = Instant::now();
+    voice.render_tokens(&req, &mut |_, _| {}, None).unwrap();
+    eprintln!("the warm render takes {:.2} s", warm.elapsed().as_secs_f64());
+
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut steps = 0usize;
+    let started = Instant::now();
+    let err = voice
+        .render_tokens(
+            &req,
+            &mut |_, _| {
+                steps += 1;
+                if steps == 1 {
+                    cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            },
+            Some(&cancel),
+        )
+        .expect_err("the render stops");
+    let secs = started.elapsed().as_secs_f64();
+    eprintln!("the cancel ends the render {secs:.3} s after it starts, {steps} steps done");
+    assert!(matches!(err, TtsError::Cancelled), "{err}");
+    assert_eq!(steps, 1, "the decode stops after the step the cancel lands in");
+    assert!(secs < 1.0, "a cancel must stop within one second, took {secs:.3} s");
 }

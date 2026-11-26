@@ -80,7 +80,7 @@ fn tokens_match_the_deterministic_reference() {
             if step == 0 || step + 1 == total {
                 eprintln!("{id}: step {}/{total} at {:.0} ms", step + 1, started.elapsed().as_secs_f64() * 1e3);
             }
-        })
+        }, None)
         .unwrap_or_else(|e| panic!("{id}: {e}"));
         let want = ints_2d(&script["tokens"]);
         let want32 = ints_2d(&script["tokens32"]);
@@ -112,7 +112,7 @@ fn tokens_match_the_deterministic_reference() {
         if id == "s1" {
             // The deterministic mode must give the same tokens on a second run.
             let warm_started = Instant::now();
-            let again = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &params, &mut |_, _| {}).unwrap();
+            let again = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &params, &mut |_, _| {}, None).unwrap();
             eprintln!("s1: a warm decode took {:.2} s", warm_started.elapsed().as_secs_f64());
             assert_eq!(again.ids, tokens.ids, "s1: the decode is not deterministic");
             eprintln!("s1: a second run gave the same tokens");
@@ -144,14 +144,14 @@ fn the_product_mode_keeps_the_frame_count() {
     let prompt = ints_2d(&script["prompt_ids"]);
     let layout = build_layout(&bpe, cfg.num_audio_codebook, cfg.audio_mask_id as i32, script["text"].as_str().unwrap(), Some(ref_text), Some(lang), None, &prompt, prompt_len, target_len).unwrap();
     let base = Params { num_step: 32, guidance: 2.5, t_shift: 0.1, layer_penalty: 5.0, ..Params::default() };
-    let det = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &base, &mut |_, _| {}).unwrap();
+    let det = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &base, &mut |_, _| {}, None).unwrap();
     let product = Params { mode: Mode::Product, position_temperature: 5.0, class_temperature: 0.5, seed: 42, ..base };
-    let a = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &product, &mut |_, _| {}).unwrap();
-    let b = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &product, &mut |_, _| {}).unwrap();
+    let a = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &product, &mut |_, _| {}, None).unwrap();
+    let b = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &product, &mut |_, _| {}, None).unwrap();
     // Variety 0 with no position noise must give exactly the deterministic tokens: the product
     // mode routes to the same GPU guided peak.
     let plain = Params { position_temperature: 0.0, class_temperature: 0.0, ..product };
-    let plain_tokens = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &plain, &mut |_, _| {}).unwrap();
+    let plain_tokens = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &plain, &mut |_, _| {}, None).unwrap();
     assert_eq!(plain_tokens.ids, det.ids, "variety 0 without position noise must equal the deterministic run");
     let frames = estimate_frames(script["text"].as_str().unwrap(), Some(ref_text), Some(prompt_len), v["speed"].as_f64().unwrap() as f32);
     assert_eq!(frames, target_len, "the estimate must match the engine's product frame count");
