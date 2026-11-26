@@ -29,6 +29,8 @@ pub mod audio_weights;
 #[cfg(feature = "cuda-kernels")]
 pub mod forward;
 #[cfg(feature = "cuda-kernels")]
+pub mod service;
+#[cfg(feature = "cuda-kernels")]
 pub mod weights;
 pub mod paths;
 

@@ -29,6 +29,7 @@ The app calls all of it through `EngineApi`: `health`, `load`, `unload`, `render
 | Reference clip to the clone prompt | 4 | 1488 of 1488 ids from a WAV, wired into the app |
 | Post-process | 5, P1 | 1e-8 against the engine over 50400 samples |
 | Script to parts | 5, P2 | 6 cases equal to the engine, one known gap (numbers) |
+| Render service, one part | 5, P5 | 214 frames, 8.49 s of audio, 3.39 s + 0.52 s |
 
 The engine's whole render of that script is 6.1 s. The Rust token stage and decoder together
 are about 2.6 s.
@@ -94,6 +95,22 @@ Replace `EngineApi` with a Rust `VoiceService`:
   `part_<index>.wav`, reports progress.
 - `cancel` stops between parts, as the engine does.
 - `unload` frees the card.
+
+**The core is done** in `crates/jeuvoice-omnivoice/src/service.rs`:
+
+- `Voice::load(model_dir, adapter)` loads the main model, the BPE and the decoder.
+- `render_tokens`, `wave_from_tokens` and `render` are the three stages, and
+  `expected_frames` feeds a progress bar before the render starts.
+- `render_script` and `render_parts_with` are the part loop: the engine's seeds, the
+  `part_<index>.wav` names, a cancel check between parts and a progress callback.
+- `join_parts` joins with the pause and the paragraph pause, and `write_wav` writes 16-bit mono.
+
+Measured on s1 with the fixture prompt: 214 frames, the token stage 3.39 s, the decoder and the
+post-process 0.52 s, 8.49 s of audio against the raw 8.56 s. Five plain tests cover the loop,
+the seeds, the cancel, the joins and the WAV round trip. One ignored test renders the real part.
+
+What remains is the app swap: the app still calls `EngineApi`. The next step is a Rust
+`VoiceService` behind the same trait shape, so the tabs change one call each.
 
 The card is the hard part. The main model is 1.4 GB with activations, the encoder is about
 1 GB, the decoder arena is small. With the tokenizer on the card beside the model, a render

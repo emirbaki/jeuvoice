@@ -1,0 +1,318 @@
+//! The render service: one loaded voice, text in, finished part WAVs out.
+//!
+//! This is the Rust side of the engine's `OmniVoiceBackend` and the render loop of `jobs.py`,
+//! without HTTP and without a separate process. One `Voice` holds the main model and the
+//! decoder, renders a part text to a 24 kHz wave, and writes the part files the app joins.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::{Path, PathBuf};
+
+use jeuvoice_gpu::blas::Blas;
+use jeuvoice_gpu::Gpu;
+
+use crate::audio_decode::{decode_wave, post_process};
+use crate::audio_weights::AudioWeights;
+use crate::config::OmniVoiceConfig;
+use crate::decode::{decode, Params, Tokens};
+use crate::duration::estimate_frames;
+use crate::parts::{seed_for, Part};
+use crate::prompt_file::ClonePrompt;
+use crate::text::{build_layout, Bpe};
+use crate::weights::OmniVoiceWeights;
+use crate::Result;
+use crate::TtsError;
+
+/// The sample rate of the rendered audio.
+pub const RATE: u32 = 24_000;
+
+/// One render request for one part of a script.
+pub struct PartRequest<'a> {
+    pub text: &'a str,
+    /// The engine's language name or ISO code; `None` lets the model decide.
+    pub language: Option<&'a str>,
+    /// The voice prompt, from `prompt_file::ClonePrompt` or the encoder.
+    pub prompt: Option<&'a ClonePrompt>,
+    pub params: Params,
+    /// The duration multiplier: 1 is the model's own pace.
+    pub speed: f32,
+}
+
+/// One finished part, ready for the app's take.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RenderedPart {
+    pub index: usize,
+    pub paragraph: usize,
+    pub text: String,
+    pub language: String,
+    pub seed: u64,
+    pub file: PathBuf,
+    pub seconds: f64,
+}
+
+/// A loaded voice: the main model, its text tokenizer and the audio decoder.
+pub struct Voice {
+    gpu: Gpu,
+    blas: Blas,
+    cfg: OmniVoiceConfig,
+    bpe: Bpe,
+    weights: OmniVoiceWeights,
+    audio: AudioWeights,
+}
+
+impl Voice {
+    /// Load the model folder and, when given, a LoRA adapter.
+    pub fn load(model_dir: &Path, adapter: Option<&Path>) -> Result<Voice> {
+        let gpu = Gpu::open(0)?;
+        let blas = Blas::load(&gpu)?;
+        let cfg = OmniVoiceConfig::from_file(&model_dir.join("config.json"))?;
+        let weights = OmniVoiceWeights::load(&gpu, model_dir, adapter, &cfg)?;
+        let bpe = Bpe::load(&model_dir.join("tokenizer.json"))?;
+        let audio = AudioWeights::load(&gpu, model_dir)?;
+        Ok(Voice { gpu, blas, cfg, bpe, weights, audio })
+    }
+
+    /// The main model: the text and the prompt in, the `[8, T]` ids out.
+    pub fn render_tokens(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize)) -> Result<Tokens> {
+        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
+            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
+            None => (None, &[][..], 0),
+        };
+        // The duration estimate reads the prompt only when the prompt text says something.
+        let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
+        let frames = estimate_frames(req.text, ref_text, ref_frames, req.speed);
+        let layout = build_layout(
+            &self.bpe,
+            self.cfg.num_audio_codebook,
+            self.cfg.audio_mask_id as i32,
+            req.text,
+            ref_text,
+            req.language,
+            None,
+            prompt_ids,
+            prompt_len,
+            frames,
+        )?;
+        decode(&self.weights, &self.cfg, &self.gpu, &self.blas, &layout, prompt_len, frames, &req.params, progress)
+    }
+
+    /// The audio decoder and the post-process: the ids in, a finished 24 kHz part out.
+    pub fn wave_from_tokens(&self, tokens: &Tokens, ref_rms: Option<f32>) -> Result<Vec<f32>> {
+        let wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
+        Ok(post_process(&wave, ref_rms))
+    }
+
+    /// Tokens and audio in one call.
+    pub fn render(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize)) -> Result<Vec<f32>> {
+        let tokens = self.render_tokens(req, progress)?;
+        self.wave_from_tokens(&tokens, req.prompt.map(|p| p.rms))
+    }
+
+    /// The frames a part is expected to need, for a progress bar before the render starts.
+    pub fn expected_frames(&self, req: &PartRequest) -> usize {
+        let (ref_text, ref_frames) = match req.prompt {
+            Some(p) if p.frames() > 0 => (Some(p.text.as_str()), Some(p.frames())),
+            _ => (None, None),
+        };
+        estimate_frames(req.text, ref_text, ref_frames, req.speed)
+    }
+}
+
+/// The render settings of one script run.
+#[derive(Clone, Copy, Debug)]
+pub struct ScriptSettings {
+    pub params: Params,
+    pub speed: f32,
+    /// The silence between two parts of one paragraph, in seconds.
+    pub pause: f32,
+    /// The silence between two paragraphs, in seconds.
+    pub para_pause: f32,
+    pub base_seed: u64,
+}
+
+/// Render every part, write `part_<index>.wav`, and stop when `cancel` is set.
+///
+/// The part file naming and the payload match the engine's `jobs.py`, so the app's take code
+/// reads either one. A cancel returns the parts finished so far, as the engine does.
+#[allow(clippy::too_many_arguments)]
+pub fn render_script(
+    voice: &Voice,
+    parts: &[Part],
+    prompt: Option<&ClonePrompt>,
+    settings: &ScriptSettings,
+    out_dir: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(usize, usize),
+) -> Result<Vec<RenderedPart>> {
+    let has_prompt = prompt.is_some();
+    render_parts_with(parts, settings, has_prompt, out_dir, cancel, progress, |part, seed| {
+        let req = PartRequest {
+            text: &part.text,
+            language: Some(&part.language),
+            prompt,
+            params: Params { seed, ..settings.params },
+            speed: settings.speed,
+        };
+        voice.render(&req, &mut |_, _| {})
+    })
+}
+
+/// The part loop on its own, with the render as a closure, so it can be tested without a model.
+#[allow(clippy::too_many_arguments)]
+pub fn render_parts_with(
+    parts: &[Part],
+    settings: &ScriptSettings,
+    has_prompt: bool,
+    out_dir: &Path,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(usize, usize),
+    mut render_one: impl FnMut(&Part, u64) -> Result<Vec<f32>>,
+) -> Result<Vec<RenderedPart>> {
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| TtsError::Render(format!("the output folder could not be made: {e}")))?;
+    let total = parts.len();
+    let mut done = Vec::new();
+    for (n, part) in parts.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            progress(n, total);
+            return Ok(done);
+        }
+        let seed = seed_for(part.index, settings.base_seed, has_prompt);
+        let wave = render_one(part, seed)?;
+        let file = out_dir.join(format!("part_{}.wav", part.index));
+        write_wav(&file, &wave, RATE)?;
+        done.push(RenderedPart {
+            index: part.index,
+            paragraph: part.paragraph,
+            text: part.text.clone(),
+            language: part.language.clone(),
+            seed,
+            file,
+            seconds: wave.len() as f64 / RATE as f64,
+        });
+        progress(n + 1, total);
+    }
+    Ok(done)
+}
+
+/// Join the parts with the pauses: `pause` inside a paragraph and `para_pause` between two.
+pub fn join_parts(rendered: &[(usize, Vec<f32>)], pause: f32, para_pause: f32, rate: u32) -> Vec<f32> {
+    let gap = |seconds: f32| ((seconds.max(0.0) * rate as f32) as usize).min(rate as usize * 5);
+    let mut out = Vec::new();
+    for (i, (paragraph, wave)) in rendered.iter().enumerate() {
+        if i > 0 {
+            let previous = rendered[i - 1].0;
+            let seconds = if previous == *paragraph { pause } else { para_pause };
+            out.extend(std::iter::repeat_n(0.0, gap(seconds)));
+        }
+        out.extend_from_slice(wave);
+    }
+    out
+}
+
+/// Write a mono 24 kHz WAV from floats.
+pub fn write_wav(path: &Path, wave: &[f32], rate: u32) -> Result<()> {
+    let spec = hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut writer = hound::WavWriter::create(path, spec).map_err(|e| TtsError::Render(format!("{}: {e}", path.display())))?;
+    for v in wave {
+        writer.write_sample((v.clamp(-1.0, 1.0) * 32767.0) as i16).map_err(|e| TtsError::Render(format!("{}: {e}", path.display())))?;
+    }
+    writer.finalize().map_err(|e| TtsError::Render(format!("{}: {e}", path.display())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_parts_join_with_the_engine_pauses() {
+        let rate = 24_000;
+        let a = vec![0.5f32; rate as usize / 2]; // 0.5 s
+        let b = vec![0.25f32; rate as usize / 4]; // 0.25 s
+        let out = join_parts(&[(0, a.clone()), (0, b.clone())], 0.1, 0.3, rate);
+        assert_eq!(out.len(), a.len() + b.len() + 2400, "0.1 s inside a paragraph");
+        assert_eq!(out[a.len()], 0.0, "the gap is silent");
+
+        let out = join_parts(&[(0, a.clone()), (1, b.clone())], 0.1, 0.3, rate);
+        assert_eq!(out.len(), a.len() + b.len() + 7200, "0.3 s between paragraphs");
+
+        let out = join_parts(&[(0, a.clone())], 0.1, 0.3, rate);
+        assert_eq!(out.len(), a.len(), "one part has no gap");
+    }
+
+    #[test]
+    fn a_negative_or_huge_pause_is_kept_sane() {
+        let rate = 24_000;
+        let wave = vec![0.1f32; 240];
+        // A 60 s pause inside a paragraph is capped at 5 s, and a negative pause is silence.
+        let out = join_parts(&[(0, wave.clone()), (0, wave.clone())], 60.0, -1.0, rate);
+        assert_eq!(out.len(), 240 * 2 + rate as usize * 5, "the pause is capped at 5 s");
+        let out = join_parts(&[(0, wave.clone()), (1, wave.clone())], 0.0, -2.0, rate);
+        assert_eq!(out.len(), 240 * 2, "a negative paragraph pause adds nothing");
+    }
+
+    fn settings() -> ScriptSettings {
+        ScriptSettings { params: Params::default(), speed: 1.0, pause: 0.1, para_pause: 0.3, base_seed: 3 }
+    }
+
+    fn two_parts() -> Vec<Part> {
+        vec![
+            Part { index: 1, paragraph: 0, language: "tr".into(), text: "bir.".into() },
+            Part { index: 2, paragraph: 1, language: "tr".into(), text: "iki.".into() },
+        ]
+    }
+
+    #[test]
+    fn the_part_loop_writes_the_engine_file_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut seen = Vec::new();
+        let mut progress = Vec::new();
+        let out = render_parts_with(&two_parts(), &settings(), true, dir.path(), &cancel, &mut |done, total| progress.push((done, total)), |part, seed| {
+            seen.push((part.index, seed));
+            Ok(vec![0.1f32; 480])
+        })
+        .unwrap();
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].file, dir.path().join("part_1.wav"));
+        assert_eq!(out[1].file, dir.path().join("part_2.wav"));
+        assert!(out.iter().all(|p| p.file.is_file()));
+        assert_eq!(seen, vec![(1, 4), (2, 5)], "the seed counts up with a prompt");
+        assert_eq!(progress, vec![(1, 2), (2, 2)]);
+        assert!((out[0].seconds - 480.0 / RATE as f64).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_seed_only_voice_keeps_one_seed_and_a_cancel_stops_the_loop() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut seeds = Vec::new();
+        let mut out = render_parts_with(&two_parts(), &settings(), false, dir.path(), &cancel, &mut |_, _| {}, |_, seed| {
+            seeds.push(seed);
+            Ok(vec![0.0f32; 48])
+        })
+        .unwrap();
+        assert_eq!(seeds, vec![3, 3], "no prompt, no count up");
+        assert_eq!(out.len(), 2);
+
+        cancel.store(true, Ordering::Relaxed);
+        out = render_parts_with(&two_parts(), &settings(), true, dir.path(), &cancel, &mut |_, _| {}, |_, _| {
+            panic!("a cancelled run must not render")
+        })
+        .unwrap();
+        assert!(out.is_empty(), "a cancelled run returns no part");
+    }
+
+    #[test]
+    fn a_written_wav_reads_back() {        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("part_1.wav");
+        let wave: Vec<f32> = (0..2400).map(|i| (i as f32 * 0.01).sin() * 0.5).collect();
+        write_wav(&path, &wave, RATE).unwrap();
+        let mut reader = hound::WavReader::open(&path).unwrap();
+        assert_eq!(reader.spec().channels, 1);
+        assert_eq!(reader.spec().sample_rate, RATE);
+        let got: Vec<i16> = reader.samples::<i16>().map(|s| s.unwrap()).collect();
+        assert_eq!(got.len(), wave.len());
+        assert_eq!(got[0], 0);
+        assert!((got[10] as f32 / 32767.0 - wave[10]).abs() < 1e-3);
+    }
+}

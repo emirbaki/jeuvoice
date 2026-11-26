@@ -11,6 +11,7 @@ fancy-regex = "0.14"
 unicode-normalization = "0.1"
 unicode-general-category = "1"
 half.workspace = true
+hound.workspace = true
 jeuvoice-gpu = { path = "../jeuvoice-gpu", optional = true }
 
 [features]

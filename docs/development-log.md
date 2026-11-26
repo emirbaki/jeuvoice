@@ -1504,3 +1504,28 @@ The apostrophe rule and the capital `I` are the engine's: `Invincible'da` become
 **The gap:** the engine runs `trnorm.normalize` before the cleaning. That package is about 1900 lines over five modules and reads numbers, dates, decimals, percentages, ordinals and abbreviations as Turkish words. It is P3 in the plan. Today a number stays a number, and the unit test `digits_stay_digits_until_the_normalizer_is_ported` records it so the gap cannot pass unnoticed.
 
 The vector cases avoid digits for that reason.
+
+### Phase 5, P5: the render service core (2026-11-26)
+
+`jeuvoice_omnivoice::service` is the Rust side of the engine's backend and render loop, with no HTTP and no second process:
+
+- `Voice::load(model_dir, adapter)` loads the main model, the BPE tokenizer and the audio decoder.
+- `render_tokens`, `wave_from_tokens` and `render` run the three stages.
+- `expected_frames` gives the frame count before the render, for a progress bar.
+- `render_script` and `render_parts_with` are the part loop: the engine's seed rule, the `part_<index>.wav` names, a cancel check between parts and a progress callback.
+- `join_parts` joins with `pause` and `para_pause`, and `write_wav` writes 16-bit mono.
+
+Measured on s1 with the fixture prompt, release build:
+
+| Stage | Time |
+|---|---|
+| Load, cold in the test process | 10.2 s |
+| Token stage | 3.39 s |
+| Decoder and post-process | 0.52 s |
+| Audio | 8.49 s against the raw 8.56 s |
+
+The frame count is 214, the fixture's own number. The post-process trims silence, so the finished part is slightly shorter than the raw audio, and a quiet reference halves the level, as the engine does.
+
+Five plain tests cover the part names and seeds, a seed-only voice, the cancel, the joins and the WAV round trip. One ignored test renders the real part.
+
+What remains in P5 is the app swap: the app still calls `EngineApi`. The service is shaped for it, so each tab changes one call.
