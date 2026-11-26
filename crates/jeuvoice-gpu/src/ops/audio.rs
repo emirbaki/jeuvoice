@@ -132,6 +132,7 @@ pub fn posconv_depthwise(
     arena: &Arena,
     x: &Tensor,
     w: &Tensor,
+    bias: &Tensor,
     out: &Tensor,
     channels: usize,
     time: usize,
@@ -144,10 +145,13 @@ pub fn posconv_depthwise(
     assert_eq!(out.dtype, DType::F16, "posconv_depthwise: out must be F16");
     assert_eq!(x.shape(), &[channels, time], "posconv_depthwise: x shape");
     assert_eq!(w.shape(), &[channels, per_group, kernel], "posconv_depthwise: w shape");
+    assert_eq!(bias.dtype, DType::F16, "posconv_depthwise: bias must be F16");
+    assert_eq!(bias.shape(), &[channels], "posconv_depthwise: bias shape");
     assert_eq!(out.shape(), &[channels, time], "posconv_depthwise: out shape");
-    let (x, w, out) = (
+    let (x, w, bias, out) = (
         arena.slice::<half::f16>(x),
         arena.slice::<half::f16>(w),
+        arena.slice::<half::f16>(bias),
         arena.slice::<half::f16>(out),
     );
     let cfg = LaunchConfig {
@@ -158,7 +162,7 @@ pub fn posconv_depthwise(
     // SAFETY: one thread per (channel, output position), and the kernel guards the tail.
     unsafe {
         gpu.kernels()?.posconv_depthwise_f16(
-            gpu.stream(), cfg, x.as_ptr().cast(), w.as_ptr().cast(), out.as_mut_ptr().cast(),
+            gpu.stream(), cfg, x.as_ptr().cast(), w.as_ptr().cast(), bias.as_ptr().cast(), out.as_mut_ptr().cast(),
             channels, time, per_group, kernel, pad,
         )
     }?;

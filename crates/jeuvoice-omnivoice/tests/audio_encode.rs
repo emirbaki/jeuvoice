@@ -59,11 +59,14 @@ fn position_conv_matches_the_reference() {
     let mut plan = ArenaPlan::new();
     let tx = plan.add(DType::F16, &[768, 372]);
     let tw = plan.add(DType::F16, &[768, 48, 128]);
+    let tb = plan.add(DType::F16, &[768]);
     let out = plan.add(DType::F16, &[768, 372]);
     let arena = Arena::new(&gpu, &plan).unwrap();
     arena.upload(&gpu, &tx, &xc).unwrap();
     arena.upload(&gpu, &tw, &wf).unwrap();
-    posconv_depthwise(&gpu, &arena, &tx, &tw, &out, 768, 372, 48, 128, 64).unwrap();
+    let wb = w.arena.download::<half::f16>(&gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.bias")).unwrap();
+    arena.upload(&gpu, &tb, &wb).unwrap();
+    posconv_depthwise(&gpu, &arena, &tx, &tw, &tb, &out, 768, 372, 48, 128, 64).unwrap();
     let got = arena.download::<half::f16>(&gpu, &out).unwrap();
     // The fixture is contiguous, so the key is time-major `[T, C]`.
     let want = &r["hubert_pos_conv"];
@@ -73,7 +76,7 @@ fn position_conv_matches_the_reference() {
         .fold(0.0f32, f32::max);
     let peak = want.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
     eprintln!("posconv max {max:.6} against peak {peak:.6}");
-    assert!(max < 0.005 * peak, "posconv max {max} against peak {peak}");
+    assert!(max < 0.001 * peak, "posconv max {max} against peak {peak}");
 }
 
 #[test]

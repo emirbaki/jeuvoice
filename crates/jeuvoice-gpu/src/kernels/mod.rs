@@ -3352,18 +3352,19 @@ pub mod device {
 
     /// Depthwise position convolution of HuBERT: one output per channel and time step.
     ///
-    /// `x` is `[channels, time]` F16, `w` is `[channels, channels/groups, kernel]` F16 and
-    /// `out` is `[channels, time-1]` F16. Channel `c` reads input channel `c`; the second
-    /// weight index is `c % (channels/groups)`. The last output sample is dropped because the
-    /// kernel width is even. GELU is applied on write in F32.
+    /// `x` is `[channels, time]` F16, `w` is `[channels, channels/groups, kernel]` F16,
+    /// `bias` is `[channels]` F16, and `out` is `[channels, time]` F16. One output channel
+    /// sums the 48 input channels of its group over the kernel taps. The bias is added before
+    /// the exact GELU. The kernel width is even, so the model drops the last output.
     ///
     /// # Safety
-    /// `x` has `channels·time` values, `w` has `channels·(channels/groups)·kernel`, and `out`
-    /// has `channels·time`. They do not overlap.
+    /// `x` has `channels·time` values, `w` has `channels·(channels/groups)·kernel`, `bias`
+    /// has `channels`, and `out` has `channels·time`. They do not overlap.
     #[kernel]
     pub unsafe fn posconv_depthwise_f16(
         x: *const f16,
         w: *const f16,
+        bias: *const f16,
         out: *mut f16,
         channels: usize,
         time: usize,
@@ -3394,8 +3395,9 @@ pub mod device {
             }
             wi += 1;
         }
-        // HuBERT uses the exact erf GELU, not the tanh approximation.
-        let y = gelu(acc);
+        // The bias is added before the GELU. HuBERT uses the exact erf GELU.
+        // SAFETY: c < channels, so the bias exists.
+        let y = gelu(acc + unsafe { *bias.add(c) } as f32);
         // SAFETY: p < time, so the output index is inside row `c`.
         unsafe { *out.add(c * time + p) = y as f16 };
     }

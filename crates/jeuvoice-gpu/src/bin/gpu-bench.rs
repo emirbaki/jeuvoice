@@ -8,7 +8,7 @@ use jeuvoice_gpu::blas::{Blas, Op};
 use jeuvoice_gpu::ops::{
     AttnKind, ConvKind, DecodeAttnKind, ProbsOut, attention_decode_with, decode_split_scratch, GemmKind, LayerNormKind, SoftmaxKind, Width, attention, bias_gelu_with, conv1d, embed_one, embed_with, gemm_lesson, layernorm_with, rmsnorm, rmsnorm_naive,
     BidirScratch, RopeKind, SwigluKind, attention_bidir_grouped, attention_flash128, embed_audio_sum, product_topk, rmsnorm_rows, rmsnorm_rows_naive, rmsnorm_rows_warp, rope_with, softmax_rows_with, swiglu_strided, swiglu_with,
-    bias_add_rows, conv1d_im2col, conv1d_im2col_gen, conv_transpose_scatter, copy_f16, fill_f16, groupnorm_gelu, rvq_gather, snake,
+    bias_add_rows, conv1d_im2col, conv1d_im2col_gen, conv_transpose_scatter, copy_f16, fill_f16, groupnorm_gelu, posconv_depthwise, rvq_gather, snake,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, GpuError};
 
@@ -213,6 +213,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if "conv_transpose_scatter_f16".contains(&filter) {
         rows.push(bench_conv_transpose_scatter(&gpu, "conv_transpose_scatter_f16", 1024, 214, 8)?);
+    }
+    // HuBERT position convolution: 768 channels, 372 steps, kernel 128, 16 groups.
+    if "posconv_depthwise_f16".contains(&filter) {
+        rows.push(bench_posconv(&gpu, "posconv_depthwise_f16", 768, 372)?);
     }
     // HuBERT feature extractor kernels at the first layer: 512 channels of 23871 steps.
     if "conv1d_im2col_gen_f16".contains(&filter) {
@@ -729,6 +733,29 @@ fn bench_conv_transpose_scatter(gpu: &Gpu, name: &str, cin: usize, t: usize, str
         t: time,
         rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
         pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// HuBERT grouped position convolution with 16 groups of 48 channels.
+fn bench_posconv(gpu: &Gpu, name: &str, channels: usize, time: usize) -> Result<Row, GpuError> {
+    let (per_group, kernel, pad) = (48usize, 128usize, 64usize);
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[channels, time]);
+    let w = plan.add(DType::F16, &[channels, per_group, kernel]);
+    let bias = plan.add(DType::F16, &[channels]);
+    let out = plan.add(DType::F16, &[channels, time]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.01); channels * time])?;
+    arena.upload(gpu, &w, &vec![f16::from_f32(0.001); channels * per_group * kernel])?;
+    arena.upload(gpu, &bias, &vec![f16::from_f32(0.0); channels])?;
+    let t = time_on_stream(gpu, 3, 20, || posconv_depthwise(gpu, &arena, &x, &w, &bias, &out, channels, time, per_group, kernel, pad))?;
+    let flops = 2.0 * (channels * per_group * kernel * time) as f64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{channels}x{time} k{kernel}"),
+        t,
+        rate: (flops / (t.us * 1e-6) / 1e12, "TF/s"),
+        pct: pct_of_tensor_limit(flops as u64, &t, gpu.info()),
     })
 }
 

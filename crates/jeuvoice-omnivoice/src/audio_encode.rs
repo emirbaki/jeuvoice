@@ -28,6 +28,7 @@ struct Buffers {
     xc: Tensor,
     pos: Tensor,
     pos_w: Tensor,
+    pos_b: Tensor,
     pos_t: Tensor,
     normed: Tensor,
     q: Tensor,
@@ -55,6 +56,7 @@ impl Buffers {
             xc: plan.add(DType::F16, &[C, T]),
             pos: plan.add(DType::F16, &[C, T]),
             pos_w: plan.add(DType::F16, &[C, 48, 128]),
+            pos_b: plan.add(DType::F16, &[C]),
             pos_t: plan.add(DType::F16, &[T, C]),
             normed: plan.add(DType::F16, &[T, C]),
             q: plan.add(DType::F16, &[T, C]),
@@ -134,7 +136,10 @@ pub fn hubert_encoder(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, features: &[ha
     let wf = w.arena.download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.weight_folded"))
         .map_err(|e| TtsError::Render(format!("position weight download failed: {e}")))?;
     arena.upload(gpu, &b.pos_w, &wf)?;
-    posconv_depthwise(gpu, &arena, &b.xc, &b.pos_w, &b.pos, C, T, 48, 128, 64)?;
+    let wb = w.arena.download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.bias"))
+        .map_err(|e| TtsError::Render(format!("position bias download failed: {e}")))?;
+    arena.upload(gpu, &b.pos_b, &wb)?;
+    posconv_depthwise(gpu, &arena, &b.xc, &b.pos_w, &b.pos_b, &b.pos, C, T, 48, 128, 64)?;
     let pos = arena.download::<half::f16>(gpu, &b.pos)?;
     let mut pos_t = vec![half::f16::from_f32(0.0); T * C];
     for c in 0..C {
