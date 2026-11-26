@@ -41,6 +41,10 @@ pub struct Preset {
     pub kind: PresetKind,
     pub ref_audio: Option<String>,
     pub ref_text: Option<String>,
+    /// The clone prompt file of the reference clip, written by the Rust encoder. Older presets
+    /// have no file, and the engine then tokenizes the clip itself.
+    #[serde(default)]
+    pub ref_prompt: Option<String>,
     pub seed: u64,
     pub instruct: Option<String>,
     pub model: ModelRef,
@@ -70,6 +74,7 @@ pub fn to_engine_json(preset: &Preset, ref_audio: Option<String>, ref_text: Opti
         "instruct": preset.instruct,
         "ref_audio": ref_audio.or_else(|| preset.ref_audio.clone()),
         "ref_text": ref_text.or_else(|| preset.ref_text.clone()),
+        "ref_prompt": preset.ref_prompt.clone(),
     })
 }
 
@@ -136,6 +141,7 @@ pub fn default_preset() -> Preset {
         kind: PresetKind::Clone,
         ref_audio: Some("ref.wav".into()),
         ref_text: Some("Dünyanın öbür ucunda insanlar birbirine sarıldı. Şimdi bir an durup düşünelim. O bilgisayar, bugün cebinizdeki telefondan binlerce kat daha zayıftı.".into()),
+        ref_prompt: None,
         seed: 1,
         instruct: None,
         model: ModelRef {
@@ -170,10 +176,18 @@ pub fn list_presets(dir: &Path) -> Vec<Preset> {
 
 /// Write `preset` to `<dir>/<name>/preset.json`, copying the reference clip next to it.
 pub fn save_preset(dir: &Path, preset: &Preset, ref_wav: Option<&Path>) -> std::io::Result<()> {
+    save_preset_with_prompt(dir, preset, ref_wav, None)
+}
+
+/// As `save_preset`, and copy the clone prompt file too. The preset then names it `ref.bin`.
+pub fn save_preset_with_prompt(dir: &Path, preset: &Preset, ref_wav: Option<&Path>, ref_prompt: Option<&Path>) -> std::io::Result<()> {
     let folder = dir.join(&preset.name);
     std::fs::create_dir_all(&folder)?;
     if let Some(wav) = ref_wav {
         std::fs::copy(wav, folder.join("ref.wav"))?;
+    }
+    if let Some(prompt) = ref_prompt {
+        std::fs::copy(prompt, folder.join("ref.bin"))?;
     }
     let json = serde_json::to_vec_pretty(preset).map_err(std::io::Error::other)?;
     std::fs::write(folder.join("preset.json"), json)?;

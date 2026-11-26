@@ -596,7 +596,7 @@ pub fn acoustic_encoder(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave: &[f32]
 }
 
 /// The public entry point: a trimmed 24 kHz waveform and its 16 kHz resample in, the
-/// codebook-major prompt ids `[8, 186]` out. The caller resamples with `jeuvoice_core`.
+/// codebook-major prompt ids `[8, T]` out. The caller resamples with `jeuvoice_core`.
 pub fn encode_wav(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave24: &[f32], wave16: &[f32]) -> Result<Vec<i32>> {
     let features = hubert_features(gpu, blas, w, wave16)?;
     let hub = hubert_encoder_with_taps(gpu, blas, w, &features, &mut |_, _, _| {})?;
@@ -604,4 +604,14 @@ pub fn encode_wav(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave24: &[f32], wa
     let acoustic: Vec<half::f16> = acoustic_encoder(gpu, blas, w, wave24)?.into_iter().map(half::f16::from_f32).collect();
     let emb = fc(gpu, blas, w, &acoustic, &semantic)?;
     rvq_encode(gpu, blas, w, &emb)
+}
+
+/// `encode_wav` with its own GPU context and weights, for callers that do not keep a model
+/// loaded. Opens the first card and loads the audio tokenizer from the model folder.
+pub fn encode_reference(wave24: &[f32], wave16: &[f32]) -> Result<Vec<i32>> {
+    let gpu = Gpu::open(0)?;
+    let blas = Blas::load(&gpu)?;
+    let dir = crate::config::model_dir(&crate::config::default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())?;
+    let w = EncoderWeights::load(&gpu, &dir)?;
+    encode_wav(&gpu, &blas, &w, wave24, wave16)
 }

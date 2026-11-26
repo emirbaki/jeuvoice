@@ -66,6 +66,7 @@ mod tests {
             kind: PresetKind::Clone,
             ref_audio: None,
             ref_text: None,
+            ref_prompt: None,
             seed: 1,
             instruct: None,
             model: ModelRef {

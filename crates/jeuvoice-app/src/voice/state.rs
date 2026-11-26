@@ -249,6 +249,7 @@ impl VoiceTab {
         let preset_dir = self.deps.presets_dir.join(&preset.name);
         let ref_audio =
             preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        let ref_prompt = preset.ref_prompt.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
         if project_fresh(&self.project, &script) {
             self.project = Some(Project {
                 version: 1,
@@ -277,7 +278,7 @@ impl VoiceTab {
         };
         self.status = VoiceStatus::Working(crate::i18n::tr!("Starting…", "Başlıyor…").into());
         std::thread::spawn(move || {
-            run_generate(api, transcriber, preset, store, worker_settings, ref_audio, project, projects_dir, language, use_gpu, say);
+            run_generate(api, transcriber, preset, store, worker_settings, ref_audio, ref_prompt, project, projects_dir, language, use_gpu, say);
         });
     }
 
@@ -480,6 +481,7 @@ impl VoiceTab {
         let preset_dir = self.deps.presets_dir.join(&preset.name);
         let ref_audio =
             preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        let ref_prompt = preset.ref_prompt.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
         // Sync terms and render (the Advanced panel may have changed them).
         let mut project = project;
         if let Err(e) = self.read_advanced(&mut project) {
@@ -501,7 +503,7 @@ impl VoiceTab {
         self.status = VoiceStatus::Working(crate::i18n::tr!("Retaking…", "Yeniden çekiliyor…").into());
         self.active_para = regions.first().map(|&(p, _)| p);
         std::thread::spawn(move || {
-            run_retakes(api, transcriber, preset, store, worker_settings, ref_audio, project, projects_dir, regions, language, use_gpu, say);
+            run_retakes(api, transcriber, preset, store, worker_settings, ref_audio, ref_prompt, project, projects_dir, regions, language, use_gpu, say);
         });
     }
 
@@ -1022,6 +1024,7 @@ fn run_generate(
     store: Arc<dyn TokenStore>,
     settings: Settings,
     ref_audio: Option<String>,
+    ref_prompt: Option<String>,
     mut project: Project,
     projects_dir: PathBuf,
     language: String,
@@ -1053,6 +1056,7 @@ fn run_generate(
     };
     wire.guidance = render.guidance;
     wire.ref_audio = ref_audio;
+    wire.ref_prompt = ref_prompt;
     wire.ref_text = preset.ref_text.clone();
     let req = jeuvoice_engine_client::RenderRequest {
         script: project.script.clone(),
@@ -1153,6 +1157,7 @@ fn run_retakes(
     store: Arc<dyn TokenStore>,
     settings: Settings,
     ref_audio: Option<String>,
+    ref_prompt: Option<String>,
     project: Project,
     projects_dir: PathBuf,
     regions: Vec<(usize, (f64, f64))>,
@@ -1194,6 +1199,7 @@ fn run_retakes(
             };
             wire.guidance = ov.guidance.unwrap_or(project.render.guidance);
             wire.ref_audio = ref_audio.clone();
+            wire.ref_prompt = ref_prompt.clone();
             wire.ref_text = preset.ref_text.clone();
             let req = jeuvoice_engine_client::RenderRequest {
                 script: project.script.clone(),

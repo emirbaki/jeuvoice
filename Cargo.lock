@@ -2027,6 +2027,7 @@ dependencies = [
  "jeuvoice-core",
  "jeuvoice-engine-client",
  "jeuvoice-kaggle",
+ "jeuvoice-omnivoice",
  "jeuvoice-whisper",
  "keyring",
  "rune",

@@ -13,6 +13,7 @@ jeuvoice-core = { path = "../jeuvoice-core" }
 jeuvoice-whisper = { path = "../jeuvoice-whisper" }
 jeuvoice-engine-client = { path = "../jeuvoice-engine-client" }
 jeuvoice-kaggle = { path = "../jeuvoice-kaggle" }
+jeuvoice-omnivoice = { path = "../jeuvoice-omnivoice", optional = true }
 cpal = "0.15"
 directories.workspace = true
 keyring = "3"
@@ -22,7 +23,7 @@ serde_json = "1"
 [features]
 # The Whisper GPU path on Rust kernels. The release build turns it on. The app then tries
 # CudaWhisper only with JEUVOICE_CUDA_WHISPER=1, and whisper.cpp otherwise.
-cuda-kernels = ["jeuvoice-whisper/cuda-kernels"]
+cuda-kernels = ["jeuvoice-whisper/cuda-kernels", "dep:jeuvoice-omnivoice", "jeuvoice-omnivoice/cuda-kernels"]
 
 [dev-dependencies]
 tempfile.workspace = true

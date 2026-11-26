@@ -12,10 +12,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use jeuvoice_core::audio;
-use jeuvoice_core::preset::{ModelRef, Preset, PresetKind, list_presets, save_preset};
+use jeuvoice_core::preset::{ModelRef, Preset, PresetKind, list_presets};
 use jeuvoice_engine_client::{EngineApi, JobState, Preset as WirePreset, RenderRequest};
 use jeuvoice_whisper::{TranscribeOptions, Transcriber};
 
+use crate::services::clone_prompt::PromptMaker;
 use crate::settings::{Settings, TokenStore, default_terms};
 use crate::voices::traits::VoiceTraits;
 
@@ -69,6 +70,10 @@ pub struct PresetEditor {
     /// Which try the user picked.
     pub picked: Option<usize>,
     pub status: Option<String>,
+    /// The clone prompt of the checked clip, ready to hand to the engine.
+    pub prompt: Option<PathBuf>,
+    maker: Arc<dyn PromptMaker>,
+    prompts_dir: PathBuf,
 }
 
 impl PresetEditor {
@@ -94,7 +99,16 @@ impl PresetEditor {
             tries: Vec::new(),
             picked: None,
             status: None,
+            prompt: None,
+            maker: Arc::new(crate::services::clone_prompt::EngineTokenizes),
+            prompts_dir: std::env::temp_dir().join("jeuvoice-prompts"),
         }
+    }
+
+    /// Use `maker` to compute the clone prompt, writing the files under `dir`.
+    pub fn set_prompt_maker(&mut self, maker: Arc<dyn PromptMaker>, dir: PathBuf) {
+        self.maker = maker;
+        self.prompts_dir = dir;
     }
 
     /// Use `engine` for the next tries (the real engine, once it runs).
@@ -126,8 +140,26 @@ impl PresetEditor {
                 self.clip = Some(path.to_path_buf());
                 self.clip_text = t.text();
             }
-            Err(e) => self.clip_error = Some(e.to_string()),
+            Err(e) => {
+                self.clip_error = Some(e.to_string());
+                return;
+            }
         }
+        // Tokenize the clip with the Rust encoder, so the engine does not run its own.
+        self.prompt = None;
+        match self.maker.make(path, &self.clip_text, &self.prompts_dir) {
+            Ok(prompt) => self.prompt = prompt,
+            Err(e) => {
+                self.clip = None;
+                self.clip_text.clear();
+                self.clip_error = Some(e);
+            }
+        }
+    }
+
+    /// The clip the editor holds, if any.
+    pub fn clip(&self) -> Option<&Path> {
+        self.clip.as_deref()
     }
 
     /// Render the fixed test sentence with the checked clip. Blocks: call on a worker.
@@ -141,6 +173,7 @@ impl PresetEditor {
         if !self.clip_text.trim().is_empty() {
             preset.ref_text = Some(self.clip_text.clone());
         }
+        preset.ref_prompt = self.prompt.as_ref().map(|p| p.to_string_lossy().into_owned());
         self.start_try(out_dir, self.base_seed, preset, None);
     }
 
@@ -277,6 +310,15 @@ impl PresetEditor {
             }
             PresetKind::Seed => (None, None),
         };
+        let ref_prompt = match self.kind {
+            PresetKind::Clone => {
+                if self.prompt.is_none() {
+                    return Err(crate::i18n::tr!("Check the clip again.", "Klibi yeniden denetleyin.").into());
+                }
+                Some("ref.bin".to_string())
+            }
+            PresetKind::Seed => None,
+        };
         let instruct = match self.kind {
             PresetKind::Seed => self.traits.instruct(),
             PresetKind::Clone => None,
@@ -286,6 +328,7 @@ impl PresetEditor {
             kind: self.kind.clone(),
             ref_audio,
             ref_text: if self.kind == PresetKind::Clone { Some(self.clip_text.clone()) } else { None },
+            ref_prompt,
             seed,
             instruct,
             model,
@@ -297,7 +340,8 @@ impl PresetEditor {
             pitch_shift: self.pitch_shift,
             variety: self.variety,
         };
-        save_preset(presets_dir, &preset, ref_wav.as_deref()).map_err(|e| crate::i18n::trf!("The preset could not be saved: {e}", "Hazır ayar kaydedilemedi: {e}"))?;
+        jeuvoice_core::preset::save_preset_with_prompt(presets_dir, &preset, ref_wav.as_deref(), self.prompt.as_deref())
+            .map_err(|e| crate::i18n::trf!("The preset could not be saved: {e}", "Hazır ayar kaydedilemedi: {e}"))?;
         self.status = Some(crate::i18n::trf!("Saved preset {name}.", "{name} hazır ayarı kaydedildi."));
         Ok(preset)
     }
@@ -353,10 +397,10 @@ mod tests {
         }
     }
 
-    /// Records the seeds and clip paths of the renders it sees.
+    /// Records the seeds, clip paths and prompt paths of the renders it sees.
     struct Spy {
         inner: FakeEngineApi,
-        seen: Mutex<Vec<(u64, Option<String>)>>,
+        seen: Mutex<Vec<(u64, Option<String>, Option<String>)>>,
     }
 
     impl EngineApi for Spy {
@@ -370,7 +414,7 @@ mod tests {
             self.inner.unload()
         }
         fn render(&self, req: &RenderRequest) -> Result<JobId, jeuvoice_engine_client::EngineError> {
-            self.seen.lock().unwrap().push((req.base_seed, req.preset.ref_audio.clone()));
+            self.seen.lock().unwrap().push((req.base_seed, req.preset.ref_audio.clone(), req.preset.ref_prompt.clone()));
             self.inner.render(req)
         }
         fn job(&self, id: &JobId) -> Result<JobStatus, jeuvoice_engine_client::EngineError> {
@@ -385,7 +429,22 @@ mod tests {
     }
 
     fn editor(spy: Arc<Spy>) -> PresetEditor {
-        PresetEditor::new(Arc::new(FakeTranscriber(heard("selam dünya"))), spy as Arc<dyn EngineApi>)
+        let mut ed = PresetEditor::new(Arc::new(FakeTranscriber(heard("selam dünya"))), spy as Arc<dyn EngineApi>);
+        ed.set_prompt_maker(Arc::new(FakeMaker), std::env::temp_dir().join("jeuvoice-editor-test"));
+        ed
+    }
+
+    /// Writes a placeholder prompt file, like the Rust encoder does.
+    struct FakeMaker;
+
+    impl PromptMaker for FakeMaker {
+        fn make(&self, _clip: &Path, text: &str, dir: &Path) -> Result<Option<PathBuf>, String> {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            let tag = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            let path = dir.join(format!("prompt-{tag}.bin"));
+            std::fs::write(&path, text.as_bytes()).map_err(|e| e.to_string())?;
+            Ok(Some(path))
+        }
     }
 
     #[test]
@@ -408,6 +467,7 @@ mod tests {
         assert_eq!(ed.clip_error, None);
         assert_eq!(ed.clip, Some(clip));
         assert_eq!(ed.clip_text, "selam dünya");
+        assert!(ed.prompt.as_ref().is_some_and(|p| p.is_file()), "the prompt file exists");
     }
 
     #[test]
@@ -421,8 +481,8 @@ mod tests {
         assert_eq!(ed.tries.len(), 3);
         assert!(ed.tries.iter().all(|t| t.done && t.file.as_ref().is_some_and(|f| f.exists())));
         let seen = spy.seen.lock().unwrap().clone();
-        assert_eq!(seen.iter().map(|(s, _)| *s).collect::<Vec<_>>(), vec![1, 2, 3]);
-        assert!(seen.iter().all(|(_, r)| r.is_none()), "seed tries use no clip");
+        assert_eq!(seen.iter().map(|(s, _, _)| *s).collect::<Vec<_>>(), vec![1, 2, 3]);
+        assert!(seen.iter().all(|(_, r, p)| r.is_none() && p.is_none()), "seed tries use no clip");
     }
 
     #[test]
@@ -438,6 +498,7 @@ mod tests {
         let seen = spy.seen.lock().unwrap().clone();
         assert_eq!(seen.len(), 1);
         assert_eq!(seen[0].1.as_deref(), Some(clip.to_string_lossy().as_ref()));
+        assert!(seen[0].2.as_ref().is_some_and(|p| p.ends_with(".bin")), "the render carries the prompt file");
     }
 
     #[test]
@@ -452,9 +513,11 @@ mod tests {
         let saved = ed.save(&presets, sami_model()).unwrap();
         assert_eq!(saved.seed, 1);
         assert_eq!(saved.ref_audio.as_deref(), Some("ref.wav"));
+        assert_eq!(saved.ref_prompt.as_deref(), Some("ref.bin"));
         let back = saved_preset(&presets, "benim").expect("lists back");
         assert_eq!(back, saved);
         assert!(presets.join("benim").join("ref.wav").exists());
+        assert!(presets.join("benim").join("ref.bin").exists());
 
         // A seed preset keeps the picked try's seed and the typed attributes.
         let mut ed = editor(Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) }));

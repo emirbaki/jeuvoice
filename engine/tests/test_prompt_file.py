@@ -1,6 +1,7 @@
 """The clone prompt file: the reader the app's Rust encoder feeds."""
 
 import struct
+from pathlib import Path
 
 import numpy as np
 
@@ -38,6 +39,29 @@ def test_builds_a_voice_clone_prompt(tmp_path):
 
     # A supplied text wins over the one in the file.
     assert voice_clone_prompt(path, "başka").ref_text == "başka"
+
+
+def test_reads_the_rust_fixture():
+    """`prompt8.prompt` was written by the Rust encoder from `prompt8.wav`."""
+    path = Path(__file__).parent / "fixtures" / "prompt8.prompt"
+    ids, rms, text = read_prompt(path)
+    assert ids.shape == (CODES, 186)
+    assert abs(rms - 0.12598) < 1e-4
+    assert text == ""
+    assert ids.dtype == np.dtype("<i4")
+    assert int(ids.min()) >= 0 and int(ids.max()) < 1024
+    # The first three ids of every codebook and the last three of the first.
+    assert ids[:8, :3].tolist() == [
+        [244, 800, 526],
+        [644, 39, 14],
+        [23, 485, 296],
+        [880, 974, 215],
+        [421, 799, 441],
+        [890, 67, 303],
+        [474, 53, 652],
+        [25, 418, 12],
+    ]
+    assert ids[0, -3:].tolist() == [87, 809, 417]
 
 
 def test_a_wrong_magic_is_refused(tmp_path):

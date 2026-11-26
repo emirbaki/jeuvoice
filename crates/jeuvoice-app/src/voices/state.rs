@@ -17,6 +17,7 @@ use jeuvoice_whisper::Transcriber;
 use rune::{TextEdit, Waker};
 
 use crate::i18n::{tr, trf};
+use crate::services::clone_prompt::PromptMaker;
 use crate::services::engine::EngineService;
 use crate::services::player::{PlayerOwner, SharedPlayer};
 use crate::settings::{Settings, TokenStore, default_terms};
@@ -50,7 +51,7 @@ enum Pending {
 }
 
 enum VoicesEvent {
-    ClipChecked { clip: Option<PathBuf>, error: Option<String>, text: String },
+    ClipChecked { clip: Option<PathBuf>, error: Option<String>, text: String, prompt: Option<PathBuf> },
     ModelLoaded { result: Result<(), String>, more: bool },
     Listened(Result<PathBuf, String>),
     Tick,
@@ -121,6 +122,9 @@ pub struct VoicesTab {
     pub show_settings: bool,
     presets_dir: PathBuf,
     tries_dir: PathBuf,
+    /// The clone prompt maker and the folder its files live in.
+    maker: Arc<dyn PromptMaker>,
+    prompts_dir: PathBuf,
     transcriber: Arc<dyn Transcriber>,
     pending: Option<Pending>,
     /// The inputs of the current tries. Save stores a voice only with these.
@@ -137,9 +141,13 @@ impl VoicesTab {
         // Try files from an earlier start are of no use now.
         let _ = std::fs::remove_dir_all(&tries_dir);
         let (events_tx, events) = mpsc::channel();
+        let maker = crate::services::clone_prompt::default_maker();
+        let prompts_dir = presets_dir.with_file_name("voice-prompts");
+        let mut editor = PresetEditor::new(transcriber.clone(), Arc::new(NoEngine));
+        editor.set_prompt_maker(maker.clone(), prompts_dir.clone());
         Self {
             mode: VoicesMode::Describe,
-            editor: PresetEditor::new(transcriber.clone(), Arc::new(NoEngine)),
+            editor,
             selected: None,
             confirm_delete: None,
             status: VoicesStatus::Idle,
@@ -151,6 +159,8 @@ impl VoicesTab {
             show_settings: false,
             presets_dir,
             tries_dir,
+            maker,
+            prompts_dir,
             transcriber,
             pending: None,
             tried_with: None,
@@ -235,10 +245,12 @@ impl VoicesTab {
         self.mode = VoicesMode::Clone;
         self.status = VoicesStatus::CheckingClip;
         let (transcriber, language, say) = (self.transcriber.clone(), language.to_string(), self.sender());
+        let (maker, prompts_dir) = (self.maker.clone(), self.prompts_dir.clone());
         std::thread::spawn(move || {
             let mut ed = PresetEditor::new(transcriber, Arc::new(NoEngine));
+            ed.set_prompt_maker(maker, prompts_dir);
             ed.check_clip(&path, &language);
-            say(VoicesEvent::ClipChecked { clip: ed.clip, error: ed.clip_error, text: ed.clip_text });
+            say(VoicesEvent::ClipChecked { clip: ed.clip, error: ed.clip_error, text: ed.clip_text, prompt: ed.prompt });
         });
     }
 
@@ -282,8 +294,9 @@ impl VoicesTab {
         self.listened = None;
         self.status = VoicesStatus::LoadingModel;
         let ref_audio = preset.ref_audio.as_ref().map(|r| self.presets_dir.join(&preset.name).join(r).to_string_lossy().into_owned());
+        let ref_prompt = preset.ref_prompt.as_ref().map(|r| self.presets_dir.join(&preset.name).join(r).to_string_lossy().into_owned());
         let (out_dir, settings, say) = (self.tries_dir.join("listen"), settings.clone(), self.sender());
-        std::thread::spawn(move || say(VoicesEvent::Listened(run_listen(&api, &preset, ref_audio, &out_dir, &settings, store.as_ref()))));
+        std::thread::spawn(move || say(VoicesEvent::Listened(run_listen(&api, &preset, ref_audio, ref_prompt, &out_dir, &settings, store.as_ref()))));
     }
 
     /// Play a try with the shared player.
@@ -395,11 +408,12 @@ impl VoicesTab {
         while let Ok(event) = self.events.try_recv() {
             changed = true;
             match event {
-                VoicesEvent::ClipChecked { clip, error, text } => {
+                VoicesEvent::ClipChecked { clip, error, text, prompt } => {
                     self.status = VoicesStatus::Idle;
                     self.editor.clip = clip;
                     self.editor.clip_error = error.clone();
                     self.editor.clip_text = text.clone();
+                    self.editor.prompt = prompt;
                     self.clip_text_field = TextEdit::new(text);
                     self.notice = error;
                 }
@@ -481,6 +495,7 @@ fn run_listen(
     api: &Arc<dyn EngineApi>,
     preset: &Preset,
     ref_audio: Option<String>,
+    ref_prompt: Option<String>,
     out_dir: &Path,
     settings: &Settings,
     store: &dyn TokenStore,
@@ -489,6 +504,7 @@ fn run_listen(
     let mut wire: jeuvoice_engine_client::Preset =
         serde_json::from_value(jeuvoice_core::preset::to_engine_json(preset, ref_audio, None)).map_err(|e| e.to_string())?;
     wire.ref_text = preset.ref_text.clone();
+    wire.ref_prompt = ref_prompt;
     let req = RenderRequest {
         script: TRY_SENTENCE.into(),
         paragraphs: None,

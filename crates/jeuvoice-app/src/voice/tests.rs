@@ -100,6 +100,7 @@ fn test_preset(presets: &Path) -> Preset {
         kind: PresetKind::Seed,
         ref_audio: None,
         ref_text: None,
+        ref_prompt: None,
         seed: 1,
         instruct: None,
         model: ModelRef { base: "k2-fsa/OmniVoice".into(), adapter: AdapterRef::None },

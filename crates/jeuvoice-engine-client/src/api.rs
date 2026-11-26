@@ -71,6 +71,9 @@ pub struct Preset {
     pub instruct: Option<String>,
     pub ref_audio: Option<String>,
     pub ref_text: Option<String>,
+    /// The clone prompt file, written by the Rust encoder. When it is set the engine skips its
+    /// own audio tokenizer.
+    pub ref_prompt: Option<String>,
     #[serde(flatten)]
     pub extra: HashMap<String, serde_json::Value>,
 }
@@ -88,6 +91,7 @@ impl Default for Preset {
             instruct: None,
             ref_audio: None,
             ref_text: None,
+            ref_prompt: None,
             extra: HashMap::new(),
         }
     }
