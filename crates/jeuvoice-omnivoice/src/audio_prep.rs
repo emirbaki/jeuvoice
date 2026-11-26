@@ -41,12 +41,11 @@ pub fn prepare_wave(samples: &[f32], rate: u32) -> Vec<f32> {
 
     // 2. The engine hands the clip to pydub, so work on the same 16-bit samples.
     let x = to_i16(&scaled);
-    let pieces = split_on_silence(&x, rate, 200, 200, 10);
-    let joined: Vec<i16> = pieces.concat();
+    let joined = remove_silence_i16(&x, rate, 200, 100, 200);
     if joined.is_empty() {
         return Vec::new();
     }
-    let trimmed = trim_edges(&joined, rate, 100, 200);
+    let trimmed = joined;
 
     // 3. Back to float, and keep only whole hops.
     let mut out: Vec<f32> = trimmed.iter().map(|&v| v as f32 / FULL_SCALE as f32).collect();
@@ -56,6 +55,28 @@ pub fn prepare_wave(samples: &[f32], rate: u32) -> Vec<f32> {
 
 fn to_i16(x: &[f32]) -> Vec<i16> {
     x.iter().map(|&v| (v * FULL_SCALE as f32).clamp(-32768.0, 32767.0) as i16).collect()
+}
+
+/// `pydub`'s `remove_silence`: cut the middle silences over `mid_ms` and the two edges, keeping
+/// `lead_ms` and `trail_ms` of silence. On the 16-bit samples the engine hands to pydub.
+fn remove_silence_i16(x: &[i16], rate: u32, mid_ms: i64, lead_ms: i64, trail_ms: i64) -> Vec<i16> {
+    let pieces = split_on_silence(x, rate, mid_ms, mid_ms, 10);
+    let joined: Vec<i16> = pieces.concat();
+    if joined.is_empty() {
+        return Vec::new();
+    }
+    trim_edges(&joined, rate, lead_ms, trail_ms)
+}
+
+/// `pydub`'s `remove_silence` on a 24 kHz float clip: cut the middle silences over `mid_ms` and
+/// the two edges, keeping `lead_ms` and `trail_ms` of silence. The engine uses it on a rendered
+/// part with 500, 100 and 100 ms.
+pub fn remove_silence(samples: &[f32], rate: u32, mid_ms: i64, lead_ms: i64, trail_ms: i64) -> Vec<f32> {
+    if samples.is_empty() || rate == 0 {
+        return Vec::new();
+    }
+    let trimmed = remove_silence_i16(&to_i16(samples), rate, mid_ms, lead_ms, trail_ms);
+    trimmed.iter().map(|&v| v as f32 / FULL_SCALE as f32).collect()
 }
 
 /// `round(1000 * frames / rate)`, the millisecond length pydub reports.

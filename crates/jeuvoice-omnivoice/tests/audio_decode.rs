@@ -30,13 +30,64 @@ fn reference(path: &str) -> HashMap<String, Vec<f32>> {
 #[test]
 fn post_process_normalises_fades_and_pads() {
     let wave: Vec<f32> = (0..4800).map(|i| f32::sin(i as f32 * 0.01)).collect();
-    let out = post_process(&wave);
+    let out = post_process(&wave, None);
     assert_eq!(out.len(), wave.len() + 4800, "0.1 s of silence on each side");
     assert!(out[..2400].iter().all(|v| *v == 0.0), "the leading pad is silent");
     assert!(out[out.len() - 2400..].iter().all(|v| *v == 0.0), "the trailing pad is silent");
     assert_eq!(out[2400], 0.0, "the fade starts at zero");
     let peak = out.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
     assert!(peak <= 0.5 && peak > 0.4, "the peak after the fade is {peak}");
+}
+
+#[test]
+fn post_process_matches_the_reference_level() {
+    let wave: Vec<f32> = (0..24_000).map(|i| 0.4 * f32::sin(i as f32 * 0.05)).collect();
+    // A reference under 0.1 scales the whole part by ref / 0.1, so 0.4 becomes 0.2.
+    let out = post_process(&wave, Some(0.05));
+    let peak = out.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    assert!((peak - 0.2).abs() < 0.01, "peak {peak}");
+    // A reference at or over 0.1 leaves the level alone.
+    let out = post_process(&wave, Some(0.2));
+    let peak = out.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    assert!((peak - 0.4).abs() < 0.01, "peak {peak}");
+}
+
+#[test]
+fn post_process_cuts_a_long_middle_silence() {
+    let tone = |seconds: f32| -> Vec<f32> {
+        (0..(seconds * 24_000.0) as usize).map(|i| 0.4 * f32::sin(i as f32 * 0.057_6)).collect()
+    };
+    let mut wave = vec![0.0f32; 6000]; // 0.25 s of lead silence
+    wave.extend(tone(0.5));
+    wave.extend(vec![0.0f32; 16_800]); // 0.7 s of middle silence
+    wave.extend(tone(0.5));
+    wave.extend(vec![0.0f32; 7200]); // 0.3 s of trail silence
+    let out = post_process(&wave, None);
+    // The engine's fixture for this clip is 2.1 s of body plus 0.2 s of pad.
+    assert_eq!(out.len(), 50_400, "the trimmed body and the pad");
+    let body = &out[2400..out.len() - 2400];
+    let silent = body.iter().filter(|v| **v == 0.0).count();
+    assert!(silent > 2000, "the middle silence is shortened, not kept: {silent} silent samples");
+}
+
+#[test]
+#[ignore = "needs target/reference/omnivoice/audio/post.f32.safetensors from tools/reference/audio_post_reference.py"]
+fn post_process_matches_the_engine() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/reference/omnivoice/audio/post.f32.safetensors");
+    let r = reference(path.to_str().unwrap());
+    let max_of = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(x, y)| (x - y).abs()).fold(0.0f32, f32::max);
+
+    let got = post_process(&r["wave"], Some(r["ref_rms"][0]));
+    assert_eq!(got.len(), r["processed"].len(), "the reference-level case length");
+    let max = max_of(&got, &r["processed"]);
+    eprintln!("post-process, reference level: max {max:.8} of {} samples", got.len());
+    assert!(max < 1e-6, "the reference-level case differs by {max}");
+
+    let got = post_process(&r["wave_peak"], None);
+    assert_eq!(got.len(), r["processed_peak"].len(), "the peak case length");
+    let max = max_of(&got, &r["processed_peak"]);
+    eprintln!("post-process, peak: max {max:.8} of {} samples", got.len());
+    assert!(max < 1e-6, "the peak case differs by {max}");
 }
 
 #[test]

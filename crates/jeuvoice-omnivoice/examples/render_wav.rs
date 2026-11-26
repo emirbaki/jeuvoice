@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     let wave = decode_wave(&gpu, &blas, &weights, &tokens, frames)?;
     eprintln!("decoded {frames} frames in {:.2} s", started.elapsed().as_secs_f64());
-    let wave = post_process(&wave);
+    let wave = post_process(&wave, None);
 
     let spec = hound::WavSpec {
         channels: 1,

@@ -69,15 +69,38 @@ pub fn rvq_and_fc2(
     Ok(())
 }
 
-/// Normalise the peak to 0.5, fade the two edges and pad both sides with 0.1 s of silence.
-/// This is the part of the engine's `_post_process_audio` that does not need the voice prompt.
-pub fn post_process(wave: &[f32]) -> Vec<f32> {
+/// Normalise the peak to 0.5, or match the reference level, then fade the two edges and pad both
+/// sides with 0.1 s of silence. This is the engine's `_post_process_audio`:
+///
+/// 1. remove the silences (middle 500 ms, edges 100 ms each),
+/// 2. if the reference RMS is under 0.1, scale to it (a loud reference leaves the audio alone),
+///    otherwise scale the peak to 0.5,
+/// 3. fade 0.1 s in and out and pad 0.1 s on each side.
+pub fn post_process(wave: &[f32], ref_rms: Option<f32>) -> Vec<f32> {
+    const RATE: u32 = 24_000;
     const FADE: usize = 2400; // 0.1 s at 24 kHz
-    let peak = wave.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
-    let mut body: Vec<f32> = if peak > 1e-6 {
-        wave.iter().map(|v| v / peak * 0.5).collect()
-    } else {
-        wave.to_vec()
+    let trimmed = crate::audio_prep::remove_silence(wave, RATE, 500, 100, 100);
+    let peak = trimmed.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    let gain = match ref_rms {
+        Some(r) if r < 0.1 => {
+            if r > 0.0 {
+                Some(r / 0.1)
+            } else {
+                Some(0.0)
+            }
+        }
+        Some(_) => None,
+        None => {
+            if peak > 1e-6 {
+                Some(0.5 / peak)
+            } else {
+                None
+            }
+        }
+    };
+    let mut body: Vec<f32> = match gain {
+        Some(g) => trimmed.iter().map(|v| v * g).collect(),
+        None => trimmed,
     };
     let k = FADE.min(body.len() / 2);
     let n = body.len();
