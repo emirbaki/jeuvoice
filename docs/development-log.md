@@ -1475,3 +1475,32 @@ The encoder keeps its model on a worker thread between clips. `encode_reference`
 The peak was 1071 MB of video memory during the test. A release build should read about 12 s, 1.2 s and 12 s.
 
 Presets saved before this change have no `ref_prompt`, and the engine tokenizes them as before, so no existing voice breaks.
+
+### Phase 5, P1 and P2: the post-process and the text parts (2026-11-26)
+
+The plan is `docs/superpowers/plans/2026-11-26-rust-cuda-phase5-remove-engine.md`. Phase 5 removes the Python engine: no `engine/` folder, no Python install, no HTTP job server. The plan lists seven work packages, the criteria and the order. The first two are done.
+
+**P1, the post-process.** `audio_decode::post_process` now runs the engine's three steps:
+
+1. remove the silences, middle 500 ms and 100 ms at each edge,
+2. scale to the reference RMS when it is under 0.1, otherwise scale the peak to 0.5,
+3. fade 0.1 s and pad 0.1 s on both sides.
+
+`audio_prep::remove_silence` exposes the pydub port with any thresholds, so the encoder path and the rendered audio share one implementation.
+
+The reference comes from the model's own `_post_process_audio`: `tools/reference/audio_post_reference.py` runs it on a synthetic clip with no checkpoint and no GPU and writes `target/reference/omnivoice/audio/post.f32.safetensors`. The ignored test reads it back.
+
+| Case | Samples | Maximum error |
+|---|---|---|
+| Reference level 0.05 | 50400 | 1e-8 |
+| Peak normalisation | 50400 | 1e-8 |
+
+**P2, the text parts.** `jeuvoice_omnivoice::parts` holds the engine's `text.py`: `split_paragraphs`, `split_by_language`, `clean`, `apply_respell`, `plan_parts` and `seed_for`. The rules are the engine's own regular expressions, so the part boundaries match.
+
+The reference comes from the engine's `plan_parts`: `tools/reference/parts_reference.py` writes `crates/jeuvoice-omnivoice/tests/data/parts_vectors.json`. `tests/parts.rs` compares six cases: Turkish sentences, mixed Turkish and English, two paragraphs, an apostrophe with a respell, an English sentence in the middle, and messy whitespace with a byte order mark. All six match.
+
+The apostrophe rule and the capital `I` are the engine's: `Invincible'da` becomes `ınvincibleda`, because `I` turns into the dotless `ı` before the lowercase. The test says so.
+
+**The gap:** the engine runs `trnorm.normalize` before the cleaning. That package is about 1900 lines over five modules and reads numbers, dates, decimals, percentages, ordinals and abbreviations as Turkish words. It is P3 in the plan. Today a number stays a number, and the unit test `digits_stay_digits_until_the_normalizer_is_ported` records it so the gap cannot pass unnoticed.
+
+The vector cases avoid digits for that reason.

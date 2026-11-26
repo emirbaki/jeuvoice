@@ -2,7 +2,7 @@
 
 Rules and commands for coding agents in this repo. Read this first.
 
-**Current work:** the Rust CUDA inference project. Phase 4 (the clone encoder) is complete on branch `rust-cuda-phase4`: the plan is `docs/superpowers/plans/2026-11-26-rust-cuda-phase4-clone-encoder.md` and the result, with the error tables and the open items, is `docs/superpowers/handoff/2026-11-26-rust-cuda-phase4-clone-encoder-result.md`. The app now writes the clone prompt with the Rust encoder and the Python engine renders from those ids. Phase 5 removes the engine. Earlier history: Phase 2 in `docs/superpowers/handoff/2026-11-25-rust-cuda-phase2-p3-p5-result.md`, Phase 1 in `docs/superpowers/handoff/2026-11-25-rust-cuda-phase1b-handoff.md` and Phase 0/1a in `docs/superpowers/handoff/2026-11-24-rust-cuda-handoff.md`.
+**Current work:** the Rust CUDA inference project. Phase 4 (the clone encoder) is complete on branch `rust-cuda-phase4`: the plan is `docs/superpowers/plans/2026-11-26-rust-cuda-phase4-clone-encoder.md` and the result, with the error tables and the open items, is `docs/superpowers/handoff/2026-11-26-rust-cuda-phase4-clone-encoder-result.md`. The app now writes the clone prompt with the Rust encoder and the Python engine renders from those ids. Phase 5 removes the engine; its plan is `docs/superpowers/plans/2026-11-26-rust-cuda-phase5-remove-engine.md`, and P1 (post-process) and P2 (text parts) are done. Earlier history: Phase 2 in `docs/superpowers/handoff/2026-11-25-rust-cuda-phase2-p3-p5-result.md`, Phase 1 in `docs/superpowers/handoff/2026-11-25-rust-cuda-phase1b-handoff.md` and Phase 0/1a in `docs/superpowers/handoff/2026-11-24-rust-cuda-handoff.md`.
 
 ## The project
 
