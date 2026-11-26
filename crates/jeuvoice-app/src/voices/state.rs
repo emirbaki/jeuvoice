@@ -500,6 +500,8 @@ fn run_listen(
     settings: &Settings,
     store: &dyn TokenStore,
 ) -> Result<PathBuf, String> {
+    // The encoder and the main model share the card.
+    crate::services::clone_prompt::release();
     load_model(api, &preset.model, settings, store)?;
     let mut wire: jeuvoice_engine_client::Preset =
         serde_json::from_value(jeuvoice_core::preset::to_engine_json(preset, ref_audio, None)).map_err(|e| e.to_string())?;

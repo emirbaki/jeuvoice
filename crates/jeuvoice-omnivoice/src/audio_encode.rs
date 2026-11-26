@@ -606,12 +606,72 @@ pub fn encode_wav(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave24: &[f32], wa
     rvq_encode(gpu, blas, w, &emb)
 }
 
-/// `encode_wav` with its own GPU context and weights, for callers that do not keep a model
-/// loaded. Opens the first card and loads the audio tokenizer from the model folder.
+/// `encode_wav` on a worker thread that keeps the model loaded, so a second clip does not pay
+/// the 2 second model load again. The first call loads the audio tokenizer from the model
+/// folder and opens the first card.
 pub fn encode_reference(wave24: &[f32], wave16: &[f32]) -> Result<Vec<i32>> {
-    let gpu = Gpu::open(0)?;
-    let blas = Blas::load(&gpu)?;
-    let dir = crate::config::model_dir(&crate::config::default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())?;
-    let w = EncoderWeights::load(&gpu, &dir)?;
-    encode_wav(&gpu, &blas, &w, wave24, wave16)
+    let sender = encoder_sender();
+    let (reply, answer) = std::sync::mpsc::channel::<std::result::Result<Vec<i32>, String>>();
+    sender
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .send(Message::Encode { wave24: wave24.to_vec(), wave16: wave16.to_vec(), reply })
+        .map_err(|_| TtsError::Render("the encoder thread stopped".into()))?;
+    answer.recv().map_err(|_| TtsError::Render("the encoder thread stopped".into()))?.map_err(TtsError::Render)
+}
+
+/// Free the video memory the encoder holds. The next `encode_reference` loads it again.
+///
+/// The engine needs the card for the main model, and the two do not fit together on a 4 GB
+/// card with a long reference clip, so the app calls this before it starts a render.
+pub fn release_encoder() {
+    let Some(sender) = ENCODER.get() else { return };
+    sender.lock().unwrap_or_else(|e| e.into_inner()).send(Message::Release).ok();
+}
+
+enum Message {
+    Encode { wave24: Vec<f32>, wave16: Vec<f32>, reply: std::sync::mpsc::Sender<std::result::Result<Vec<i32>, String>> },
+    Release,
+}
+
+static ENCODER: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<Message>>> = std::sync::OnceLock::new();
+
+/// The channel to the encoder thread, started on first use.
+fn encoder_sender() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<Message>> {
+    ENCODER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Message>();
+        std::thread::Builder::new()
+            .name("jeuvoice-encoder".into())
+            .spawn(move || encoder_worker(rx))
+            .expect("the encoder thread starts");
+        std::sync::Mutex::new(tx)
+    })
+}
+
+/// Holds the model between messages. `None` after a release.
+fn encoder_worker(rx: std::sync::mpsc::Receiver<Message>) {
+    let mut model: Option<(Gpu, Blas, EncoderWeights)> = None;
+    while let Ok(message) = rx.recv() {
+        match message {
+            Message::Release => model = None,
+            Message::Encode { wave24, wave16, reply } => {
+                let result = (|| -> std::result::Result<Vec<i32>, String> {
+                    if model.is_none() {
+                        let gpu = Gpu::open(0).map_err(|e| e.to_string())?;
+                        let blas = Blas::load(&gpu).map_err(|e| e.to_string())?;
+                        let root = crate::config::default_cache_root();
+                        let over = std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok();
+                        let dir = crate::config::model_dir(&root, over.as_deref()).map_err(|e| e.to_string())?;
+                        let w = EncoderWeights::load(&gpu, &dir).map_err(|e| e.to_string())?;
+                        model = Some((gpu, blas, w));
+                    }
+                    let Some((gpu, blas, w)) = model.as_ref() else {
+                        return Err("the encoder did not load".into());
+                    };
+                    encode_wav(gpu, blas, w, &wave24, &wave16).map_err(|e| e.to_string())
+                })();
+                reply.send(result).ok();
+            }
+        }
+    }
 }

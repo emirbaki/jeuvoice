@@ -1464,6 +1464,14 @@ Evidence:
 | App encoder on `prompt8.wav` | 186 frames, rms 0.1260, about 12 s with the model load |
 | Same ids, same sound (GPU) | the file prompt and the engine prompt render with a maximum difference of 0.0 |
 
-The app pays the model load once per dropped clip today: about 2 s of the 12 s. Caching the loaded tokenizer between drops is the next speed item.
+The encoder keeps its model on a worker thread between clips. `encode_reference` sends the two waveforms to that thread and waits for the ids, so a second clip skips the load. `release_encoder` drops the model again, and the app calls it before every render, because the engine's main model and the encoder do not fit together on a 4 GB card with a long clip. The next dropped clip loads them again.
+
+| Call | Time, debug build |
+|---|---|
+| First clip | 16.9 s |
+| Second clip | 3.0 s |
+| After a release | 21.4 s |
+
+The peak was 1071 MB of video memory during the test. A release build should read about 12 s, 1.2 s and 12 s.
 
 Presets saved before this change have no `ref_prompt`, and the engine tokenizes them as before, so no existing voice breaks.

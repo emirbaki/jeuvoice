@@ -36,6 +36,13 @@ pub fn default_maker() -> Arc<dyn PromptMaker> {
     }
 }
 
+/// Free the encoder's video memory before a render, so the engine's main model fits on a 4 GB
+/// card. The next dropped clip loads the encoder again.
+pub fn release() {
+    #[cfg(feature = "cuda-kernels")]
+    jeuvoice_omnivoice::audio_encode::release_encoder();
+}
+
 /// The Rust encoder on the first graphics card.
 #[cfg(feature = "cuda-kernels")]
 pub struct RustEncoder;
@@ -88,7 +95,7 @@ mod tests {
         assert_eq!(EngineTokenizes.make(Path::new("a.wav"), "metin", Path::new(".")), Ok(None));
     }
 
-    /// The real encoder on the 8 second prompt fixture. Slow: it loads the tokenizer.
+    /// The real encoder on the 8 second prompt fixture, twice, to check the model stays loaded.
     /// `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels -- --ignored the_rust_encoder`
     #[cfg(feature = "cuda-kernels")]
     #[test]
@@ -99,12 +106,31 @@ mod tests {
         let clip = root.join("prompt8.wav");
         assert!(clip.is_file(), "{} is missing", clip.display());
         let dir = std::env::temp_dir().join("jeuvoice-clone-prompt-test");
-        let path = RustEncoder.make(&clip, "referans", &dir).unwrap().expect("a prompt file");
-        let prompt = ClonePrompt::read(&path).unwrap();
-        eprintln!("prompt: {} frames, rms {:.4}", prompt.frames(), prompt.rms);
+
+        let started = std::time::Instant::now();
+        let first = RustEncoder.make(&clip, "referans", &dir).unwrap().expect("a prompt file");
+        let first_secs = started.elapsed().as_secs_f64();
+        let started = std::time::Instant::now();
+        let second = RustEncoder.make(&clip, "referans", &dir).unwrap().expect("a second prompt file");
+        let second_secs = started.elapsed().as_secs_f64();
+
+        let prompt = ClonePrompt::read(&first).unwrap();
+        eprintln!("prompt: {} frames, rms {:.4}; first {first_secs:.2} s, second {second_secs:.2} s", prompt.frames(), prompt.rms);
         assert_eq!(prompt.frames(), 186, "the fixture is 7.44 s");
         assert!(prompt.rms > 0.0 && prompt.rms < 1.0, "rms {}", prompt.rms);
         assert_eq!(prompt.text, "referans");
-        std::fs::remove_file(&path).ok();
+        assert_eq!(ClonePrompt::read(&second).unwrap().ids, prompt.ids, "the same clip gives the same ids");
+        assert!(second_secs < first_secs / 2.0, "the second call still loads the model: {first_secs:.2} s then {second_secs:.2} s");
+
+        // A release frees the memory, so the next call pays the load again.
+        release();
+        let started = std::time::Instant::now();
+        let third = RustEncoder.make(&clip, "referans", &dir).unwrap().expect("a third prompt file");
+        let third_secs = started.elapsed().as_secs_f64();
+        eprintln!("after a release {third_secs:.2} s");
+        assert!(third_secs > second_secs * 1.5, "the release did not free the model: {second_secs:.2} s then {third_secs:.2} s");
+        std::fs::remove_file(&first).ok();
+        std::fs::remove_file(&second).ok();
+        std::fs::remove_file(&third).ok();
     }
 }
