@@ -3563,6 +3563,24 @@ pub mod device {
         unsafe { *x.add(i as usize) = (v + s * s / (a + 1.0e-9f32)) as f16 };
     }
 
+    /// In-place ELU: `x` for `x > 0`, `exp(x) - 1` otherwise.
+    ///
+    /// # Safety
+    /// `x` has `n` values.
+    #[kernel]
+    pub unsafe fn elu_f16(x: *mut f16, n: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= n {
+            return;
+        }
+        // SAFETY: i < n, so the read and the write stay inside `x`.
+        unsafe {
+            let v = *x.add(i) as f32;
+            let y = if v > 0.0 { v } else { libm::expf(v) - 1.0 };
+            *x.add(i) = y as f16;
+        }
+    }
+
     /// Add one F16 bias per column to a time-major `[rows, cols]` tensor in place.
     ///
     /// # Safety

@@ -279,6 +279,21 @@ pub fn snake(gpu: &Gpu, x_arena: &Arena, x: &Tensor, alpha_arena: &Arena, alpha:
     Ok(())
 }
 
+/// In-place ELU on an F16 tensor of any shape.
+pub fn elu(gpu: &Gpu, arena: &Arena, x: &Tensor) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F16, "elu: x must be F16");
+    let n = x.numel();
+    if n == 0 {
+        return Ok(());
+    }
+    let x = arena.slice::<half::f16>(x);
+    // SAFETY: one thread per value, and the kernel stops at `n`.
+    unsafe {
+        gpu.kernels()?.elu_f16(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), x.as_mut_ptr().cast(), n)
+    }?;
+    Ok(())
+}
+
 /// Add a per-column F16 bias to a time-major `[rows, cols]` tensor in place.
 pub fn bias_add_cols(gpu: &Gpu, x_arena: &Arena, x: &Tensor, bias_arena: &Arena, bias: &Tensor) -> Result<(), GpuError> {
     assert_eq!(x.dtype, DType::F16, "bias_add_cols: x must be F16");

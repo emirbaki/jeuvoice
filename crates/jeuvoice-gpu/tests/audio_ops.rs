@@ -76,6 +76,25 @@ fn position_conv_matches_the_cpu_reference() {
 }
 
 #[test]
+fn elu_matches_the_cpu_reference() {
+    use jeuvoice_gpu::ops::elu;
+    let gpu = Gpu::open(0).unwrap();
+    let n = 257usize;
+    let x: Vec<f16> = (0..n).map(|i| f16::from_f32((i as f32 - 128.0) * 0.05)).collect();
+    let mut plan = ArenaPlan::new();
+    let t = plan.add(jeuvoice_gpu::DType::F16, &[n]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &t, &x).unwrap();
+    elu(&gpu, &arena, &t).unwrap();
+    let got = arena.download::<f16>(&gpu, &t).unwrap();
+    for i in 0..n {
+        let v = x[i].to_f32() as f64;
+        let want = if v > 0.0 { v } else { v.exp() - 1.0 } as f32;
+        assert!((got[i].to_f32() - want).abs() < 2e-3, "value {i}: {} vs {want}", got[i].to_f32());
+    }
+}
+
+#[test]
 fn generic_im2col_matches_the_cpu_reference() {
     let gpu = Gpu::open(0).unwrap();
     let (cin, t, k, stride, pad, dilation, tout) = (2usize, 11usize, 3usize, 2usize, 1usize, 2usize, 5usize);

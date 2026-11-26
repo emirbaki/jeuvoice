@@ -81,6 +81,36 @@ fn position_conv_matches_the_reference() {
 
 #[test]
 #[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
+fn semantic_features_and_encoder_match_the_reference() {
+    use jeuvoice_omnivoice::audio_encode::{encoder_semantic, hubert_encoder_with_taps};
+
+    let (gpu, blas, w) = weights();
+    let r = fixture();
+    let input: Vec<half::f16> = r["hubert_input"].iter().map(|&v| half::f16::from_f32(v)).collect();
+    let out = hubert_encoder_with_taps(&gpu, &blas, &w, &input, &mut |_, _, _| {}).unwrap();
+    let want_sem = &r["semantic_features"];
+    let max = out.semantic.iter().zip(want_sem).map(|(a, b)| (a.to_f32() - b).abs()).fold(0.0f32, f32::max);
+    let sem_peak = want_sem.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    eprintln!("semantic features max {max:.6} against peak {sem_peak:.6}");
+    assert!(max < 0.01 * sem_peak, "semantic features max {max} against peak {sem_peak}");
+    drop(out);
+
+    let sem: Vec<half::f16> = want_sem.iter().map(|&v| half::f16::from_f32(v)).collect();
+    let y = encoder_semantic(&gpu, &blas, &w, &sem).unwrap();
+    let want = &r["encoder_semantic"];
+    let t = y.len() / 768;
+    // Our output is channels-first `[C, t]`; the fixture is contiguous `[1, 768, 186]`.
+    let max = (0..768)
+        .flat_map(|c| (0..t).map(move |p| (c, p)))
+        .map(|(c, p)| (y[c * t + p].to_f32() - want[c * t + p]).abs())
+        .fold(0.0f32, f32::max);
+    let peak = want.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    eprintln!("encoder_semantic max {max:.6} against peak {peak:.6}");
+    assert!(max < 0.02 * peak, "encoder_semantic max {max} against peak {peak}");
+}
+
+#[test]
+#[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
 fn hubert_matches_the_reference() {
     let (gpu, blas, w) = weights();
     let r = fixture();
@@ -92,7 +122,7 @@ fn hubert_matches_the_reference() {
         got.insert(name.to_string(), v.into_iter().map(|x| x.to_f32()).collect());
     })
     .unwrap();
-    eprintln!("hubert: {} values in {:.2} s, {} taps", last.len(), started.elapsed().as_secs_f64(), got.len());
+    eprintln!("hubert: {} values in {:.2} s, {} taps", last.hidden.len(), started.elapsed().as_secs_f64(), got.len());
 
     // Check the stages in order, so the first wrong one names itself.
     for key in [

@@ -6,7 +6,7 @@
 
 use jeuvoice_gpu::blas::{Blas, Op};
 use jeuvoice_gpu::ops::{
-    BidirScratch, add_into, attention_bidir_grouped, bias_add_cols, bias_gelu, copy_f16, from_heads, layernorm, posconv_depthwise, to_heads,
+    BidirScratch, add_into, attention_bidir_grouped, bias_add_cols, bias_add_rows, bias_gelu, copy_f16, from_heads, layernorm, posconv_depthwise, to_heads,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, Tensor};
 
@@ -106,9 +106,18 @@ fn linear(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, name: &str, x: &Tensor, ar
     .map_err(|e| TtsError::Render(format!("HuBERT GEMM {name} failed: {e}")))
 }
 
-/// Run HuBERT over `[1, T, C]` F16 features. The output is `[1, T, C]`.
+use jeuvoice_gpu::ops::elu;
+
+/// The HuBERT encoder result: the last hidden state and the semantic features that
+/// `_extract_semantic_features` produces (the mean of 13 hidden states, every second frame).
+pub struct HubertOutput {
+    pub hidden: Vec<half::f16>,
+    pub semantic: Vec<half::f16>,
+}
+
+/// Run HuBERT over `[1, T, C]` F16 features. The output is the last hidden state.
 pub fn hubert_encoder(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, features: &[half::f16]) -> Result<Vec<half::f16>> {
-    hubert_encoder_with_taps(gpu, blas, w, features, &mut |_, _, _| {})
+    Ok(hubert_encoder_with_taps(gpu, blas, w, features, &mut |_, _, _| {})?.hidden)
 }
 
 /// As `hubert_encoder`, but calls `taps` with each named stage. The names match the reference
@@ -120,7 +129,7 @@ pub fn hubert_encoder_with_taps(
     w: &EncoderWeights,
     features: &[half::f16],
     taps: &mut dyn FnMut(&str, &Arena, &Tensor),
-) -> Result<Vec<half::f16>> {
+) -> Result<HubertOutput> {
     if features.len() != T * C {
         return Err(TtsError::Render(format!("HuBERT needs {} features, got {}", T * C, features.len())));
     }
@@ -167,6 +176,11 @@ pub fn hubert_encoder_with_taps(
     layernorm(gpu, &arena, &b.x, &b.gamma, &b.beta, &b.normed, EPS)?;
     copy_f16(gpu, &arena, &b.normed, &b.x)?;
     taps("hubert_initial_norm", &arena, &b.x);
+
+    // The semantic features average 13 hidden states: the encoder input and the 12 layer
+    // outputs. Accumulate in F32 on the host.
+    let mut mean = vec![0.0f32; T * C];
+    accumulate(gpu, &arena, &b.x, &mut mean)?;
 
     // HuBERT uses the post-norm layer order: attention on the residual stream, then a
     // LayerNorm, then the FFN, then a final LayerNorm. There is no norm before the attention.
@@ -219,6 +233,105 @@ pub fn hubert_encoder_with_taps(
         layernorm(gpu, &arena, &x, &b.gamma, &b.beta, &b.normed, EPS)?;
         copy_f16(gpu, &arena, &b.normed, &x)?;
         taps(&format!("hubert_layer_{l:02}"), &arena, &x);
+        accumulate(gpu, &arena, &x, &mut mean)?;
     }
-    arena.download::<half::f16>(gpu, &x).map_err(|e| TtsError::Render(format!("HuBERT download failed: {e}")))
+    let hidden = arena.download::<half::f16>(gpu, &x).map_err(|e| TtsError::Render(format!("HuBERT download failed: {e}")))?;
+    // Downsample by 2 and divide by the 13 states.
+    let mut semantic = vec![half::f16::from_f32(0.0); (T / 2) * C];
+    for i in 0..T / 2 {
+        for c in 0..C {
+            semantic[i * C + c] = half::f16::from_f32(mean[(2 * i) * C + c] / (LAYERS + 1) as f32);
+        }
+    }
+    Ok(HubertOutput { hidden, semantic })
+}
+
+/// Add one F16 tensor into an F32 accumulator.
+fn accumulate(gpu: &Gpu, arena: &Arena, x: &Tensor, acc: &mut [f32]) -> Result<()> {
+    let v = arena.download::<half::f16>(gpu, x)?;
+    for (a, s) in acc.iter_mut().zip(&v) {
+        *a += s.to_f32();
+    }
+    Ok(())
+}
+
+const SEM_T: usize = 186;
+
+/// A k3, padding 1 convolution through im2col and cuBLAS. `x` and `out` are channels-first
+/// `[cin, t]` and `[cout, t]`.
+#[allow(clippy::too_many_arguments)]
+fn conv3(
+    gpu: &Gpu,
+    blas: &Blas,
+    w: &EncoderWeights,
+    name: &str,
+    x: &Tensor,
+    arena: &Arena,
+    cols: &Tensor,
+    out: &Tensor,
+    t: usize,
+    cin: usize,
+    cout: usize,
+) -> Result<()> {
+    jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, arena, x, cols, t, t, 3, 1, 1, 1)?;
+    blas.gemm_f16(gpu, &w.arena.slice(w.get(name)), Op::N, &arena.slice(cols), Op::N, &arena.slice(out), cout, t, cin * 3, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("semantic GEMM {name} failed: {e}")))
+}
+
+/// A k1 convolution through one GEMM.
+fn conv1x1(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, name: &str, x: &Tensor, arena: &Arena, out: &Tensor, t: usize, c: usize) -> Result<()> {
+    blas.gemm_f16(gpu, &w.arena.slice(w.get(name)), Op::N, &arena.slice(x), Op::N, &arena.slice(out), c, t, c, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("semantic GEMM {name} failed: {e}")))
+}
+
+/// The semantic encoder: a 768-wide k3 conv, two ELU residual blocks with a stride-1
+/// downsample conv each. Input `[SEM_T, C]` time-major, output `[C, SEM_T]` channels-first.
+pub fn encoder_semantic(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, features: &[half::f16]) -> Result<Vec<half::f16>> {
+    if features.len() != SEM_T * C {
+        return Err(TtsError::Render(format!("semantic encoder needs {} features, got {}", SEM_T * C, features.len())));
+    }
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[C, SEM_T]);
+    let out = plan.add(DType::F16, &[C, SEM_T]);
+    let save = plan.add(DType::F16, &[C, SEM_T]);
+    let tmp = plan.add(DType::F16, &[C, SEM_T]);
+    let cols = plan.add(DType::F16, &[C * 3, SEM_T]);
+    let arena = Arena::new(gpu, &plan)?;
+    // Transpose the time-major features to channels-first once.
+    let mut xc = vec![half::f16::from_f32(0.0); C * SEM_T];
+    for t in 0..SEM_T {
+        for c in 0..C {
+            xc[c * SEM_T + t] = features[t * C + c];
+        }
+    }
+    arena.upload(gpu, &x, &xc)?;
+
+    conv3(gpu, blas, w, "encoder_semantic.conv.weight", &x, &arena, &cols, &out, SEM_T, C, C)?;
+    copy_f16(gpu, &arena, &out, &x)?;
+
+    let mut cur = x;
+    let mut other = save;
+    for b in 0..2 {
+        let base = format!("encoder_semantic.conv_blocks.{b}");
+        for u in 0..2 {
+            let unit = format!("{base}.res_units.{u}");
+            fill_zero(gpu, &arena, &other)?;
+            add_into(gpu, &arena, &other, &cur)?;
+            elu(gpu, &arena, &cur)?;
+            conv3(gpu, blas, w, &format!("{unit}.conv1.weight"), &cur, &arena, &cols, &tmp, SEM_T, C, C)?;
+            elu(gpu, &arena, &tmp)?;
+            conv1x1(gpu, blas, w, &format!("{unit}.conv2.weight"), &tmp, &arena, &cur, SEM_T, C)?;
+            add_into(gpu, &arena, &other, &cur)?;
+            std::mem::swap(&mut cur, &mut other);
+        }
+        conv3(gpu, blas, w, &format!("{base}.conv.weight"), &cur, &arena, &cols, &out, SEM_T, C, C)?;
+        bias_add_rows(gpu, &arena, &out, &w.arena, w.get(&format!("{base}.conv.bias")))?;
+        copy_f16(gpu, &arena, &out, &cur)?;
+    }
+    arena.download::<half::f16>(gpu, &cur).map_err(|e| TtsError::Render(format!("semantic download failed: {e}")))
+}
+
+fn fill_zero(gpu: &Gpu, arena: &Arena, t: &Tensor) -> Result<()> {
+    jeuvoice_gpu::ops::fill_f16(gpu, arena, t, 0.0)?;
+    Ok(())
 }
