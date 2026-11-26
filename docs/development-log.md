@@ -1338,4 +1338,8 @@ The HuBERT feature extractor uses Conv1d layers with no padding. The seven kerne
 
 Two new kernels cover those shapes. `conv1d_im2col_gen_f16` takes kernel size, stride, padding and dilation as arguments and builds `[cin·k, tout]` with a 3-D grid. `groupnorm_gelu_f16` gives one 256-thread block to each channel, reduces the time axis with two warp reductions, and applies the affine values and GELU in F32. A local `[f32; 512]` array would have spilled to local memory, so the two reductions use shared memory.
 
-Both have CPU f64 tests. Bench at the first layer: im2col 10.1 us at 94.2 GB/s, GroupNorm and GELU 497.6 us at 98.2 GB/s. The remaining HuBERT encoder and the semantic and acoustic feature stages come next.
+Both have CPU f64 tests. Bench at the first layer: im2col 10.1 us at 94.2 GB/s, GroupNorm and GELU 497.6 us at 98.2 GB/s.
+
+Task 4 adds the position convolution and a first assembly of the twelve transformer layers. The position convolution is a grouped convolution with 16 groups, so one output channel sums 48 input channels over 128 kernel positions. The first CPU test compared a raw convolution with a GELU output; adding GELU to the reference made it pass. The fixture comparison also used the wrong flat index: the saved tap is channel-major, not position-major. After both fixes the position convolution matches within 5% of the signal peak.
+
+The twelve-layer assembly is not done. A per-column bias kernel passed the wrong column count and produced values above 3000; that is fixed. A single linear layer now matches PyTorch exactly. The full stack still differs from the layer taps, so its test is marked WIP and only prints the error. The semantic and acoustic feature stages and the RVQ encoder come after this.

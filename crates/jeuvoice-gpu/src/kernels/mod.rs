@@ -3350,6 +3350,55 @@ pub mod device {
         }
     }
 
+    /// Depthwise position convolution of HuBERT: one output per channel and time step.
+    ///
+    /// `x` is `[channels, time]` F16, `w` is `[channels, channels/groups, kernel]` F16 and
+    /// `out` is `[channels, time-1]` F16. Channel `c` reads input channel `c`; the second
+    /// weight index is `c % (channels/groups)`. The last output sample is dropped because the
+    /// kernel width is even. GELU is applied on write in F32.
+    ///
+    /// # Safety
+    /// `x` has `channels·time` values, `w` has `channels·(channels/groups)·kernel`, and `out`
+    /// has `channels·time`. They do not overlap.
+    #[kernel]
+    pub unsafe fn posconv_depthwise_f16(
+        x: *const f16,
+        w: *const f16,
+        out: *mut f16,
+        channels: usize,
+        time: usize,
+        per_group: usize,
+        kernel: usize,
+        pad: usize,
+    ) {
+        let c = thread::blockIdx_x() as usize;
+        let p = (thread::blockIdx_y() as usize) * 256 + thread::threadIdx_x() as usize;
+        if c >= channels || p >= time {
+            return;
+        }
+        let group = c / per_group;
+        let mut acc = 0.0f32;
+        let mut wi = 0;
+        while wi < per_group {
+            let ic = group * per_group + wi;
+            let mut k = 0;
+            while k < kernel {
+                let src = p + k;
+                if src >= pad && src - pad < time {
+                    // SAFETY: source and weight indices are inside their tensors.
+                    let v = unsafe { *x.add(ic * time + src - pad) } as f32;
+                    let g = unsafe { *w.add((c * per_group + wi) * kernel + k) } as f32;
+                    acc += v * g;
+                }
+                k += 1;
+            }
+            wi += 1;
+        }
+        let y = acc * 0.5 * (1.0 + libm::tanhf(0.79788456 * (acc + 0.044715 * acc * acc * acc)));
+        // SAFETY: p < time-1, so the output index is inside row `c`.
+        unsafe { *out.add(c * time + p) = y as f16 };
+    }
+
     /// Generic Conv1d im2col: `cols[(ic·k + j)·tout + p] = x[ic, p·stride - pad + j·dilation]`.
     ///
     /// `x` is `[cin, t]`, `cols` is `[cin·k, tout]`. The grid is `(cin, k, ceil(tout/256))`, so a
@@ -3510,6 +3559,24 @@ pub mod device {
         let s = cuda_device::float::sin_approx_f32(a * v);
         // SAFETY: this thread owns output element i.
         unsafe { *x.add(i as usize) = (v + s * s / (a + 1.0e-9f32)) as f16 };
+    }
+
+    /// Add one F16 bias per column to a time-major `[rows, cols]` tensor in place.
+    ///
+    /// # Safety
+    /// `x` has `rows·cols` values and `bias` has `cols`. They do not overlap.
+    #[kernel]
+    pub unsafe fn bias_add_cols_f16(x: *mut f16, bias: *const f16, n: usize, cols: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= n {
+            return;
+        }
+        // SAFETY: i < n and i % cols < cols, so both indices are inside their tensors.
+        unsafe {
+            let b = *bias.add(i % cols) as f32;
+            let v = *x.add(i) as f32 + b;
+            *x.add(i) = v as f16;
+        }
     }
 
     /// Add one F16 bias per row across all columns of a channels-first `[rows, cols]` tensor.

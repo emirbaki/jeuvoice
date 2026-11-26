@@ -33,6 +33,46 @@ fn rvq_gather_matches_the_cpu_reference() {
 }
 
 #[test]
+fn position_conv_matches_the_cpu_reference() {
+    use jeuvoice_gpu::ops::posconv_depthwise;
+
+    let gpu = Gpu::open(0).unwrap();
+    let (channels, time, per_group, kernel, pad) = (8usize, 13usize, 2usize, 4usize, 2usize);
+    let x: Vec<f16> = (0..channels * time).map(|i| f16::from_f32((i % 11) as f32 * 0.1)).collect();
+    let w: Vec<f16> = (0..channels * per_group * kernel).map(|i| f16::from_f32(((i % 7) as f32 - 3.0) * 0.05)).collect();
+    let mut plan = ArenaPlan::new();
+    let tx = plan.add(jeuvoice_gpu::DType::F16, &[channels, time]);
+    let tw = plan.add(jeuvoice_gpu::DType::F16, &[channels, per_group, kernel]);
+    let out = plan.add(jeuvoice_gpu::DType::F16, &[channels, time]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &tx, &x).unwrap();
+    arena.upload(&gpu, &tw, &w).unwrap();
+    posconv_depthwise(&gpu, &arena, &tx, &tw, &out, channels, time, per_group, kernel, pad).unwrap();
+    let got = arena.download::<f16>(&gpu, &out).unwrap();
+    for c in 0..channels {
+        let group = c / per_group;
+        for p in 0..time {
+            let mut acc = 0.0f64;
+            for wi in 0..per_group {
+                let ic = group * per_group + wi;
+                for k in 0..kernel {
+                    let src = p + k;
+                    if src >= pad && src - pad < time {
+                        let a = x[ic * time + src - pad].to_f32() as f64;
+                        let b = w[(c * per_group + wi) * kernel + k].to_f32() as f64;
+                        acc += a * b;
+                    }
+                }
+            }
+            let y = acc as f32;
+            let gelu = y * 0.5 * (1.0 + (0.7978845608028654 * (y + 0.044715 * y * y * y)).tanh());
+            let want = f16::from_f32(gelu).to_f32();
+            assert!((got[c * time + p].to_f32() - want).abs() < 0.01, "c {c} p {p}: {} vs {want}", got[c * time + p].to_f32());
+        }
+    }
+}
+
+#[test]
 fn generic_im2col_matches_the_cpu_reference() {
     let gpu = Gpu::open(0).unwrap();
     let (cin, t, k, stride, pad, dilation, tout) = (2usize, 11usize, 3usize, 2usize, 1usize, 2usize, 5usize);

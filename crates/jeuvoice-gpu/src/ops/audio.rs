@@ -124,6 +124,47 @@ pub fn conv_transpose_scatter(
     Ok(())
 }
 
+/// HuBERT depthwise position convolution with GELU. `x` is `[channels, time]`,
+/// `w` is `[channels, per_group, kernel]` and `out` is `[channels, time-1]`.
+#[allow(clippy::too_many_arguments)]
+pub fn posconv_depthwise(
+    gpu: &Gpu,
+    arena: &Arena,
+    x: &Tensor,
+    w: &Tensor,
+    out: &Tensor,
+    channels: usize,
+    time: usize,
+    per_group: usize,
+    kernel: usize,
+    pad: usize,
+) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F16, "posconv_depthwise: x must be F16");
+    assert_eq!(w.dtype, DType::F16, "posconv_depthwise: w must be F16");
+    assert_eq!(out.dtype, DType::F16, "posconv_depthwise: out must be F16");
+    assert_eq!(x.shape(), &[channels, time], "posconv_depthwise: x shape");
+    assert_eq!(w.shape(), &[channels, per_group, kernel], "posconv_depthwise: w shape");
+    assert_eq!(out.shape(), &[channels, time], "posconv_depthwise: out shape");
+    let (x, w, out) = (
+        arena.slice::<half::f16>(x),
+        arena.slice::<half::f16>(w),
+        arena.slice::<half::f16>(out),
+    );
+    let cfg = LaunchConfig {
+        grid_dim: (grid_elems(channels), grid_elems(time).div_ceil(256), 1),
+        block_dim: (256, 1, 1),
+        shared_mem_bytes: 0,
+    };
+    // SAFETY: one thread per (channel, output position), and the kernel guards the tail.
+    unsafe {
+        gpu.kernels()?.posconv_depthwise_f16(
+            gpu.stream(), cfg, x.as_ptr().cast(), w.as_ptr().cast(), out.as_mut_ptr().cast(),
+            channels, time, per_group, kernel, pad,
+        )
+    }?;
+    Ok(())
+}
+
 /// Generic Conv1d im2col into `[cin·k, tout]`. Out-of-range taps read zero.
 #[allow(clippy::too_many_arguments)]
 pub fn conv1d_im2col_gen(
@@ -229,6 +270,32 @@ pub fn snake(gpu: &Gpu, x_arena: &Arena, x: &Tensor, alpha_arena: &Arena, alpha:
             grid_elems(n),
             div.magic,
             div.shift,
+        )
+    }?;
+    Ok(())
+}
+
+/// Add a per-column F16 bias to a time-major `[rows, cols]` tensor in place.
+pub fn bias_add_cols(gpu: &Gpu, x_arena: &Arena, x: &Tensor, bias_arena: &Arena, bias: &Tensor) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F16, "bias_add_cols: x must be F16");
+    assert_eq!(bias.dtype, DType::F16, "bias_add_cols: bias must be F16");
+    assert_eq!(x.shape().len(), 2, "bias_add_cols: x must be [rows, cols]");
+    assert_eq!(bias.shape(), &[x.shape()[1]], "bias_add_cols: bias must have one value per column");
+    let cols = x.shape()[1];
+    let n = x.numel();
+    if n == 0 {
+        return Ok(());
+    }
+    let (x, bias) = (x_arena.slice::<half::f16>(x), bias_arena.slice::<half::f16>(bias));
+    // SAFETY: one thread per value, the kernel stops at `n`, and the tensors do not overlap.
+    unsafe {
+        gpu.kernels()?.bias_add_cols_f16(
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(n)),
+            x.as_mut_ptr().cast(),
+            bias.as_ptr().cast(),
+            n,
+            cols,
         )
     }?;
     Ok(())

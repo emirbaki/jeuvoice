@@ -6,7 +6,7 @@
 
 use jeuvoice_gpu::blas::{Blas, Op};
 use jeuvoice_gpu::ops::{
-    add_into, bias_add_rows, conv1d_im2col, conv_transpose_scatter, copy_f16, fill_f16, rvq_gather, snake,
+    add_into, bias_add_rows, conv1d_im2col, conv_transpose_scatter, fill_f16, rvq_gather, snake,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, Tensor};
 
