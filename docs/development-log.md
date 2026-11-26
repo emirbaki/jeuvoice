@@ -1323,3 +1323,11 @@ Phase 4 replaces the prompt-token fixture with a Rust encoder. The plan is `docs
 `tools/reference/audio_encoder_reference.py` follows `create_voice_clone_prompt` on `prompt8.wav`: load at 24 kHz, RMS check, silence trim and crop to 186 whole frames of 960 samples. It calls `HiggsAudioV2TokenizerModel.encode` with hooks and writes `s1.encoder.f32.safetensors`: the 24 kHz waveform, HuBERT mean features, `encoder_semantic`, `acoustic_encoder`, `fc` and the 8 codebook ids. The ids equal the `prompt_tokens` of the Phase 2 npz files, so the reference path is the one the engine uses.
 
 The first tool run failed because I called HuBERT a second time on features that `_extract_semantic_features` had already produced. The helper runs HuBERT, averages the 13 hidden states and downsamples by 2. A diagnostic fp16 CUDA run hit a dtype mismatch between F32 input and F16 HuBERT weights. There is no fp16 encoder fixture; fp32 is the only reference, as in Phase 3.
+
+### Phase 4, Task 2: encoder weights (2026-11-26)
+
+`audio_encode_weights.rs` loads 351 encoder tensors plus one derived tensor. Matrices and convolutions are F16; norm scales and Snake alphas stay F32. The load takes 0.76 s and 333.6 MB.
+
+The position convolution stores weight norm as `original0` and `original1`. `torch._weight_norm(v, g, 2)` normalises over the first two dimensions and keeps one scale per kernel position. A PyTorch probe gave the exact folded values; the Rust fold matches them within 2e-5.
+
+Three shape errors appeared before the load passed. The block Snake used the output channel count instead of the input count. Residual units in the DAC encoder run at the block input width, not the output width. The final `conv2.bias` has 256 values, not 2048. Each error named the tensor in the test output.

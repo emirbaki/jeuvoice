@@ -19,6 +19,8 @@ pub mod text;
 #[cfg(feature = "cuda-kernels")]
 pub mod audio_decode;
 #[cfg(feature = "cuda-kernels")]
+pub mod audio_encode_weights;
+#[cfg(feature = "cuda-kernels")]
 pub mod audio_weights;
 #[cfg(feature = "cuda-kernels")]
 pub mod forward;
