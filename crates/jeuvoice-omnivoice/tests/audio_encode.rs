@@ -6,8 +6,8 @@
 use std::collections::HashMap;
 
 use jeuvoice_gpu::blas::Blas;
-use jeuvoice_gpu::Gpu;
-use jeuvoice_omnivoice::audio_encode::hubert_encoder;
+use jeuvoice_gpu::{Arena, Gpu, Tensor};
+use jeuvoice_omnivoice::audio_encode::hubert_encoder_with_taps;
 use jeuvoice_omnivoice::audio_encode_weights::EncoderWeights;
 use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 
@@ -44,7 +44,7 @@ fn weights() -> (Gpu, Blas, EncoderWeights) {
 #[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
 fn position_conv_matches_the_reference() {
     use jeuvoice_gpu::ops::posconv_depthwise;
-    use jeuvoice_gpu::{Arena, ArenaPlan, DType};
+    use jeuvoice_gpu::{ArenaPlan, DType};
 
     let (gpu, _, w) = weights();
     let r = fixture();
@@ -56,6 +56,7 @@ fn position_conv_matches_the_reference() {
         }
     }
     let wf = w.arena.download::<half::f16>(&gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.weight_folded")).unwrap();
+    let wb = w.arena.download::<half::f16>(&gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.bias")).unwrap();
     let mut plan = ArenaPlan::new();
     let tx = plan.add(DType::F16, &[768, 372]);
     let tw = plan.add(DType::F16, &[768, 48, 128]);
@@ -64,7 +65,6 @@ fn position_conv_matches_the_reference() {
     let arena = Arena::new(&gpu, &plan).unwrap();
     arena.upload(&gpu, &tx, &xc).unwrap();
     arena.upload(&gpu, &tw, &wf).unwrap();
-    let wb = w.arena.download::<half::f16>(&gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.bias")).unwrap();
     arena.upload(&gpu, &tb, &wb).unwrap();
     posconv_depthwise(&gpu, &arena, &tx, &tw, &tb, &out, 768, 372, 48, 128, 64).unwrap();
     let got = arena.download::<half::f16>(&gpu, &out).unwrap();
@@ -80,17 +80,36 @@ fn position_conv_matches_the_reference() {
 }
 
 #[test]
-#[ignore = "WIP: the twelve-layer assembly does not match the reference yet"]
-fn hubbert_matches_the_reference() {
+#[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
+fn hubert_matches_the_reference() {
     let (gpu, blas, w) = weights();
     let r = fixture();
     let input: Vec<half::f16> = r["hubert_input"].iter().map(|&v| half::f16::from_f32(v)).collect();
+    let mut got: HashMap<String, Vec<f32>> = HashMap::new();
     let started = std::time::Instant::now();
-    let got = hubert_encoder(&gpu, &blas, &w, &input).unwrap();
-    eprintln!("hubert: {} values in {:.2} s", got.len(), started.elapsed().as_secs_f64());
-    for key in ["hubert_layer_00", "hubert_layer_11"] {
+    let last = hubert_encoder_with_taps(&gpu, &blas, &w, &input, &mut |name: &str, ar: &Arena, t: &Tensor| {
+        let v = ar.download::<half::f16>(&gpu, t).unwrap();
+        got.insert(name.to_string(), v.into_iter().map(|x| x.to_f32()).collect());
+    })
+    .unwrap();
+    eprintln!("hubert: {} values in {:.2} s, {} taps", last.len(), started.elapsed().as_secs_f64(), got.len());
+
+    // Check the stages in order, so the first wrong one names itself.
+    for key in [
+        "hubert_initial_norm",
+        "hubert_l0_attention",
+        "hubert_l0_inter",
+        "hubert_l0_out",
+        "hubert_layer_00",
+        "hubert_layer_11",
+    ] {
+        let ours = &got[key];
         let want = &r[key];
-        let max = got.iter().zip(want).map(|(a, b)| (a.to_f32() - b).abs()).fold(0.0f32, f32::max);
-        eprintln!("{key}: max {max:.6}");
+        let max = ours.iter().zip(want).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+        let mean: f32 = ours.iter().zip(want).map(|(a, b)| (a - b).abs()).sum::<f32>() / ours.len() as f32;
+        let peak = want.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+        let outside = ours.iter().zip(want).filter(|(a, b)| (*a - *b).abs() > 0.05 * peak).count();
+        eprintln!("{key}: max {max:.6}, mean {mean:.6}, peak {peak:.6}, outside 5% {outside}/{}", ours.len());
+        assert!(max < 0.02 * peak, "{key}: max {max} against peak {peak}");
     }
 }
