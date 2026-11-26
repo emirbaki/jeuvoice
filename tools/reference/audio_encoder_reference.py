@@ -28,7 +28,9 @@ from omnivoice.utils.audio import load_audio, remove_silence
 
 
 def numpy_of(t: torch.Tensor) -> np.ndarray:
-    return t.detach().float().cpu().numpy().astype(np.float32)
+    # A transposed view must be made contiguous, or safetensors writes its flat data in
+    # memory order while the header keeps the logical shape.
+    return np.ascontiguousarray(t.detach().float().cpu().numpy(), dtype=np.float32)
 
 
 def prepare(prompt: Path, rate: int) -> np.ndarray:

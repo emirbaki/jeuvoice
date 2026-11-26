@@ -65,14 +65,15 @@ fn position_conv_matches_the_reference() {
     arena.upload(&gpu, &tw, &wf).unwrap();
     posconv_depthwise(&gpu, &arena, &tx, &tw, &out, 768, 372, 48, 128, 64).unwrap();
     let got = arena.download::<half::f16>(&gpu, &out).unwrap();
+    // The fixture is contiguous, so the key is time-major `[T, C]`.
     let want = &r["hubert_pos_conv"];
     let max = (0..768)
         .flat_map(|c| (0..372).map(move |p| (c, p)))
-        .map(|(c, p)| (got[c * 372 + p].to_f32() - want[c * 372 + p]).abs())
+        .map(|(c, p)| (got[c * 372 + p].to_f32() - want[p * 768 + c]).abs())
         .fold(0.0f32, f32::max);
     let peak = want.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
     eprintln!("posconv max {max:.6} against peak {peak:.6}");
-    assert!(max < 0.05 * peak, "posconv max {max} against peak {peak}");
+    assert!(max < 0.005 * peak, "posconv max {max} against peak {peak}");
 }
 
 #[test]
