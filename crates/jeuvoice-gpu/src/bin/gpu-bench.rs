@@ -240,6 +240,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if "bias_add_rows_f32".contains(&filter) {
         rows.push(bench_bias_add_rows_f32(&gpu, "bias_add_rows_f32", 64, 178560)?);
     }
+    // RVQ nearest code: 1488 frames of 64 dims against 1024 codes.
+    if "nearest_code_f16".contains(&filter) {
+        rows.push(bench_nearest_code(&gpu, "nearest_code_f16", 1488, 64, 1024)?);
+    }
     // SwiGLU on the MLP buffer of one pass: [486, 3072], read gate and up, write out.
     for (name, kind) in [("swiglu_f16", SwigluKind::Two), ("swiglu_f16_x1", SwigluKind::One)] {
         if name.contains(&filter) {
@@ -946,6 +950,30 @@ fn bench_snake_f32(gpu: &Gpu, name: &str, rows: usize, cols: usize) -> Result<Ro
     Ok(Row {
         name: name.into(),
         size: format!("{rows}x{cols}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// The RVQ nearest-code search: each frame reads the whole codebook.
+fn bench_nearest_code(gpu: &Gpu, name: &str, t: usize, dim: usize, n_codes: usize) -> Result<Row, GpuError> {
+    use jeuvoice_gpu::ops::nearest_code;
+    let mut plan = ArenaPlan::new();
+    let h = plan.add(DType::F16, &[dim, t]);
+    let codes = plan.add(DType::F16, &[n_codes, dim]);
+    let norms = plan.add(DType::F32, &[n_codes]);
+    let out = plan.add(DType::I32, &[t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &h, &vec![f16::from_f32(0.01); dim * t])?;
+    arena.upload(gpu, &codes, &vec![f16::from_f32(0.02); n_codes * dim])?;
+    arena.upload(gpu, &norms, &vec![0.5f32; n_codes])?;
+    let time = time_on_stream(gpu, 3, 30, || nearest_code(gpu, &arena, &h, &arena, &codes, &arena, &norms, &arena, &out))?;
+    // Every frame reads every code vector, so the traffic follows the frame count.
+    let bytes = (t * n_codes * dim * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{t} frames, {n_codes} codes of {dim}"),
         t: time,
         rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
         pct: pct_of_memory_limit(bytes, &time, gpu.info()),

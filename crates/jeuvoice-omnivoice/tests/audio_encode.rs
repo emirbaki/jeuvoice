@@ -254,7 +254,8 @@ fn a_short_clip_matches_the_engine() {
 
 #[test]
 #[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
-fn fc_and_rvq_match_the_reference() {    use jeuvoice_omnivoice::audio_encode::{fc, rvq_encode};
+fn fc_and_rvq_match_the_reference() {
+    use jeuvoice_omnivoice::audio_encode::{fc, rvq_encode};
     let (gpu, blas, w) = weights();
     let r = fixture();
     let acoustic: Vec<half::f16> = r["acoustic_encoder"].iter().map(|&v| half::f16::from_f32(v)).collect();
