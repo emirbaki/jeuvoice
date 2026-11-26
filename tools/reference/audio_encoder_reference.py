@@ -74,9 +74,7 @@ def run(model_name: str, dtype: torch.dtype, device: str, wave: np.ndarray, out:
         handles.append(layer.register_forward_hook(hook(f"hubert_layer_{i:02d}")))
     first = hubert.layers[0]
     for name, module in [
-        ("hubert_l0_self_attn", first.attention.self_attn if hasattr(first.attention, "self_attn") else first.attention),
-        ("hubert_l0_norm", first.layer_norm),
-        ("hubert_l0_final_norm", first.final_layer_norm),
+        ("hubert_l0_attention", first.attention),
         ("hubert_l0_inter", first.feed_forward.intermediate_dense),
         ("hubert_l0_out", first.feed_forward.output_dense),
     ]:
