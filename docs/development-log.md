@@ -1410,3 +1410,5 @@ The two remaining flips are near ties in the RVQ distance, the same two that a r
 `gpu-bench` rows: `conv1d_im2col_gen_f32` 40.0 us (74% of the memory limit), `snake_f32` 505.6 us (94%), `bias_add_rows_f32` 506.3 us (94%).
 
 The remaining 1.3 s is mostly PCIe traffic: each op uploads its input and downloads its output, about 45 MB each way at the first block. Keeping the DAC tensors on the device between ops is the next speed item. It does not change the ids.
+
+The WAV front end is the next gap. The engine resamples 48 kHz input to 24 and 16 kHz with torchaudio's windowed sinc, and the app uses rubato's FFT resampler. On the fixture waveform the two filters give a maximum difference of 0.153, and the ids fall from 1486 to 1406 of 1488 (94.49%). The engine also scales the clip to an RMS of 0.1 and removes silences over 200 ms before the encoder sees it. Until both steps are ported, `encode_prompt` gives the right ids only for a clip the engine already prepared.

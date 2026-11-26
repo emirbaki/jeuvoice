@@ -152,6 +152,17 @@ fn encode_wav_matches_the_prompt_tokens() {
     eprintln!("acoustic path only: {}/{} ({:.2}%)", share(&a_only), ids.len(), 100.0 * share(&a_only) as f32 / ids.len() as f32);
     eprintln!("semantic path only: {}/{} ({:.2}%)", share(&s_only), ids.len(), 100.0 * share(&s_only) as f32 / ids.len() as f32);
 
+    // The app resamples with `jeuvoice_core` (rubato FFT), the engine with torchaudio (windowed
+    // sinc). The filters differ, and 5.5% of the ids move. Matching torchaudio's kernel is the
+    // follow-up; the bound below records today's measured share.
+    let w24 = jeuvoice_core::audio::Audio { samples: r["wave"].clone(), rate: 24_000 };
+    let w16 = jeuvoice_core::audio::resample(&w24, 16_000).samples;
+    let d16 = w16.iter().zip(&r["wave16"]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    eprintln!("wave16: {} samples against {}, max diff {d16:.6}", w16.len(), r["wave16"].len());
+    let ids_rust = encode_wav(&gpu, &blas, &w, &r["wave"], &w16).unwrap();
+    eprintln!("rust resampler: {}/{} ({:.2}%)", share(&ids_rust), ids.len(), 100.0 * share(&ids_rust) as f32 / ids.len() as f32);
+    assert!(share(&ids_rust) * 1000 >= ids.len() * 940, "encode_wav: the Rust resampler gives only {}/{}", share(&ids_rust), ids.len());
+
     // The F32 DAC acoustic path removes the code flips, so both halves keep 99.87%. The two
     // remaining flips are near ties in the RVQ distance.
     assert!(same * 1000 >= ids.len() * 995, "encode_wav: only {same}/{} match", ids.len());
