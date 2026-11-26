@@ -143,7 +143,7 @@ fn encode_wav_matches_the_prompt_tokens() {
     use jeuvoice_omnivoice::audio_encode::{acoustic_encoder, encoder_semantic, fc, hubert_encoder_with_taps, hubert_features, rvq_encode};
     let f_ac: Vec<half::f16> = r["acoustic_encoder"].iter().map(|&v| half::f16::from_f32(v)).collect();
     let f_sem: Vec<half::f16> = r["encoder_semantic"].iter().map(|&v| half::f16::from_f32(v)).collect();
-    let ac = acoustic_encoder(&gpu, &blas, &w, &r["wave"]).unwrap();
+    let ac: Vec<half::f16> = acoustic_encoder(&gpu, &blas, &w, &r["wave"]).unwrap().into_iter().map(half::f16::from_f32).collect();
     let hf = hubert_features(&gpu, &blas, &w, &r["wave16"]).unwrap();
     let hub = hubert_encoder_with_taps(&gpu, &blas, &w, &hf, &mut |_, _, _| {}).unwrap();
     let se = encoder_semantic(&gpu, &blas, &w, &hub.semantic).unwrap();
@@ -152,9 +152,9 @@ fn encode_wav_matches_the_prompt_tokens() {
     eprintln!("acoustic path only: {}/{} ({:.2}%)", share(&a_only), ids.len(), 100.0 * share(&a_only) as f32 / ids.len() as f32);
     eprintln!("semantic path only: {}/{} ({:.2}%)", share(&s_only), ids.len(), 100.0 * share(&s_only) as f32 / ids.len() as f32);
 
-    // The acoustic path alone gives 89.5%, so the F16 DAC features are the limit here. A full
-    // F32 acoustic path is the follow-up for exact codes.
-    assert!(same * 1000 >= ids.len() * 880, "encode_wav: only {same}/{} match", ids.len());
+    // The F32 DAC acoustic path removes the code flips, so both halves keep 99.87%. The two
+    // remaining flips are near ties in the RVQ distance.
+    assert!(same * 1000 >= ids.len() * 995, "encode_wav: only {same}/{} match", ids.len());
 }
 
 #[test]
@@ -197,15 +197,13 @@ fn acoustic_encoder_matches_the_reference() {
     let t = y.len() / 256;
     let max = (0..256)
         .flat_map(|c| (0..t).map(move |p| (c, p)))
-        .map(|(c, p)| (y[c * t + p].to_f32() - want[c * t + p]).abs())
+        .map(|(c, p)| (y[c * t + p] - want[c * t + p]).abs())
         .fold(0.0f32, f32::max);
     let peak = want.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
-    let dot: f32 = y.iter().zip(want).map(|(a, b)| a.to_f32() * b).sum();
-    let na: f32 = y.iter().map(|a| a.to_f32() * a.to_f32()).sum();
-    let nb: f32 = want.iter().map(|b| b * b).sum();
-    eprintln!("acoustic max {max:.6} against peak {peak:.6}, corr {:.6}", dot / (na * nb).sqrt());
-    // The engine fp16 acoustic encoder is NaN, so there is no fp16 floor. The bound is 3%.
-    assert!(max < 0.03 * peak, "acoustic max {max} against peak {peak}");
+    eprintln!("acoustic max {max:.6} against peak {peak:.6}");
+    // F32 through the whole DAC encoder. The engine fp16 path is NaN, so the bound comes from
+    // the reference itself: 0.1% of the peak.
+    assert!(max < 0.001 * peak, "acoustic max {max} against peak {peak}");
 }
 
 #[test]

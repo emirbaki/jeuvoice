@@ -207,6 +207,43 @@ pub fn conv1d_im2col_gen(
     Ok(())
 }
 
+/// F32 version of `conv1d_im2col_gen`, for the F32 DAC acoustic encoder.
+#[allow(clippy::too_many_arguments)]
+pub fn conv1d_im2col_gen_f32(
+    gpu: &Gpu,
+    arena: &Arena,
+    x: &Tensor,
+    cols: &Tensor,
+    t: usize,
+    tout: usize,
+    k: usize,
+    stride: usize,
+    pad: usize,
+    dilation: usize,
+) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F32, "conv1d_im2col_gen_f32: x must be F32");
+    assert_eq!(cols.dtype, DType::F32, "conv1d_im2col_gen_f32: cols must be F32");
+    let cin = x.shape()[0];
+    assert_eq!(x.shape(), &[cin, t], "conv1d_im2col_gen_f32: x shape");
+    assert_eq!(cols.shape(), &[cin * k, tout], "conv1d_im2col_gen_f32: cols shape");
+    if tout == 0 {
+        return Ok(());
+    }
+    let (x, cols) = (arena.slice::<f32>(x), arena.slice::<f32>(cols));
+    let cfg = LaunchConfig {
+        grid_dim: (grid_elems(cin), grid_elems(k), grid_elems(tout).div_ceil(256)),
+        block_dim: (256, 1, 1),
+        shared_mem_bytes: 0,
+    };
+    // SAFETY: one owner thread per (channel, kernel offset, output position).
+    unsafe {
+        gpu.kernels()?.conv1d_im2col_gen_f32(
+            gpu.stream(), cfg, x.as_ptr(), cols.as_mut_ptr(), t, tout, k, stride, pad, dilation,
+        )
+    }?;
+    Ok(())
+}
+
 /// Per-channel GroupNorm over time with one group per channel, then GELU, in place.
 pub fn groupnorm_gelu(
     gpu: &Gpu,
@@ -274,6 +311,61 @@ pub fn snake(gpu: &Gpu, x_arena: &Arena, x: &Tensor, alpha_arena: &Arena, alpha:
             grid_elems(n),
             div.magic,
             div.shift,
+        )
+    }?;
+    Ok(())
+}
+
+/// In-place Snake activation of a `[rows, cols]` F32 tensor. `alpha` has one F32 value per
+/// row, which is the channel of a channels-first DAC tensor.
+pub fn snake_f32(gpu: &Gpu, x_arena: &Arena, x: &Tensor, alpha_arena: &Arena, alpha: &Tensor) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F32, "snake_f32: x must be F32");
+    assert_eq!(alpha.dtype, DType::F32, "snake_f32: alpha must be F32");
+    assert_eq!(x.shape().len(), 2, "snake_f32: x must be [rows, cols]");
+    assert_eq!(alpha.shape(), &[x.shape()[0]], "snake_f32: alpha must have one value per row");
+    let cols = x.shape()[1];
+    let n = x.numel();
+    if n == 0 {
+        return Ok(());
+    }
+    let div = fast_div(cols, n);
+    let (x, alpha) = (x_arena.slice::<f32>(x), alpha_arena.slice::<f32>(alpha));
+    // SAFETY: one thread per value, the kernel stops at `n`, and `alpha` does not overlap `x`.
+    unsafe {
+        gpu.kernels()?.snake_f32(
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(n)),
+            x.as_mut_ptr(),
+            alpha.as_ptr(),
+            grid_elems(n),
+            div.magic,
+            div.shift,
+        )
+    }?;
+    Ok(())
+}
+
+/// Add a per-row bias to a channels-first F32 tensor in place. `x` is `[rows, cols]` and
+/// `bias` is `[rows]`.
+pub fn bias_add_rows_f32(gpu: &Gpu, x_arena: &Arena, x: &Tensor, bias_arena: &Arena, bias: &Tensor) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F32, "bias_add_rows_f32: x must be F32");
+    assert_eq!(bias.dtype, DType::F32, "bias_add_rows_f32: bias must be F32");
+    assert_eq!(x.shape().len(), 2, "bias_add_rows_f32: x must be [rows, cols]");
+    assert_eq!(bias.shape(), &[x.shape()[0]], "bias_add_rows_f32: bias must have one value per row");
+    let (rows, cols) = (x.shape()[0], x.shape()[1]);
+    if x.numel() == 0 {
+        return Ok(());
+    }
+    let (x, bias) = (x_arena.slice::<f32>(x), bias_arena.slice::<f32>(bias));
+    // SAFETY: one thread per value, the kernel stops at rows·cols, and `bias` does not overlap `x`.
+    unsafe {
+        gpu.kernels()?.bias_add_rows_f32(
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(x.len())),
+            x.as_mut_ptr(),
+            bias.as_ptr(),
+            rows,
+            cols,
         )
     }?;
     Ok(())

@@ -4,7 +4,12 @@
 //!     target\release\examples\encode_prompt.exe ref.wav out\prompt.bin
 //!
 //! The output is the little-endian i32 file that `render_tokens` and `render_wav` read.
-//! The reference WAV should already be trimmed and a few seconds long.
+//!
+//! Pass a clip that is already prepared the way the engine prepares it: RMS scaled to 0.1,
+//! leading and trailing silence trimmed, middle silences over 200 ms removed, and the length
+//! a whole multiple of 960 samples. The Rust port of that preprocessing is not written yet, so
+//! a raw recording gives different ids. The example also crops to the one length the encoder
+//! supports today, 186 frames.
 
 use std::path::PathBuf;
 use std::time::Instant;

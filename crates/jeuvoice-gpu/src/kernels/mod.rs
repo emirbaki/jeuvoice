@@ -3439,6 +3439,39 @@ pub mod device {
         }
     }
 
+    /// F32 version of `conv1d_im2col_gen_f16`, for the F32 DAC acoustic encoder.
+    ///
+    /// # Safety
+    /// `x` has `cin·t` values and `cols` has `cin·k·tout`. They do not overlap.
+    #[kernel]
+    pub unsafe fn conv1d_im2col_gen_f32(
+        x: *const f32,
+        cols: *mut f32,
+        t: usize,
+        tout: usize,
+        k: usize,
+        stride: usize,
+        pad: usize,
+        dilation: usize,
+    ) {
+        let ic = thread::blockIdx_x() as usize;
+        let j = thread::blockIdx_y() as usize;
+        let p = (thread::blockIdx_z() as usize) * 256 + thread::threadIdx_x() as usize;
+        if p >= tout {
+            return;
+        }
+        let src = p * stride + j * dilation;
+        // SAFETY: the destination is inside `cols`. The source is read only when its index is
+        // inside row `ic` of `x`.
+        unsafe {
+            *cols.add((ic * k + j) * tout + p) = if src >= pad && src - pad < t {
+                *x.add(ic * t + src - pad)
+            } else {
+                0.0f32
+            };
+        }
+    }
+
     /// Per-channel GroupNorm over time with one group per channel, then GELU.
     ///
     /// `x` is `[channels, time]` F16. `weight` and `bias` are F32 with one value per channel.
@@ -3561,6 +3594,41 @@ pub mod device {
         let s = cuda_device::float::sin_approx_f32(a * v);
         // SAFETY: this thread owns output element i.
         unsafe { *x.add(i as usize) = (v + s * s / (a + 1.0e-9f32)) as f16 };
+    }
+
+    /// In-place Snake activation in F32: `x = x + (alpha + 1e-9)^-1 · sin(alpha·x)^2`.
+    ///
+    /// `x` is `[rows, cols]` F32 and `alpha` is one F32 value per row. This is the DAC encoder
+    /// path, which stays F32 because F16 rounding there changes the RVQ code.
+    ///
+    /// # Safety
+    /// `x` has `n` values and `alpha` has `cols`. They do not overlap.
+    #[kernel]
+    pub unsafe fn snake_f32(x: *mut f32, alpha: *const f32, n: u32, col_magic: u32, col_shift: u32) {
+        let i = thread::index_1d().get() as u32;
+        if i >= n {
+            return;
+        }
+        let row = fast_div(i, col_magic, col_shift) as usize;
+        // SAFETY: i < n, so the two reads stay inside `x` and `alpha`.
+        let (v, a) = unsafe { (*x.add(i as usize), *alpha.add(row)) };
+        let s = cuda_device::float::sin_approx_f32(a * v);
+        // SAFETY: this thread owns output element i.
+        unsafe { *x.add(i as usize) = v + s * s / (a + 1.0e-9f32) };
+    }
+
+    /// Add one F32 bias per row across all columns of a channels-first `[rows, cols]` tensor.
+    ///
+    /// # Safety
+    /// `x` has `rows·cols` values and `bias` has `rows`. They do not overlap.
+    #[kernel]
+    pub unsafe fn bias_add_rows_f32(x: *mut f32, bias: *const f32, rows: usize, cols: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= rows * cols {
+            return;
+        }
+        // SAFETY: i < rows·cols, so the row index is inside `bias` and the index is inside `x`.
+        unsafe { *x.add(i) = *x.add(i) + *bias.add(i / cols) }
     }
 
     /// Euclidean nearest code for each frame: `argmax(2·h·E - ||E||²)`, lowest index on a tie.

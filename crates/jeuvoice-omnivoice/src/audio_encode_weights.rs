@@ -81,9 +81,10 @@ impl EncoderWeights {
     }
 }
 
-/// Norm scales and Snake alphas stay F32. Everything else is a matrix or a convolution.
+/// Norm scales, Snake alphas and the whole DAC acoustic encoder stay F32. The acoustic path
+/// runs in F32 because F16 rounding there changes the nearest RVQ code. Everything else is F16.
 fn stays_f32(name: &str) -> bool {
-    name.contains("norm") || name.ends_with(".alpha")
+    name.contains("norm") || name.ends_with(".alpha") || name.starts_with("acoustic_encoder")
 }
 
 /// `torch._weight_norm(v, g, 2)` normalises over the two leading dimensions, leaving one scale
@@ -214,6 +215,7 @@ mod tests {
         assert!(expected.iter().any(|(n, s)| n == "semantic_model.encoder.layers.11.feed_forward.output_dense.weight" && s == &[768, 3072]));
         assert!(stays_f32("semantic_model.encoder.layer_norm.weight"));
         assert!(stays_f32("acoustic_encoder.block.0.snake1.alpha"));
-        assert!(!stays_f32("acoustic_encoder.conv1.weight"));
+        assert!(stays_f32("acoustic_encoder.conv1.weight"));
+        assert!(!stays_f32("encoder_semantic.conv.weight"));
     }
 }

@@ -222,12 +222,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if "conv1d_im2col_gen_f16".contains(&filter) {
         rows.push(bench_conv1d_im2col_gen(&gpu, "conv1d_im2col_gen_f16", 1, 119360, 23871, 10, 5, 0, 1)?);
     }
+    // The F32 DAC encoder's first conv: one channel, kernel 7, 178560 samples.
+    if "conv1d_im2col_gen_f32".contains(&filter) {
+        rows.push(bench_conv1d_im2col_gen_f32(&gpu, "conv1d_im2col_gen_f32", 1, 178560, 178554, 7, 1, 3, 1)?);
+    }
     if "groupnorm_gelu_f16".contains(&filter) {
         rows.push(bench_groupnorm_gelu(&gpu, "groupnorm_gelu_f16", 512, 23871)?);
     }
     // Snake on the largest decoder buffer: 32 channels of 205440 samples.
     if "snake_f16".contains(&filter) {
         rows.push(bench_snake(&gpu, "snake_f16", 32, 205440)?);
+    }
+    // The F32 DAC encoder's elementwise kernels at the first block: 64 channels, 178560 steps.
+    if "snake_f32".contains(&filter) {
+        rows.push(bench_snake_f32(&gpu, "snake_f32", 64, 178560)?);
+    }
+    if "bias_add_rows_f32".contains(&filter) {
+        rows.push(bench_bias_add_rows_f32(&gpu, "bias_add_rows_f32", 64, 178560)?);
     }
     // SwiGLU on the MLP buffer of one pass: [486, 3072], read gate and up, write out.
     for (name, kind) in [("swiglu_f16", SwigluKind::Two), ("swiglu_f16_x1", SwigluKind::One)] {
@@ -790,6 +801,37 @@ fn bench_conv1d_im2col_gen(
     })
 }
 
+fn bench_conv1d_im2col_gen_f32(
+    gpu: &Gpu,
+    name: &str,
+    cin: usize,
+    t: usize,
+    tout: usize,
+    k: usize,
+    stride: usize,
+    pad: usize,
+    dilation: usize,
+) -> Result<Row, GpuError> {
+    use jeuvoice_gpu::ops::conv1d_im2col_gen_f32;
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F32, &[cin, t]);
+    let cols = plan.add(DType::F32, &[cin * k, tout]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![0.01f32; cin * t])?;
+    let time = time_on_stream(gpu, 3, 20, || {
+        conv1d_im2col_gen_f32(gpu, &arena, &x, &cols, t, tout, k, stride, pad, dilation)
+    })?;
+    // Read `x` once (the L1 cache serves the k repeats) and write `cols`.
+    let bytes = ((cin * t + cin * k * tout) * 4) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{cin}x{t} k{k} s{stride}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
 /// Per-channel GroupNorm and GELU on the first HuBERT layer output.
 fn bench_groupnorm_gelu(gpu: &Gpu, name: &str, channels: usize, time: usize) -> Result<Row, GpuError> {
     let mut plan = ArenaPlan::new();
@@ -861,6 +903,46 @@ fn bench_bias_add_rows(gpu: &Gpu, name: &str, rows: usize, cols: usize) -> Resul
     arena.upload(gpu, &bias, &vec![f16::from_f32(0.5); rows])?;
     let time = time_on_stream(gpu, 3, 50, || bias_add_rows(gpu, &arena, &x, &arena, &bias))?;
     let bytes = (rows * cols * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{rows}x{cols}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// One F32 bias per channel across a channels-first `[rows, cols]` tensor.
+fn bench_bias_add_rows_f32(gpu: &Gpu, name: &str, rows: usize, cols: usize) -> Result<Row, GpuError> {
+    use jeuvoice_gpu::ops::bias_add_rows_f32;
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F32, &[rows, cols]);
+    let bias = plan.add(DType::F32, &[rows]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![1.0f32; rows * cols])?;
+    arena.upload(gpu, &bias, &vec![0.5f32; rows])?;
+    let time = time_on_stream(gpu, 3, 50, || bias_add_rows_f32(gpu, &arena, &x, &arena, &bias))?;
+    let bytes = (rows * cols * 4 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{rows}x{cols}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// Snake on the largest F32 DAC buffer: 64 channels of 178560 samples.
+fn bench_snake_f32(gpu: &Gpu, name: &str, rows: usize, cols: usize) -> Result<Row, GpuError> {
+    use jeuvoice_gpu::ops::snake_f32;
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F32, &[rows, cols]);
+    let alpha = plan.add(DType::F32, &[rows]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![0.1f32; rows * cols])?;
+    arena.upload(gpu, &alpha, &vec![0.7f32; rows])?;
+    let time = time_on_stream(gpu, 3, 30, || snake_f32(gpu, &arena, &x, &arena, &alpha))?;
+    let bytes = (rows * cols * 4 * 2) as u64;
     Ok(Row {
         name: name.into(),
         size: format!("{rows}x{cols}"),

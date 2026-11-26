@@ -42,11 +42,19 @@ Naive sürüm her kod için `||E||²` toplamını yeniden hesaplıyordu. Bu, çe
 
 `argmax` PyTorch'ta eşitlikte ilk indeksi döndürür. Kernel `>` ile karşılaştırır, `>=` ile değil. Böylece eşit skorda küçük indeks kalır. Bu kural olmadan iki kod rastgele yer değiştirir ve test kararsız olur.
 
+### 4.4 DAC yolu F32'ye geçince üç ikiz kernel
+
+Acoustic encoder F16'da kodların %89'unu tutuyordu. Korelasyon 0,99987 olduğu için hata mantıkta değil, yuvarlamadaydı. Çıkış F32'ye alındı ve `conv1d_im2col_gen_f32`, `snake_f32`, `bias_add_rows_f32` eklendi. Aynı algoritma, aynı indeks düzeni; yalnızca eleman tipi `f32`.
+
+Snake önce host'ta f64 `sin` ile yazıldı. Doğru sonuç verdi ama tek başına 2,4 s sürdü: ilk blokta 64 × 178560 değer, blok başına yedi Snake. GPU'ya taşındı ve `sin_approx_f32` kullanıldı. Hata 0,000064'ten 0,000095'e çıktı, süre 2,93 s'den 1,32 s'ye indi. Kodlar aynı kaldı: 1486/1488.
+
 ## 5. Kartın sınırı ve ne kadar yaklaştık
 
 ELU ve GELU bellek sınırında; iki okuma-yazma, az hesap. En yakın kod 12 milyon çarpım, tek çalıştırmada mikrosaniyeler. Üçü de encoder'ın toplam süresinde küçük.
 
-Asıl sınır encoder'ın başka yerinde: position convolution 12 ms ve DAC acoustic encoder'ın F16 hassasiyeti. Bu dersin kernel'leri darboğaz değil.
+`snake_f32` 64 × 178560 elemanda 505,6 µs, `bias_add_rows_f32` 506,3 µs; ikisi de bellek sınırının %94'ünde. `conv1d_im2col_gen_f32` 40,0 µs, %74. F32 yolun kalan süresi kernel'lerde değil, operasyonlar arası PCIe trafiğinde: her op girdisini yükleyip çıktısını indiriyor.
+
+Asıl sınır encoder'ın başka yerinde: position convolution 12 ms. Bu dersin kernel'leri darboğaz değil.
 
 ## 6. PTX ve Nsight'ta neye bakmalı
 

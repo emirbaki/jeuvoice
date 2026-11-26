@@ -1392,3 +1392,21 @@ Errors against the fp32 fixture:
 The acoustic encoder is the weak stage. Its output correlates with the reference at 0.99987, so it is precision, not a logic error. The DAC path has more Snake layers with small alphas than the decoder, and F16 rounding there changes the nearest code. The isolated test shows the split: the acoustic path alone keeps 89.45% of the codes, the semantic path alone keeps 99.87%.
 
 The engine's own fp16 acoustic encoder is NaN, so there is no fp16 floor. Exact prompt codes need an F32 acoustic path or a Snake that keeps F32 through the residual adds. That is the follow-up. Today the Rust encoder produces 89.2% of the fixture ids, and the semantic half is exact enough to reach 99.87% when the acoustic features are given.
+
+### Phase 4, the F32 acoustic path (2026-11-26)
+
+The DAC acoustic encoder now runs in F32. `stays_f32` keeps every `acoustic_encoder.*` tensor in F32, so the whole path holds its own precision and rounds only once, when `fc` takes the features as F16.
+
+Three kernels came with it: `conv1d_im2col_gen_f32`, `snake_f32` and `bias_add_rows_f32`. The first Snake version ran on the host with an f64 sine. That loop cost 2.4 s on its own, so the Snake moved to the GPU.
+
+| Path | Max error | Peak | End-to-end ids | Time |
+|---|---|---|---|---|
+| F16 acoustic | 0.2645 | 11.55 | 1327/1488 (89.18%) | 0.72 s |
+| F32 acoustic, host Snake | 0.000064 | 11.55 | — | 2.93 s |
+| F32 acoustic, GPU Snake | 0.000095 | 11.55 | 1486/1488 (99.87%) | 1.32 s |
+
+The two remaining flips are near ties in the RVQ distance, the same two that a run on the fixture `fc` gives. The acoustic stage is no longer the weak link.
+
+`gpu-bench` rows: `conv1d_im2col_gen_f32` 40.0 us (74% of the memory limit), `snake_f32` 505.6 us (94%), `bias_add_rows_f32` 506.3 us (94%).
+
+The remaining 1.3 s is mostly PCIe traffic: each op uploads its input and downloads its output, about 45 MB each way at the first block. Keeping the DAC tensors on the device between ops is the next speed item. It does not change the ids.

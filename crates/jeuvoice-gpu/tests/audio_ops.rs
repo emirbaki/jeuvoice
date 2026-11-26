@@ -173,6 +173,30 @@ fn generic_im2col_matches_the_cpu_reference() {
 }
 
 #[test]
+fn generic_im2col_f32_matches_the_cpu_reference() {
+    use jeuvoice_gpu::ops::conv1d_im2col_gen_f32;
+    let gpu = Gpu::open(0).unwrap();
+    let (cin, t, k, stride, pad, dilation, tout) = (2usize, 11usize, 3usize, 2usize, 1usize, 2usize, 5usize);
+    let x: Vec<f32> = (0..cin * t).map(|i| (i % 17) as f32).collect();
+    let mut plan = ArenaPlan::new();
+    let tx = plan.add(jeuvoice_gpu::DType::F32, &[cin, t]);
+    let cols = plan.add(jeuvoice_gpu::DType::F32, &[cin * k, tout]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &tx, &x).unwrap();
+    conv1d_im2col_gen_f32(&gpu, &arena, &tx, &cols, t, tout, k, stride, pad, dilation).unwrap();
+    let got = arena.download::<f32>(&gpu, &cols).unwrap();
+    for ic in 0..cin {
+        for j in 0..k {
+            for p in 0..tout {
+                let src = p * stride + j * dilation;
+                let want = if src >= pad && src - pad < t { x[ic * t + src - pad] } else { 0.0 };
+                assert_eq!(got[(ic * k + j) * tout + p], want, "ic {ic} j {j} p {p}");
+            }
+        }
+    }
+}
+
+#[test]
 fn groupnorm_gelu_matches_the_cpu_reference() {
     let gpu = Gpu::open(0).unwrap();
     let (channels, time) = (3usize, 133usize);

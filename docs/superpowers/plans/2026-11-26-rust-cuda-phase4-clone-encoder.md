@@ -40,7 +40,7 @@ A measured finding from Phase 3 governs precision: the engine's fp16 decoder ove
 
 ## Tasks
 
-Tasks 1 to 7 are complete on branch `rust-cuda-phase4`. The encoder matches the engine fp32 fixture at every stage. The end-to-end path keeps 89.2% of the prompt ids; the F16 DAC acoustic stage is the limit, and an F32 acoustic path is the follow-up. The fixed 186-frame length and the pydub silence removal stay deferred.
+Tasks 1 to 7 are complete on branch `rust-cuda-phase4`. The encoder matches the engine fp32 fixture at every stage. The DAC acoustic encoder runs in F32 and the end-to-end path keeps 99.87% of the prompt ids; the two flips are near ties in the RVQ distance. The fixed 186-frame length and the pydub silence removal stay deferred.
 
 ### Task 1: Reference tool and encoder fixtures
 
