@@ -1343,3 +1343,30 @@ Both have CPU f64 tests. Bench at the first layer: im2col 10.1 us at 94.2 GB/s, 
 Task 4 adds the position convolution and a first assembly of the twelve transformer layers. The position convolution is a grouped convolution with 16 groups, so one output channel sums 48 input channels over 128 kernel positions. The first CPU test compared a raw convolution with a GELU output; adding GELU to the reference made it pass. The fixture comparison also used the wrong flat index: the saved tap is channel-major, not position-major. After both fixes the position convolution matches within 5% of the signal peak.
 
 The twelve-layer assembly is not done. A per-column bias kernel passed the wrong column count and produced values above 3000; that is fixed. A single linear layer now matches PyTorch exactly. The full stack still differs from the layer taps, so its test is marked WIP and only prints the error. The semantic and acoustic feature stages and the RVQ encoder come after this.
+
+### Phase 4, Task 4 fixed: the HuBERT layer order (2026-11-26)
+
+The earlier claim that F16 precision caused the divergence was wrong. A supervisor review found four defects. The first one explained almost all of the error.
+
+1. **Post-norm order.** The config has `do_stable_layer_norm: false`. HuBERT then runs the attention on the residual stream, adds the result, applies `layer_norm`, runs the FFN, adds the result and applies `final_layer_norm`. The code did the Whisper pre-norm order: a LayerNorm before each sub-layer and none after the residual add. That left the residual stream unnormalised, so the values grew through the layers.
+2. **Position-conv bias.** `nn.Conv1d` has a bias, and the checkpoint stores it. The kernel did not add it. The bias goes in before the GELU.
+3. **GELU form.** HuBERT uses `nn.GELU`, the exact erf form. Two kernels used the tanh approximation. Both now call the device `gelu`.
+4. **Fixture layout.** `numpy_of` used `astype` on transposed views, so some saved keys were in memory order while the header kept the logical shape. `np.ascontiguousarray` fixes it.
+
+Error against the fp32 fixture, before and after the four fixes. Values are the maximum absolute difference, with the signal peak in brackets.
+
+| Key | Before | After | Engine fp16 |
+|---|---|---|---|
+| `hubert_initial_norm` | 0.0029 | 0.0029 (4.03) | 0.0031 |
+| `hubert_pos_conv` | 0.4105 | 0.0040 (11.40) | 0.0081 |
+| `hubert_l0_attention` | 1.4875 | 0.0008 (1.11) | — |
+| `hubert_l0_inter` | large | 0.0086 (10.46) | — |
+| `hubert_l0_out` | large | 0.0099 (13.40) | — |
+| `hubert_layer_00` | above 3000 | 0.0052 (4.53) | 0.0048 |
+| `hubert_layer_11` | above 3000 | 0.0736 (9.33) | 0.0900 |
+
+The last column is the tokenizer's own HuBERT encoder run in fp16 on `hubert_input`, on the GPU, with the same keys. Our F16 path is at or below the engine's own fp16 error at every stage. Layer 11 is slightly better: 0.79% of the peak against the engine's 0.96%.
+
+Consequence: do not convert HuBERT to F32. Keep F16 data with F32 accumulation. The test bound is 2% of the peak, about twice the engine fp16 level. The HuBERT test now checks the stages in order and names the first wrong one.
+
+The position convolution is slow: 12.0 ms at the encoder shape, 0.3 TF/s (2% of the tensor limit). It is a scalar kernel with no shared-memory reuse over 48 × 128 terms. A follow-up can stage K in shared memory or use the im2col plus GEMM path. This is a speed item, not a correctness item.
