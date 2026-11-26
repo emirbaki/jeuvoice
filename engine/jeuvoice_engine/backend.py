@@ -23,7 +23,7 @@ class Backend(Protocol):
     def loaded(self) -> bool: ...
     def load(self, model: str, adapter_dir: str | None, device: str) -> None: ...
     def unload(self) -> None: ...
-    def make_prompt(self, ref_wav: str | None, ref_text: str | None) -> object | None: ...
+    def make_prompt(self, ref_wav: str | None, ref_text: str | None, ref_prompt: str | None = None) -> object | None: ...
     def render(
         self,
         part: Part,
@@ -60,7 +60,9 @@ class FakeBackend:
     def unload(self) -> None:
         self._loaded = False
 
-    def make_prompt(self, ref_wav: str | None, ref_text: str | None) -> object | None:
+    def make_prompt(self, ref_wav: str | None, ref_text: str | None, ref_prompt: str | None = None) -> object | None:
+        if ref_prompt:
+            return ("prompt", ref_prompt, ref_text)
         return ("prompt", ref_wav, ref_text) if ref_wav or ref_text else None
 
     def render(self, part, prompt, instruct, seed, guidance, num_step, speed, duration=None, variety=0.0):

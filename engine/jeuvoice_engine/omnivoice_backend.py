@@ -50,8 +50,13 @@ class OmniVoiceBackend:
         except Exception:
             pass
 
-    def make_prompt(self, ref_wav: str | None, ref_text: str | None) -> object | None:
+    def make_prompt(self, ref_wav: str | None, ref_text: str | None, ref_prompt: str | None = None) -> object | None:
         assert self._model is not None, "load first"
+        if ref_prompt:
+            # The Rust encoder already tokenized the clip: skip the audio tokenizer.
+            from .prompt_file import voice_clone_prompt
+
+            return voice_clone_prompt(ref_prompt, ref_text)
         if not ref_wav and not ref_text:
             return None
         return self._model.create_voice_clone_prompt(ref_audio=ref_wav, ref_text=ref_text)

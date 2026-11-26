@@ -165,7 +165,7 @@ def make_render_run(store: JobStore, req: dict):
             wanted_set = set(wanted)
             parts = [p for p in parts if p.paragraph in wanted_set]
         out_dir.mkdir(parents=True, exist_ok=True)
-        prompt = store.backend.make_prompt(preset.get("ref_audio"), preset.get("ref_text"))
+        prompt = store.backend.make_prompt(preset.get("ref_audio"), preset.get("ref_text"), preset.get("ref_prompt"))
         has_prompt = prompt is not None
         rendered: list[dict] = []
         total = len(parts)
