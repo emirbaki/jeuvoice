@@ -18,10 +18,11 @@ use std::sync::{Arc, Mutex};
 use jeuvoice_engine_client::{
     EngineApi, EngineError, Health, JobId, JobState, JobStatus, PartResult, RenderRequest, RenderResult,
 };
+use jeuvoice_omnivoice::decode::{Mode, Params};
 use jeuvoice_omnivoice::parts::{Part, plan_parts, seed_for};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
 
-use crate::services::card::{self, Family};
+use crate::services::card::{self, CardFamily, Family};
 
 /// The sample rate of a rendered part.
 const RATE: u32 = 24_000;
@@ -29,18 +30,37 @@ const RATE: u32 = 24_000;
 /// How long `unload` and a synchronous load wait before they give up.
 const REPLY_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
 
+/// The position sampling temperature of the engine (`OmniVoiceGenerationConfig`). The engine
+/// samples the positions with Gumbel noise at every render, also when the variety is 0.
+pub const POSITION_TEMPERATURE: f32 = 5.0;
+
+/// The decode settings of one part, as the engine builds them.
+///
+/// The engine's config has `position_temperature = 5.0` and `class_temperature = 0.0`, so a
+/// default render always takes the product mode: the position order moves with the seed and the
+/// token is the likeliest one. `variety` is the app's `class_temperature`; 0 stays greedy.
+pub fn part_params(steps: u32, guidance: f32, variety: f32, seed: u64) -> Params {
+    Params {
+        mode: Mode::Product,
+        guidance,
+        num_step: steps as usize,
+        position_temperature: POSITION_TEMPERATURE,
+        class_temperature: variety.max(0.0),
+        seed,
+        ..Params::default()
+    }
+}
+
 /// One part as the worker hands it to the voice.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PartJob {
     pub index: usize,
     pub text: String,
     pub language: String,
-    pub seed: u64,
-    pub guidance: f32,
-    /// The decode steps of the preset (`num_step`).
-    pub steps: u32,
-    /// The token sampling temperature; 0 picks the likeliest token.
-    pub variety: f32,
+    /// The style instruction of the preset. It changes the style ids of the layout.
+    pub instruct: Option<String>,
+    /// The decode settings: the seed, the guidance, the step count and the two temperatures.
+    pub params: Params,
     pub speed: f32,
 }
 
@@ -119,6 +139,8 @@ pub struct LocalEngine {
     table: Arc<Mutex<Table>>,
     tx: mpsc::Sender<Command>,
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
+    /// True while the worker holds the model on the card.
+    holds: Arc<AtomicBool>,
 }
 
 impl LocalEngine {
@@ -128,6 +150,8 @@ impl LocalEngine {
         let table = Arc::new(Mutex::new(Table::default()));
         let (tx, rx) = mpsc::channel();
         let shared = table.clone();
+        let holds = Arc::new(AtomicBool::new(false));
+        let worker_holds = holds.clone();
         let worker = std::thread::Builder::new()
             .name("jeuvoice-local-engine".into())
             .spawn(move || {
@@ -138,10 +162,13 @@ impl LocalEngine {
                         None
                     }
                 };
-                worker_loop(voice, rx, shared);
+                worker_loop(voice, rx, shared, worker_holds);
             })
             .expect("the voice worker starts");
-        Self { table, tx, worker: Mutex::new(Some(worker)) }
+        let engine = Self { table, tx, worker: Mutex::new(Some(worker)), holds: holds.clone() };
+        // The encoder unloads the voice before it loads, so the two never share a 4 GB card.
+        card::owner().register(Arc::new(VoiceCard { holds, tx: engine.tx.clone() }));
+        engine
     }
 
     /// The card total for `health`, read once from `nvidia-smi`.
@@ -258,12 +285,31 @@ impl Drop for LocalEngine {
     }
 }
 
-fn worker_loop(voice: Option<Box<dyn LocalVoice>>, rx: mpsc::Receiver<Command>, table: Arc<Mutex<Table>>) {
+fn worker_loop(
+    voice: Option<Box<dyn LocalVoice>>,
+    rx: mpsc::Receiver<Command>,
+    table: Arc<Mutex<Table>>,
+    holds: Arc<AtomicBool>,
+) {
     let mut voice = voice;
+    // What the card holds now: the app calls `load` before every render.
+    let mut loaded_with: Option<(String, Option<PathBuf>)> = None;
     while let Ok(command) = rx.recv() {
         match command {
             Command::Stop => break,
             Command::Load { model, adapter, job } => {
+                let same = loaded_with.as_ref().is_some_and(|(m, a)| m == &model && a == &adapter);
+                let other_family = matches!(card::owner().holder(), Some(f) if f != Family::Voice);
+                if same && holds.load(Ordering::SeqCst) && !other_family {
+                    // The same model and adapter are on the card: nothing to do, no reload.
+                    update(&table, &job, |s| {
+                        s.state = JobState::Done;
+                        s.progress = 1.0;
+                        s.message = String::new();
+                        s.result = Some(serde_json::json!({"model": model, "device": "cuda"}));
+                    });
+                    continue;
+                }
                 let started = std::time::Instant::now();
                 update(&table, &job, |s| {
                     s.state = JobState::Running;
@@ -275,6 +321,8 @@ fn worker_loop(voice: Option<Box<dyn LocalVoice>>, rx: mpsc::Receiver<Command>, 
                 });
                 match loaded {
                     Ok(()) => {
+                        holds.store(true, Ordering::SeqCst);
+                        loaded_with = Some((model.clone(), adapter.clone()));
                         table.lock().unwrap_or_else(|e| e.into_inner()).loaded = true;
                         update(&table, &job, |s| {
                             s.state = JobState::Done;
@@ -286,6 +334,8 @@ fn worker_loop(voice: Option<Box<dyn LocalVoice>>, rx: mpsc::Receiver<Command>, 
                     }
                     Err(e) => {
                         card::owner().release(Family::Voice);
+                        holds.store(false, Ordering::SeqCst);
+                        loaded_with = None;
                         update(&table, &job, |s| {
                             s.state = JobState::Failed;
                             s.error = Some(e);
@@ -327,10 +377,43 @@ fn worker_loop(voice: Option<Box<dyn LocalVoice>>, rx: mpsc::Receiver<Command>, 
                     v.unload();
                 }
                 card::owner().release(Family::Voice);
+                holds.store(false, Ordering::SeqCst);
+                loaded_with = None;
                 table.lock().unwrap_or_else(|e| e.into_inner()).loaded = false;
                 reply.send(()).ok();
             }
         }
+    }
+}
+
+/// The voice engine as one card family: the encoder unloads it before it loads.
+struct VoiceCard {
+    holds: Arc<AtomicBool>,
+    tx: mpsc::Sender<Command>,
+}
+
+impl CardFamily for VoiceCard {
+    fn family(&self) -> Family {
+        Family::Voice
+    }
+
+    fn holds_card(&self) -> bool {
+        self.holds.load(Ordering::SeqCst)
+    }
+
+    fn unload(&self) -> Result<(), String> {
+        let (reply, answer) = mpsc::channel();
+        if self.tx.send(Command::Unload { reply }).is_err() {
+            // The worker is gone, so nothing holds the card.
+            return Ok(());
+        }
+        answer.recv_timeout(REPLY_LIMIT).map_err(|_| {
+            crate::i18n::tr!(
+                "The voice model did not let go of the graphics card. Close other apps that use the graphics card and try again.",
+                "Ses modeli ekran kartını bırakmadı. Ekran kartını kullanan diğer uygulamaları kapatıp tekrar deneyin."
+            )
+            .to_string()
+        })
     }
 }
 
@@ -374,14 +457,13 @@ fn render_job(
         let override_ = req.part_overrides.get(&part.index.to_string());
         let seed = override_.and_then(|o| o.seed).unwrap_or_else(|| seed_for(part.index, req.base_seed, has_prompt));
         let guidance = override_.and_then(|o| o.guidance).unwrap_or(req.preset.guidance);
+        let params = part_params(req.preset.num_step, guidance, req.preset.variety, seed);
         let work = PartJob {
             index: part.index,
             text: part.text.clone(),
             language: part.language.clone(),
-            seed,
-            guidance,
-            steps: req.preset.num_step,
-            variety: req.preset.variety,
+            instruct: req.preset.instruct.clone(),
+            params,
             speed: req.preset.speed,
         };
         update(&table, job, |s| {
@@ -501,28 +583,18 @@ impl LocalVoice for RustVoice {
         progress: &mut dyn FnMut(usize, usize),
         cancel: &AtomicBool,
     ) -> Result<Vec<f32>, RenderStop> {
-        use jeuvoice_omnivoice::decode::{Mode, Params};
         use jeuvoice_omnivoice::service::PartRequest;
         use jeuvoice_omnivoice::TtsError;
 
         let Some(voice) = self.voice.as_ref() else {
             return Err(RenderStop::Failed("The voice model is not loaded. Try again.".into()));
         };
-        let product = part.variety > 0.0;
-        let params = Params {
-            mode: if product { Mode::Product } else { Mode::Deterministic },
-            guidance: part.guidance,
-            num_step: part.steps as usize,
-            position_temperature: if product { 5.0 } else { 0.0 },
-            class_temperature: part.variety,
-            seed: part.seed,
-            ..Params::default()
-        };
         let req = PartRequest {
             text: &part.text,
             language: Some(&part.language),
+            instruct: part.instruct.as_deref(),
             prompt,
-            params,
+            params: part.params,
             speed: part.speed,
         };
         voice.render(&req, progress, Some(cancel)).map_err(|e| match e {
@@ -551,8 +623,11 @@ mod tests {
     /// A voice that renders a fixed wave and can fail or stop on demand.
     struct FakeVoice {
         loaded: bool,
-        loads: usize,
-        unloads: usize,
+        /// The load count, read from the test after the worker ran.
+        loads: Arc<AtomicUsize>,
+        unloads: Arc<AtomicUsize>,
+        /// The parts the worker handed to the voice.
+        seen: Arc<Mutex<Vec<PartJob>>>,
         /// The part index that stops after one step, as a cancel inside a decode does.
         stop_at: Option<usize>,
         /// The part index that fails.
@@ -564,7 +639,24 @@ mod tests {
 
     impl FakeVoice {
         fn new() -> Self {
-            Self { loaded: false, loads: 0, unloads: 0, stop_at: None, fail_at: None, steps: 4, slow: false }
+            Self {
+                loaded: false,
+                loads: Arc::new(AtomicUsize::new(0)),
+                unloads: Arc::new(AtomicUsize::new(0)),
+                seen: Arc::new(Mutex::new(Vec::new())),
+                stop_at: None,
+                fail_at: None,
+                steps: 4,
+                slow: false,
+            }
+        }
+
+        fn load_count(&self) -> usize {
+            self.loads.load(Ordering::SeqCst)
+        }
+
+        fn seen(&self) -> Vec<PartJob> {
+            self.seen.lock().unwrap().clone()
         }
     }
 
@@ -573,7 +665,7 @@ mod tests {
             if model == "missing" {
                 return Err("The model folder is not there.".into());
             }
-            self.loads += 1;
+            self.loads.fetch_add(1, Ordering::SeqCst);
             self.loaded = true;
             Ok(())
         }
@@ -594,6 +686,7 @@ mod tests {
                 return Err(RenderStop::Failed("The voice model is not loaded. Try again.".into()));
             }
             let _ = prompt;
+            self.seen.lock().unwrap().push(part.clone());
             for step in 0..self.steps {
                 if cancel.load(Ordering::SeqCst) {
                     return Err(RenderStop::Cancelled);
@@ -613,7 +706,7 @@ mod tests {
         }
 
         fn unload(&mut self) {
-            self.unloads += 1;
+            self.unloads.fetch_add(1, Ordering::SeqCst);
             self.loaded = false;
         }
     }
@@ -650,6 +743,12 @@ mod tests {
             let fake = handle.lock().unwrap().take().expect("one fake");
             Ok(Box::new(fake) as Box<dyn LocalVoice>)
         })
+    }
+
+    /// Start an engine with the fake and keep the handles the test reads.
+    fn engine_with(fake: FakeVoice) -> (LocalEngine, Arc<AtomicUsize>, Arc<Mutex<Vec<PartJob>>>) {
+        let (loads, seen) = (fake.loads.clone(), fake.seen.clone());
+        (engine(fake), loads, seen)
     }
 
     #[test]
@@ -720,6 +819,78 @@ mod tests {
         let result = status.render_result().unwrap();
         assert_eq!(result.parts[0].seed, 8, "with a prompt the seed counts up");
         assert_eq!(result.parts[1].seed, 9);
+    }
+
+    /// The engine's config is `position_temperature = 5.0` and `class_temperature = 0.0`, so
+    /// every render takes the product mode, also at variety 0. The variety only sets the token
+    /// temperature. The deterministic mode stays for the fixtures.
+    #[test]
+    fn the_app_renders_in_the_engine_product_mode() {
+        let greedy = part_params(32, 2.5, 0.0, 7);
+        assert_eq!(greedy.mode, Mode::Product, "variety 0 is the product mode with greedy tokens");
+        assert_eq!(greedy.position_temperature, 5.0);
+        assert_eq!(greedy.class_temperature, 0.0);
+        assert_eq!(greedy.guidance, 2.5);
+        assert_eq!(greedy.num_step, 32);
+        assert_eq!(greedy.seed, 7);
+
+        let varied = part_params(32, 2.5, 0.7, 7);
+        assert_eq!(varied.mode, Mode::Product);
+        assert_eq!(varied.position_temperature, 5.0);
+        assert_eq!(varied.class_temperature, 0.7);
+        assert_eq!(varied.seed, 7);
+    }
+
+    /// The voice gets the engine's params for both varieties, and the style instruction.
+    #[test]
+    fn the_voice_receives_the_params_and_the_instruct() {
+        let dir = tempfile::tempdir().unwrap();
+        let (api, _loads, seen) = engine_with(FakeVoice::new());
+        api.load("k", None, "auto").unwrap();
+
+        let mut req = request(dir.path());
+        req.preset.variety = 0.0;
+        req.preset.instruct = Some("fısıltıyla söyle".into());
+        assert_eq!(wait(&api, &api.render(&req).unwrap()).state, JobState::Done);
+        let jobs = seen.lock().unwrap().clone();
+        assert_eq!(jobs.len(), 2, "two parts");
+        assert_eq!(jobs[0].params, part_params(4, 2.5, 0.0, 7));
+        assert_eq!(jobs[0].instruct.as_deref(), Some("fısıltıyla söyle"));
+        assert_eq!(jobs[1].instruct.as_deref(), Some("fısıltıyla söyle"));
+        drop(jobs);
+
+        let mut req = request(dir.path());
+        req.preset.variety = 0.7;
+        req.preset.instruct = None;
+        assert_eq!(wait(&api, &api.render(&req).unwrap()).state, JobState::Done);
+        let jobs = seen.lock().unwrap().clone();
+        assert_eq!(jobs[2].params, part_params(4, 2.5, 0.7, 7));
+        assert_eq!(jobs[2].instruct, None);
+    }
+
+    /// The app calls `load` before every render: the same model and adapter must not reload.
+    #[test]
+    fn a_second_load_of_the_same_model_keeps_the_model() {
+        let (api, loads, _seen) = engine_with(FakeVoice::new());
+        let adapter = std::path::PathBuf::from("tr2/checkpoint-6000");
+        assert_eq!(wait(&api, &api.load("k", Some(adapter.to_str().unwrap()), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(loads.load(Ordering::SeqCst), 1);
+
+        assert_eq!(wait(&api, &api.load("k", Some(adapter.to_str().unwrap()), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(loads.load(Ordering::SeqCst), 1, "the same model and adapter do not load again");
+
+        // A different adapter reloads.
+        assert_eq!(wait(&api, &api.load("k", Some("tr2/checkpoint-9000"), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(loads.load(Ordering::SeqCst), 2, "a different adapter loads the model again");
+
+        // A different model reloads too.
+        assert_eq!(wait(&api, &api.load("other", Some("tr2/checkpoint-9000"), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(loads.load(Ordering::SeqCst), 3);
+
+        // An unload takes the model off the card, so the next load reads it again.
+        api.unload().unwrap();
+        assert_eq!(wait(&api, &api.load("other", Some("tr2/checkpoint-9000"), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(loads.load(Ordering::SeqCst), 4, "a load after an unload reads the model");
     }
 
     #[test]

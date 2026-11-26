@@ -1554,3 +1554,14 @@ The voice reload is slower than the 6 s the handoff estimated: the adapter adds 
 
 The model load is a job of its own and the app polls it, as it does with the engine. `load_now` waits for that job, so the switch can decide whether the Rust path works.
 **The switch.** `EngineService::api` picks the engine once per call: with `JEUVOICE_RUST_VOICE=1` and the `cuda-kernels` feature the Rust engine runs in process, with the Python engine behind it. `Fallback` waits for the Rust load at the app's `load` call, so a failed load is known before the render: `use_python` frees the Rust model's card and every later call goes to the Python engine. A failed load is logged in plain words on stderr. Tests cover the three cases (no variable, the variable with a good load, the variable with a failed load) with engine doubles, and the case where the app has no Python process at all: the Rust engine then renders alone. The UI does not change.
+### Phase 5, WP-1 follow-up: the engine's mode, a load that keeps the model, the instruct (2026-11-27)
+
+Three places where the Rust path differed from the engine:
+
+1. **The decode mode.** The engine's `OmniVoiceGenerationConfig` has `position_temperature = 5.0` and `class_temperature = 0.0`, so every render samples the position order with Gumbel noise; the token is the likeliest one at variety 0. `part_params` in `local_engine.rs` now builds `Mode::Product` with 5.0 for the position and the preset variety for the class temperature. The deterministic mode stays for the fixtures and the `decode_gpu` tests. Measured on s1 with the same prompt: the product mode renders in 3.65 s with 8.30 s of audio (the deterministic mode took 6.33 s with 8.53 s), because the guided-peak kernel serves variety 0 and the top-k arena is not built.
+
+2. **The load.** The app calls `load` before every render. The worker remembers the model and the adapter it holds and answers a repeated load with a finished job, so a generate or a retake does not pay the 10 s load again. A different model or adapter reloads, and an unload clears the memory of the load. The worker also registers a `VoiceCard` family with the card owner, so the encoder unloads the voice before it loads, and the load rule can see that the voice still holds the card.
+
+3. **The instruct.** `service::PartRequest` and `ScriptSettings` carry `instruct`, `render_tokens` hands it to `text::build_layout` (the style ids depend on it), and `LocalEngine` passes `preset.instruct` through `PartJob`. The app's presets keep `"instruct": null`, so no sound changes today, but a preset that sets one now reaches the model.
+
+Three unit tests cover the mapping at variety 0 and 0.7, the params and the instruct the voice receives, and the load rule (two loads, one loader call; a new adapter and a new model reload; a load after an unload reads again).

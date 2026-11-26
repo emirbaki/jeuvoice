@@ -17,7 +17,7 @@ pub enum Mode {
 }
 
 /// The decode settings of the engine (`OmniVoiceGenerationConfig`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Params {
     pub mode: Mode,
     /// The classifier-free guidance scale; 0 turns the guidance off.

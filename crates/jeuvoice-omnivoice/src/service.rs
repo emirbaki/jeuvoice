@@ -30,6 +30,8 @@ pub struct PartRequest<'a> {
     pub text: &'a str,
     /// The engine's language name or ISO code; `None` lets the model decide.
     pub language: Option<&'a str>,
+    /// The style instruction (`preset.instruct`): it changes the style ids of the layout.
+    pub instruct: Option<&'a str>,
     /// The voice prompt, from `prompt_file::ClonePrompt` or the encoder.
     pub prompt: Option<&'a ClonePrompt>,
     pub params: Params,
@@ -92,7 +94,7 @@ impl Voice {
             req.text,
             ref_text,
             req.language,
-            None,
+            req.instruct,
             prompt_ids,
             prompt_len,
             frames,
@@ -123,7 +125,7 @@ impl Voice {
 }
 
 /// The render settings of one script run.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ScriptSettings {
     pub params: Params,
     pub speed: f32,
@@ -132,6 +134,8 @@ pub struct ScriptSettings {
     /// The silence between two paragraphs, in seconds.
     pub para_pause: f32,
     pub base_seed: u64,
+    /// The style instruction of the preset, or `None`.
+    pub instruct: Option<String>,
 }
 
 /// Render every part, write `part_<index>.wav`, and stop when `cancel` is set.
@@ -153,6 +157,7 @@ pub fn render_script(
         let req = PartRequest {
             text: &part.text,
             language: Some(&part.language),
+            instruct: settings.instruct.as_deref(),
             prompt,
             params: Params { seed, ..settings.params },
             speed: settings.speed,
@@ -265,7 +270,7 @@ mod tests {
     }
 
     fn settings() -> ScriptSettings {
-        ScriptSettings { params: Params::default(), speed: 1.0, pause: 0.1, para_pause: 0.3, base_seed: 3 }
+        ScriptSettings { params: Params::default(), speed: 1.0, pause: 0.1, para_pause: 0.3, base_seed: 3, instruct: None }
     }
 
     fn two_parts() -> Vec<Part> {

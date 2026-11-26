@@ -44,6 +44,7 @@ fn the_service_renders_the_fixture_frames() {
     let req = PartRequest {
         text,
         language,
+        instruct: None,
         prompt: Some(&prompt),
         params: Params { mode: Mode::Deterministic, ..Params::default() },
         speed: 1.0,
@@ -101,6 +102,7 @@ fn a_cancel_stops_the_render_inside_the_first_part() {
     let req = PartRequest {
         text,
         language,
+        instruct: None,
         prompt: Some(&prompt),
         params: Params { mode: Mode::Deterministic, ..Params::default() },
         speed: 1.0,
