@@ -108,10 +108,13 @@ def run(model_name: str, dtype: torch.dtype, device: str, wave: np.ndarray, out:
 
 
 if __name__ == "__main__":
+    import sys
+
     out_dir = Path("target/reference/omnivoice/audio")
     out_dir.mkdir(parents=True, exist_ok=True)
-    prompt = Path("target/reference/omnivoice/prompt8.wav")
+    prompt = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("target/reference/omnivoice/prompt8.wav")
+    out = Path(sys.argv[2]) if len(sys.argv) > 2 else out_dir / "s1.encoder.f32.safetensors"
     wave = prepare(prompt, 24000)
-    run("k2-fsa/OmniVoice", torch.float32, "cpu", wave, out_dir / "s1.encoder.f32.safetensors")
+    run("k2-fsa/OmniVoice", torch.float32, "cpu", wave, out)
     # No fp16 run: HuBERT keeps F32 weights here, and the Phase 3 finding shows that the
     # engine's fp16 tokenizer path is unreliable. fp32 is the only usable reference.

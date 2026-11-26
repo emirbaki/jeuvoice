@@ -15,7 +15,6 @@ use crate::audio_encode_weights::EncoderWeights;
 use crate::TtsError;
 
 const C: usize = 768;
-const T: usize = 372;
 const HEADS: usize = 12;
 const HEAD_D: usize = 64;
 const FFN: usize = 3072;
@@ -50,27 +49,27 @@ struct Buffers {
 }
 
 impl Buffers {
-    fn plan(plan: &mut ArenaPlan) -> Buffers {
+    fn plan(plan: &mut ArenaPlan, t: usize) -> Buffers {
         Buffers {
-            x: plan.add(DType::F16, &[T, C]),
-            xc: plan.add(DType::F16, &[C, T]),
-            pos: plan.add(DType::F16, &[C, T]),
+            x: plan.add(DType::F16, &[t, C]),
+            xc: plan.add(DType::F16, &[C, t]),
+            pos: plan.add(DType::F16, &[C, t]),
             pos_w: plan.add(DType::F16, &[C, 48, 128]),
             pos_b: plan.add(DType::F16, &[C]),
-            pos_t: plan.add(DType::F16, &[T, C]),
-            normed: plan.add(DType::F16, &[T, C]),
-            q: plan.add(DType::F16, &[T, C]),
-            k: plan.add(DType::F16, &[T, C]),
-            v: plan.add(DType::F16, &[T, C]),
-            qh: plan.add(DType::F16, &[1, HEADS, T, HEAD_D]),
-            kh: plan.add(DType::F16, &[1, HEADS, T, HEAD_D]),
-            vh: plan.add(DType::F16, &[1, HEADS, T, HEAD_D]),
-            oh: plan.add(DType::F16, &[1, HEADS, T, HEAD_D]),
-            attn: plan.add(DType::F16, &[T, C]),
-            proj: plan.add(DType::F16, &[T, C]),
-            inter: plan.add(DType::F16, &[T, FFN]),
-            ffn: plan.add(DType::F16, &[T, C]),
-            scratch: plan.add(DType::F16, &[HEADS, T, T]),
+            pos_t: plan.add(DType::F16, &[t, C]),
+            normed: plan.add(DType::F16, &[t, C]),
+            q: plan.add(DType::F16, &[t, C]),
+            k: plan.add(DType::F16, &[t, C]),
+            v: plan.add(DType::F16, &[t, C]),
+            qh: plan.add(DType::F16, &[1, HEADS, t, HEAD_D]),
+            kh: plan.add(DType::F16, &[1, HEADS, t, HEAD_D]),
+            vh: plan.add(DType::F16, &[1, HEADS, t, HEAD_D]),
+            oh: plan.add(DType::F16, &[1, HEADS, t, HEAD_D]),
+            attn: plan.add(DType::F16, &[t, C]),
+            proj: plan.add(DType::F16, &[t, C]),
+            inter: plan.add(DType::F16, &[t, FFN]),
+            ffn: plan.add(DType::F16, &[t, C]),
+            scratch: plan.add(DType::F16, &[HEADS, t, t]),
             zero: plan.add(DType::F16, &[FFN]),
             gamma: plan.add(DType::F16, &[C]),
             beta: plan.add(DType::F16, &[C]),
@@ -130,43 +129,44 @@ pub fn hubert_encoder_with_taps(
     features: &[half::f16],
     taps: &mut dyn FnMut(&str, &Arena, &Tensor),
 ) -> Result<HubertOutput> {
-    if features.len() != T * C {
-        return Err(TtsError::Render(format!("HuBERT needs {} features, got {}", T * C, features.len())));
+    let steps = features.len() / C;
+    if features.len() != steps * C || steps == 0 {
+        return Err(TtsError::Render(format!("HuBERT needs a whole number of {} wide frames, got {}", C, features.len())));
     }
     let mut plan = ArenaPlan::new();
-    let b = Buffers::plan(&mut plan);
+    let b = Buffers::plan(&mut plan, steps);
     let arena = Arena::new(gpu, &plan)?;
 
-    // The main residual stream is time-major `[T, C]`. The position convolution needs
-    // channels-first `[C, T]`, so transpose once on the host at each edge.
-    let mut xc = vec![half::f16::from_f32(0.0); C * T];
-    for t in 0..T {
+    // The main residual stream is time-major `[steps, C]`. The position convolution needs
+    // channels-first `[C, steps]`, so transpose once on the host at each edge.
+    let mut xc = vec![half::f16::from_f32(0.0); C * steps];
+    for t in 0..steps {
         for c in 0..C {
-            xc[c * T + t] = features[t * C + c];
+            xc[c * steps + t] = features[t * C + c];
         }
     }
     arena.upload(gpu, &b.xc, &xc)?;
-    let mut x_t = vec![half::f16::from_f32(0.0); T * C];
-    for t in 0..T {
+    let mut x_t = vec![half::f16::from_f32(0.0); steps * C];
+    for t in 0..steps {
         for c in 0..C {
             x_t[t * C + c] = features[t * C + c];
         }
     }
     arena.upload(gpu, &b.x, &x_t)?;
 
-    // Position convolution: k=128, p=64 gives T+1 outputs; the model drops the last one.
+    // Position convolution: k=128, p=64 gives steps+1 outputs; the model drops the last one.
     let wf = w.arena.download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.weight_folded"))
         .map_err(|e| TtsError::Render(format!("position weight download failed: {e}")))?;
     arena.upload(gpu, &b.pos_w, &wf)?;
     let wb = w.arena.download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.bias"))
         .map_err(|e| TtsError::Render(format!("position bias download failed: {e}")))?;
     arena.upload(gpu, &b.pos_b, &wb)?;
-    posconv_depthwise(gpu, &arena, &b.xc, &b.pos_w, &b.pos_b, &b.pos, C, T, 48, 128, 64)?;
+    posconv_depthwise(gpu, &arena, &b.xc, &b.pos_w, &b.pos_b, &b.pos, C, steps, 48, 128, 64)?;
     let pos = arena.download::<half::f16>(gpu, &b.pos)?;
-    let mut pos_t = vec![half::f16::from_f32(0.0); T * C];
+    let mut pos_t = vec![half::f16::from_f32(0.0); steps * C];
     for c in 0..C {
-        for t in 0..T {
-            pos_t[t * C + c] = pos[c * T + t];
+        for t in 0..steps {
+            pos_t[t * C + c] = pos[c * steps + t];
         }
     }
     arena.upload(gpu, &b.pos_t, &pos_t)?;    add_into(gpu, &arena, &b.x, &b.pos_t)?;
@@ -179,7 +179,7 @@ pub fn hubert_encoder_with_taps(
 
     // The semantic features average 13 hidden states: the encoder input and the 12 layer
     // outputs. Accumulate in F32 on the host.
-    let mut mean = vec![0.0f32; T * C];
+    let mut mean = vec![0.0f32; steps * C];
     accumulate(gpu, &arena, &b.x, &mut mean)?;
 
     // HuBERT uses the post-norm layer order: attention on the residual stream, then a
@@ -187,21 +187,21 @@ pub fn hubert_encoder_with_taps(
     let x = b.x;
     for l in 0..LAYERS {
         let base = format!("semantic_model.encoder.layers.{l}");
-        linear(gpu, blas, w, &format!("{base}.attention.q_proj.weight"), &x, &arena, &b.q, T, C, C)?;
-        linear(gpu, blas, w, &format!("{base}.attention.k_proj.weight"), &x, &arena, &b.k, T, C, C)?;
-        linear(gpu, blas, w, &format!("{base}.attention.v_proj.weight"), &x, &arena, &b.v, T, C, C)?;
+        linear(gpu, blas, w, &format!("{base}.attention.q_proj.weight"), &x, &arena, &b.q, steps, C, C)?;
+        linear(gpu, blas, w, &format!("{base}.attention.k_proj.weight"), &x, &arena, &b.k, steps, C, C)?;
+        linear(gpu, blas, w, &format!("{base}.attention.v_proj.weight"), &x, &arena, &b.v, steps, C, C)?;
         for (name, t) in [("q_proj", &b.q), ("k_proj", &b.k), ("v_proj", &b.v)] {
             bias_add_cols(gpu, &arena, t, &w.arena, w.get(&format!("{base}.attention.{name}.bias")))?;
         }
-        to_heads(gpu, &arena, &b.q, &b.qh, 1, T, HEADS, HEAD_D)?;
-        to_heads(gpu, &arena, &b.k, &b.kh, 1, T, HEADS, HEAD_D)?;
-        to_heads(gpu, &arena, &b.v, &b.vh, 1, T, HEADS, HEAD_D)?;
+        to_heads(gpu, &arena, &b.q, &b.qh, 1, steps, HEADS, HEAD_D)?;
+        to_heads(gpu, &arena, &b.k, &b.kh, 1, steps, HEADS, HEAD_D)?;
+        to_heads(gpu, &arena, &b.v, &b.vh, 1, steps, HEADS, HEAD_D)?;
         attention_bidir_grouped(
             gpu, &arena, &arena, blas, &b.qh, &b.kh, &b.vh, &b.oh,
             BidirScratch { scores: Some(&b.scratch) }, None,
         )?;
-        from_heads(gpu, &arena, &b.oh, &b.attn, 1, T, HEADS, HEAD_D)?;
-        linear(gpu, blas, w, &format!("{base}.attention.out_proj.weight"), &b.attn, &arena, &b.proj, T, C, C)?;
+        from_heads(gpu, &arena, &b.oh, &b.attn, 1, steps, HEADS, HEAD_D)?;
+        linear(gpu, blas, w, &format!("{base}.attention.out_proj.weight"), &b.attn, &arena, &b.proj, steps, C, C)?;
         bias_add_cols(gpu, &arena, &b.proj, &w.arena, w.get(&format!("{base}.attention.out_proj.bias")))?;
         if l == 0 {
             taps("hubert_l0_attention", &arena, &b.proj);
@@ -214,13 +214,13 @@ pub fn hubert_encoder_with_taps(
         layernorm(gpu, &arena, &x, &b.gamma, &b.beta, &b.normed, EPS)?;
         copy_f16(gpu, &arena, &b.normed, &x)?;
 
-        linear(gpu, blas, w, &format!("{base}.feed_forward.intermediate_dense.weight"), &x, &arena, &b.inter, T, C, FFN)?;
+        linear(gpu, blas, w, &format!("{base}.feed_forward.intermediate_dense.weight"), &x, &arena, &b.inter, steps, C, FFN)?;
         bias_add_cols(gpu, &arena, &b.inter, &w.arena, w.get(&format!("{base}.feed_forward.intermediate_dense.bias")))?;
         if l == 0 {
             taps("hubert_l0_inter", &arena, &b.inter);
         }
         bias_gelu(gpu, &arena, &b.inter, &b.zero)?;
-        linear(gpu, blas, w, &format!("{base}.feed_forward.output_dense.weight"), &b.inter, &arena, &b.ffn, T, FFN, C)?;
+        linear(gpu, blas, w, &format!("{base}.feed_forward.output_dense.weight"), &b.inter, &arena, &b.ffn, steps, FFN, C)?;
         bias_add_cols(gpu, &arena, &b.ffn, &w.arena, w.get(&format!("{base}.feed_forward.output_dense.bias")))?;
         if l == 0 {
             taps("hubert_l0_out", &arena, &b.ffn);
@@ -237,8 +237,8 @@ pub fn hubert_encoder_with_taps(
     }
     let hidden = arena.download::<half::f16>(gpu, &x).map_err(|e| TtsError::Render(format!("HuBERT download failed: {e}")))?;
     // Downsample by 2 and divide by the 13 states.
-    let mut semantic = vec![half::f16::from_f32(0.0); (T / 2) * C];
-    for i in 0..T / 2 {
+    let mut semantic = vec![half::f16::from_f32(0.0); (steps / 2) * C];
+    for i in 0..steps / 2 {
         for c in 0..C {
             semantic[i * C + c] = half::f16::from_f32(mean[(2 * i) * C + c] / (LAYERS + 1) as f32);
         }
@@ -254,8 +254,6 @@ fn accumulate(gpu: &Gpu, arena: &Arena, x: &Tensor, acc: &mut [f32]) -> Result<(
     }
     Ok(())
 }
-
-const SEM_T: usize = 186;
 
 /// A k3, padding 1 convolution through im2col and cuBLAS. `x` and `out` are channels-first
 /// `[cin, t]` and `[cout, t]`.
@@ -285,28 +283,29 @@ fn conv1x1(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, name: &str, x: &Tensor, a
 }
 
 /// The semantic encoder: a 768-wide k3 conv, two ELU residual blocks with a stride-1
-/// downsample conv each. Input `[SEM_T, C]` time-major, output `[C, SEM_T]` channels-first.
+/// downsample conv each. Input `[steps, C]` time-major, output `[C, steps]` channels-first.
 pub fn encoder_semantic(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, features: &[half::f16]) -> Result<Vec<half::f16>> {
-    if features.len() != SEM_T * C {
-        return Err(TtsError::Render(format!("semantic encoder needs {} features, got {}", SEM_T * C, features.len())));
+    let steps = features.len() / C;
+    if features.len() != steps * C || steps == 0 {
+        return Err(TtsError::Render(format!("the semantic encoder needs a whole number of {C} wide frames, got {}", features.len())));
     }
     let mut plan = ArenaPlan::new();
-    let x = plan.add(DType::F16, &[C, SEM_T]);
-    let out = plan.add(DType::F16, &[C, SEM_T]);
-    let save = plan.add(DType::F16, &[C, SEM_T]);
-    let tmp = plan.add(DType::F16, &[C, SEM_T]);
-    let cols = plan.add(DType::F16, &[C * 3, SEM_T]);
+    let x = plan.add(DType::F16, &[C, steps]);
+    let out = plan.add(DType::F16, &[C, steps]);
+    let save = plan.add(DType::F16, &[C, steps]);
+    let tmp = plan.add(DType::F16, &[C, steps]);
+    let cols = plan.add(DType::F16, &[C * 3, steps]);
     let arena = Arena::new(gpu, &plan)?;
     // Transpose the time-major features to channels-first once.
-    let mut xc = vec![half::f16::from_f32(0.0); C * SEM_T];
-    for t in 0..SEM_T {
+    let mut xc = vec![half::f16::from_f32(0.0); C * steps];
+    for t in 0..steps {
         for c in 0..C {
-            xc[c * SEM_T + t] = features[t * C + c];
+            xc[c * steps + t] = features[t * C + c];
         }
     }
     arena.upload(gpu, &x, &xc)?;
 
-    conv3(gpu, blas, w, "encoder_semantic.conv.weight", &x, &arena, &cols, &out, SEM_T, C, C)?;
+    conv3(gpu, blas, w, "encoder_semantic.conv.weight", &x, &arena, &cols, &out, steps, C, C)?;
     copy_f16(gpu, &arena, &out, &x)?;
 
     let mut cur = x;
@@ -318,13 +317,13 @@ pub fn encoder_semantic(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, features: &[
             fill_zero(gpu, &arena, &other)?;
             add_into(gpu, &arena, &other, &cur)?;
             elu(gpu, &arena, &cur)?;
-            conv3(gpu, blas, w, &format!("{unit}.conv1.weight"), &cur, &arena, &cols, &tmp, SEM_T, C, C)?;
+            conv3(gpu, blas, w, &format!("{unit}.conv1.weight"), &cur, &arena, &cols, &tmp, steps, C, C)?;
             elu(gpu, &arena, &tmp)?;
-            conv1x1(gpu, blas, w, &format!("{unit}.conv2.weight"), &tmp, &arena, &cur, SEM_T, C)?;
+            conv1x1(gpu, blas, w, &format!("{unit}.conv2.weight"), &tmp, &arena, &cur, steps, C)?;
             add_into(gpu, &arena, &other, &cur)?;
             std::mem::swap(&mut cur, &mut other);
         }
-        conv3(gpu, blas, w, &format!("{base}.conv.weight"), &cur, &arena, &cols, &out, SEM_T, C, C)?;
+        conv3(gpu, blas, w, &format!("{base}.conv.weight"), &cur, &arena, &cols, &out, steps, C, C)?;
         bias_add_rows(gpu, &arena, &out, &w.arena, w.get(&format!("{base}.conv.bias")))?;
         copy_f16(gpu, &arena, &out, &cur)?;
     }
@@ -421,36 +420,38 @@ pub fn hubert_features(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave16: &[f32
     Ok(arena.download::<half::f16>(gpu, &out)?)
 }
 
-/// `fc` on the concatenated `[acoustic 256 | semantic 768]` features. Returns `[1024, SEM_T]`.
+/// `fc` on the concatenated `[acoustic 256 | semantic 768]` features. Returns `[1024, steps]`.
 pub fn fc(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, acoustic: &[half::f16], semantic: &[half::f16]) -> Result<Vec<half::f16>> {
     let (ca, cs) = (256usize, C);
-    if acoustic.len() != ca * SEM_T || semantic.len() != cs * SEM_T {
+    let steps = acoustic.len() / ca;
+    if acoustic.len() != ca * steps || semantic.len() != cs * steps || steps == 0 {
         return Err(TtsError::Render("fc: the acoustic or semantic feature count is wrong".into()));
     }
-    let mut x = vec![half::f16::from_f32(0.0); (ca + cs) * SEM_T];
-    x[..ca * SEM_T].copy_from_slice(acoustic);
-    x[ca * SEM_T..].copy_from_slice(semantic);
+    let mut x = vec![half::f16::from_f32(0.0); (ca + cs) * steps];
+    x[..ca * steps].copy_from_slice(acoustic);
+    x[ca * steps..].copy_from_slice(semantic);
     let mut plan = ArenaPlan::new();
-    let xin = plan.add(DType::F16, &[ca + cs, SEM_T]);
-    let out = plan.add(DType::F16, &[ca + cs, SEM_T]);
+    let xin = plan.add(DType::F16, &[ca + cs, steps]);
+    let out = plan.add(DType::F16, &[ca + cs, steps]);
     let arena = Arena::new(gpu, &plan)?;
     arena.upload(gpu, &xin, &x)?;
-    blas.gemm_f16(gpu, &w.arena.slice(w.get("fc.weight")), Op::N, &arena.slice(&xin), Op::N, &arena.slice(&out), ca + cs, SEM_T, ca + cs, 1.0, 0.0)
+    blas.gemm_f16(gpu, &w.arena.slice(w.get("fc.weight")), Op::N, &arena.slice(&xin), Op::N, &arena.slice(&out), ca + cs, steps, ca + cs, 1.0, 0.0)
         .map_err(|e| TtsError::Render(format!("fc GEMM failed: {e}")))?;
     bias_add_rows(gpu, &arena, &out, &w.arena, w.get("fc.bias"))?;
     Ok(arena.download::<half::f16>(gpu, &out)?)
 }
 
-/// The 8-quantizer RVQ encode on `[1024, SEM_T]` F16 embeddings. Returns codebook-major ids
-/// `[8, SEM_T]`.
+/// The 8-quantizer RVQ encode on `[1024, steps]` F16 embeddings. Returns codebook-major ids
+/// `[8, steps]`.
 pub fn rvq_encode(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, embeddings: &[half::f16]) -> Result<Vec<i32>> {
     let dim = 64usize;
     let n_codes = 1024usize;
-    if embeddings.len() != n_codes * SEM_T {
+    let steps = embeddings.len() / n_codes;
+    if embeddings.len() != n_codes * steps || steps == 0 {
         return Err(TtsError::Render("rvq_encode: the feature count is wrong".into()));
     }
     let mut residual = embeddings.to_vec();
-    let mut ids = vec![0i32; 8 * SEM_T];
+    let mut ids = vec![0i32; 8 * steps];
     for q in 0..8 {
         let codes = w.arena.download::<half::f16>(gpu, w.get(&format!("quantizer.quantizers.{q}.codebook.embed")))?;
         let norms: Vec<f32> = (0..n_codes)
@@ -458,40 +459,40 @@ pub fn rvq_encode(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, embeddings: &[half
             .collect();
 
         let mut plan = ArenaPlan::new();
-        let r = plan.add(DType::F16, &[n_codes, SEM_T]);
-        let proj = plan.add(DType::F16, &[dim, SEM_T]);
+        let r = plan.add(DType::F16, &[n_codes, steps]);
+        let proj = plan.add(DType::F16, &[dim, steps]);
         let tn = plan.add(DType::F32, &[n_codes]);
-        let ids_t = plan.add(DType::I32, &[SEM_T]);
-        let dec_in = plan.add(DType::F16, &[dim, SEM_T]);
-        let decoded = plan.add(DType::F16, &[n_codes, SEM_T]);
+        let ids_t = plan.add(DType::I32, &[steps]);
+        let dec_in = plan.add(DType::F16, &[dim, steps]);
+        let decoded = plan.add(DType::F16, &[n_codes, steps]);
         let tc = plan.add(DType::F16, &[n_codes, dim]);
         let arena = Arena::new(gpu, &plan)?;
         arena.upload(gpu, &r, &residual)?;
         arena.upload(gpu, &tn, &norms)?;
         arena.upload(gpu, &tc, &codes)?;
 
-        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_in.weight"))), Op::N, &arena.slice(&r), Op::N, &arena.slice(&proj), dim, SEM_T, n_codes, 1.0, 0.0)
+        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_in.weight"))), Op::N, &arena.slice(&r), Op::N, &arena.slice(&proj), dim, steps, n_codes, 1.0, 0.0)
             .map_err(|e| TtsError::Render(format!("rvq project_in {q} failed: {e}")))?;
         bias_add_rows(gpu, &arena, &proj, &w.arena, w.get(&format!("quantizer.quantizers.{q}.project_in.bias")))?;
         jeuvoice_gpu::ops::nearest_code(gpu, &arena, &proj, &arena, &tc, &arena, &tn, &arena, &ids_t)?;
         let frame_ids = arena.download::<i32>(gpu, &ids_t)?;
 
         // Gather the chosen code rows and project them back.
-        let mut di = vec![half::f16::from_f32(0.0); dim * SEM_T];
+        let mut di = vec![half::f16::from_f32(0.0); dim * steps];
         for (t, &id) in frame_ids.iter().enumerate() {
             for d in 0..dim {
-                di[d * SEM_T + t] = codes[id as usize * dim + d];
+                di[d * steps + t] = codes[id as usize * dim + d];
             }
         }
         arena.upload(gpu, &dec_in, &di)?;
-        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_out.weight"))), Op::N, &arena.slice(&dec_in), Op::N, &arena.slice(&decoded), n_codes, SEM_T, dim, 1.0, 0.0)
+        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_out.weight"))), Op::N, &arena.slice(&dec_in), Op::N, &arena.slice(&decoded), n_codes, steps, dim, 1.0, 0.0)
             .map_err(|e| TtsError::Render(format!("rvq project_out {q} failed: {e}")))?;
         bias_add_rows(gpu, &arena, &decoded, &w.arena, w.get(&format!("quantizer.quantizers.{q}.project_out.bias")))?;
         let dec = arena.download::<half::f16>(gpu, &decoded)?;
         for (r, d) in residual.iter_mut().zip(&dec) {
             *r = half::f16::from_f32(r.to_f32() - d.to_f32());
         }
-        ids[q * SEM_T..(q + 1) * SEM_T].copy_from_slice(&frame_ids);
+        ids[q * steps..(q + 1) * steps].copy_from_slice(&frame_ids);
     }
     Ok(ids)
 }

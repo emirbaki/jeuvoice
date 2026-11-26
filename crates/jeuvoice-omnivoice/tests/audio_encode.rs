@@ -201,9 +201,60 @@ fn prepare_and_encode_from_the_wav() {
 }
 
 #[test]
+#[ignore = "needs the GPU, the audio tokenizer, the 5 s prompt WAV and its fixture"]
+fn a_short_clip_matches_the_engine() {
+    use jeuvoice_core::audio;
+    use jeuvoice_omnivoice::audio_encode::encode_wav;
+    use jeuvoice_omnivoice::audio_prep::prepare_wave;
+    let (gpu, blas, w) = weights();
+    let r = reference(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../target/reference/omnivoice/audio/s5.encoder.f32.safetensors")
+            .to_str()
+            .unwrap(),
+    );
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/reference/omnivoice/prompt5.wav");
+    let clip = audio::decode(&path).unwrap();
+    let w24 = audio::resample_sinc(&clip, 24_000);
+    let prep = prepare_wave(&w24.samples, 24_000);
+    assert_eq!(prep.len(), r["wave"].len(), "prepared length");
+
+    let w16 = audio::resample_sinc(&audio::Audio { samples: prep.clone(), rate: 24_000 }, 16_000).samples;
+    let started = std::time::Instant::now();
+    let ids = encode_wav(&gpu, &blas, &w, &prep, &w16).unwrap();
+    let codes = &r["codes"];
+    assert_eq!(ids.len(), codes.len(), "id count");
+    let same = ids.iter().zip(codes).filter(|(a, b)| **a == **b as i32).count();
+
+    // The stages too, so a length change cannot hide behind the id count.
+    use jeuvoice_omnivoice::audio_encode::{acoustic_encoder, encoder_semantic, hubert_encoder_with_taps, hubert_features};
+    let hf = hubert_features(&gpu, &blas, &w, &w16).unwrap();
+    let hub = hubert_encoder_with_taps(&gpu, &blas, &w, &hf, &mut |_, _, _| {}).unwrap();
+    let se = encoder_semantic(&gpu, &blas, &w, &hub.semantic).unwrap();
+    let ac = acoustic_encoder(&gpu, &blas, &w, &prep).unwrap();
+    let max_of = |got: &[half::f16], want: &[f32]| {
+        let max = got.iter().zip(want).map(|(a, b)| (a.to_f32() - b).abs()).fold(0.0f32, f32::max);
+        (max, want.iter().map(|v| v.abs()).fold(0.0f32, f32::max))
+    };
+    let (fm, fp) = max_of(&hf, &r["hubert_input"]);
+    let (sm, sp) = max_of(&se, &r["encoder_semantic"]);
+    let ac16: Vec<half::f16> = ac.iter().map(|&v| half::f16::from_f32(v)).collect();
+    let (am, ap) = max_of(&ac16, &r["acoustic_encoder"]);
+    eprintln!("short stages: hubert {fm:.6}/{fp:.2}, semantic {sm:.6}/{sp:.2}, acoustic {am:.6}/{ap:.2}");
+    eprintln!(
+        "short clip: {} frames in {:.2} s, {same}/{} ids equal ({:.2}%)",
+        ids.len() / 8,
+        started.elapsed().as_secs_f64(),
+        ids.len(),
+        100.0 * same as f32 / ids.len() as f32
+    );
+    // Six ids sit on a near tie at this length, so the bound is 99%.
+    assert!(same * 1000 >= ids.len() * 990, "short clip: only {same}/{} match", ids.len());
+}
+
+#[test]
 #[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
-fn fc_and_rvq_match_the_reference() {
-    use jeuvoice_omnivoice::audio_encode::{fc, rvq_encode};
+fn fc_and_rvq_match_the_reference() {    use jeuvoice_omnivoice::audio_encode::{fc, rvq_encode};
     let (gpu, blas, w) = weights();
     let r = fixture();
     let acoustic: Vec<half::f16> = r["acoustic_encoder"].iter().map(|&v| half::f16::from_f32(v)).collect();

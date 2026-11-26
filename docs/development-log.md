@@ -1426,3 +1426,18 @@ The preparation: `audio_prep::prepare_wave` repeats the engine's steps. It scale
 | Prompt ids from the WAV | 1488/1488 (100%) |
 
 The two plain tests of `audio_prep` cover a silent clip, whole hops, the edge margin and the RMS scale.
+
+### Phase 4, variable length (2026-11-26)
+
+The encoder no longer has one fixed length. `Buffers::plan` takes the frame count, and `hubert_encoder`, `encoder_semantic`, `fc` and `rvq_encode` derive it from the input length. The test audio is now two clips: `prompt8.wav` and `prompt5.wav`, the first five seconds of it. The reference tool takes the prompt and output paths as arguments, so it wrote `s5.encoder.f32.safetensors` for the short one.
+
+| Clip | Frames | HuBERT steps | Stage errors | Ids |
+|---|---|---|---|---|
+| 8 s | 186 | 372 | hubert 0.0388/8.73, acoustic 0.0001/11.55 | 1488/1488 |
+| 5 s | 111 | 222 | hubert 0.0347/8.91, semantic 0.0190/7.00, acoustic 0.0038/11.55 | 882/888 (99.32%) |
+
+The six flips on the short clip sit on near ties in the codebook distance. The acoustic number includes the F16 step into `fc`.
+
+A 24 second clip, made by tiling `prompt8.wav` three times, gives 558 frames in 2.96 s and peaks at 1269 MB of video memory against an idle 366 MB, so about 900 MB.
+
+The memory grows with the length. The first DAC block builds an im2col buffer of 7 × 64 × 24000 × 4 B per second, 43 MB per second of audio, and the HuBERT attention scratch is 12 × T² F16. On the 4 GB card a reference clip of about 40 s is the ceiling. The app should keep clone prompts short, and a windowed DAC convolution is the fix if it does not.
