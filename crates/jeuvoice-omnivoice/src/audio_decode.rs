@@ -1,14 +1,22 @@
-//! The first stages of the Higgs audio decoder: residual vector quantization and `fc2`.
+//! The Higgs audio decoder: codebook tokens in, a 24 kHz F32 waveform out.
 //!
-//! The eight codebooks are folded into one gather and one GEMM. The host keeps the token data
-//! in F16 after the gather. Every GEMM uses F32 accumulation and writes F16.
+//! RVQ and `fc2` run first. The DAC decoder then applies one k7 convolution, five upsampling
+//! blocks with three residual units each, a final Snake and a k7 convolution to one channel.
+//! Every GEMM uses F16 input, F32 accumulation and F16 output.
 
 use jeuvoice_gpu::blas::{Blas, Op};
-use jeuvoice_gpu::ops::{bias_add_rows, rvq_gather};
+use jeuvoice_gpu::ops::{
+    add_into, bias_add_rows, conv1d_im2col, conv_transpose_scatter, copy_f16, fill_f16, rvq_gather, snake,
+};
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, Tensor};
 
 use crate::audio_weights::AudioWeights;
 use crate::{Result, TtsError};
+
+/// The channel counts of the five upsampling blocks.
+const CHANNELS: [usize; 6] = [1024, 512, 256, 128, 64, 32];
+/// The upsampling ratios. Their product is the 960 samples of one frame.
+const STRIDES: [usize; 5] = [8, 5, 4, 2, 3];
 
 /// The activation tensors of the RVQ and `fc2` stages for a pass of `t` frames.
 pub struct AudioBuffers {
@@ -30,8 +38,6 @@ impl AudioBuffers {
 }
 
 /// Run the quantizer and `fc2` on codebook-major `tokens` of `[8, t]` I32.
-///
-/// Every id must be below 1024. The mask id 1024 is a decode error, not a codebook value.
 pub fn rvq_and_fc2(
     gpu: &Gpu,
     blas: &Blas,
@@ -41,12 +47,7 @@ pub fn rvq_and_fc2(
     tokens: &[i32],
     t: usize,
 ) -> Result<()> {
-    if tokens.len() != 8 * t {
-        return Err(TtsError::Render(format!("the decoder needs {} token ids, got {}", 8 * t, tokens.len())));
-    }
-    if let Some(id) = tokens.iter().find(|&&v| v < 0 || v >= 1024) {
-        return Err(TtsError::Render(format!("the decoder got codebook id {id} outside 0..1024")));
-    }
+    check_tokens(tokens, t)?;
     arena.upload(gpu, &buf.tokens, tokens)?;
     rvq_gather(
         gpu,
@@ -61,35 +62,48 @@ pub fn rvq_and_fc2(
         1024,
         64,
     )?;
-    // C[1024,t] = W[1024,512] · E[512,t]. The eight projection matrices are side by side in W.
-    blas.gemm_f16(
-        gpu,
-        &weights.arena.slice(weights.get("rvq_weight")),
-        Op::N,
-        &arena.slice(&buf.gathered),
-        Op::N,
-        &arena.slice(&buf.rvq),
-        1024,
-        t,
-        512,
-        1.0,
-        0.0,
-    )?;
+    gemm(gpu, blas, weights, "rvq_weight", &buf.gathered, arena, &buf.rvq, 1024, t, 512)?;
     bias_add_rows(gpu, arena, &buf.rvq, &weights.arena, weights.get("rvq_bias"))?;
-    // Y[256,t] = fc2.weight[256,1024] · C[1024,t].
-    blas.gemm_f16(
-        gpu,
-        &weights.arena.slice(weights.get("fc2.weight")),
-        Op::N,
-        &arena.slice(&buf.rvq),
-        Op::N,
-        &arena.slice(&buf.fc2),
-        256,
-        t,
-        1024,
-        1.0,
-        0.0,
-    )?;
+    gemm(gpu, blas, weights, "fc2.weight", &buf.rvq, arena, &buf.fc2, 256, t, 1024)?;
     bias_add_rows(gpu, arena, &buf.fc2, &weights.arena, weights.get("fc2.bias"))?;
     Ok(())
+}
+
+fn check_tokens(tokens: &[i32], t: usize) -> Result<()> {
+    if tokens.len() != 8 * t {
+        return Err(TtsError::Render(format!("the decoder needs {} token ids, got {}", 8 * t, tokens.len())));
+    }
+    if let Some(id) = tokens.iter().find(|&&v| v < 0 || v >= 1024) {
+        return Err(TtsError::Render(format!("the decoder got codebook id {id} outside 0..1024")));
+    }
+    Ok(())
+}
+
+fn gemm(
+    gpu: &Gpu,
+    blas: &Blas,
+    w: &AudioWeights,
+    name: &str,
+    x: &Tensor,
+    arena: &Arena,
+    out: &Tensor,
+    rows: usize,
+    t: usize,
+    k: usize,
+) -> Result<()> {
+    let weight = w.get(name).reshaped(&[rows, k]);
+    blas.gemm_f16(
+        gpu,
+        &w.arena.slice(&weight),
+        Op::N,
+        &arena.slice(x),
+        Op::N,
+        &arena.slice(out),
+        rows,
+        t,
+        k,
+        1.0,
+        0.0,
+    )
+    .map_err(|e| TtsError::Render(format!("decoder GEMM {name} failed: {e}")))
 }

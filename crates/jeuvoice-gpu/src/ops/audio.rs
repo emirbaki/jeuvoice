@@ -43,6 +43,87 @@ pub fn rvq_gather(gpu: &Gpu, ids_arena: &Arena, ids: &Tensor, table_arena: &Aren
     Ok(())
 }
 
+/// Copy an F16 tensor into another tensor of the same element count.
+pub fn copy_f16(gpu: &Gpu, arena: &Arena, src: &Tensor, dst: &Tensor) -> Result<(), GpuError> {
+    assert_eq!(src.dtype, DType::F16, "copy_f16: src must be F16");
+    assert_eq!(dst.dtype, DType::F16, "copy_f16: dst must be F16");
+    assert_eq!(src.numel(), dst.numel(), "copy_f16: element counts differ");
+    let n = src.numel();
+    if n == 0 {
+        return Ok(());
+    }
+    let (src, dst) = (arena.slice::<half::f16>(src), arena.slice::<half::f16>(dst));
+    // SAFETY: one thread per value, the kernel stops at `n`, and the tensors do not overlap.
+    unsafe {
+        gpu.kernels()?.copy_f16(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), src.as_ptr().cast(), dst.as_mut_ptr().cast(), n)
+    }?;
+    Ok(())
+}
+
+/// Build the im2col matrix of a kernel-7 conv from a `[cin, t]` F16 tensor into `[cin·7, t]`.
+/// Positions outside the row read zero, so the convolution keeps its length.
+pub fn conv1d_im2col(gpu: &Gpu, arena: &Arena, x: &Tensor, cols: &Tensor, t: usize, cin: usize, dilation: usize) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F16, "conv1d_im2col: x must be F16");
+    assert_eq!(cols.dtype, DType::F16, "conv1d_im2col: cols must be F16");
+    assert_eq!(x.shape(), &[cin, t], "conv1d_im2col: x must be [cin, t]");
+    assert_eq!(cols.shape(), &[cin * 7, t], "conv1d_im2col: cols must be [cin·7, t]");
+    if t == 0 {
+        return Ok(());
+    }
+    let (x, cols) = (arena.slice::<half::f16>(x), arena.slice::<half::f16>(cols));
+    let cfg = LaunchConfig { grid_dim: (grid_elems(cin), 7, grid_elems(t).div_ceil(256)), block_dim: (256, 1, 1), shared_mem_bytes: 0 };
+    // SAFETY: every (channel, kernel offset, position) has one owner thread. The kernel guards
+    // the tail position and reads only inside `x` when the source is in range.
+    unsafe {
+        gpu.kernels()?.conv1d_im2col_k7_f16(gpu.stream(), cfg, x.as_ptr().cast(), cols.as_mut_ptr().cast(), t, dilation)
+    }?;
+    Ok(())
+}
+
+/// Scatter a `[cin, t]` F16 tensor into the im2col matrix of a transposed convolution.
+/// `up` must be zeroed first. The result is `[cin·2·stride, lout]`.
+#[allow(clippy::too_many_arguments)]
+pub fn conv_transpose_scatter(
+    gpu: &Gpu,
+    arena: &Arena,
+    x: &Tensor,
+    up: &Tensor,
+    t: usize,
+    cin: usize,
+    stride: usize,
+    pad: usize,
+    lout: usize,
+) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F16, "conv_transpose_scatter: x must be F16");
+    assert_eq!(up.dtype, DType::F16, "conv_transpose_scatter: up must be F16");
+    assert_eq!(x.shape(), &[cin, t], "conv_transpose_scatter: x must be [cin, t]");
+    assert_eq!(up.shape(), &[cin * 2 * stride, lout], "conv_transpose_scatter: up shape");
+    if t == 0 {
+        return Ok(());
+    }
+    let (x, up) = (arena.slice::<half::f16>(x), arena.slice::<half::f16>(up));
+    let cfg = LaunchConfig {
+        grid_dim: (grid_elems(cin), grid_elems(2 * stride), grid_elems(t).div_ceil(256)),
+        block_dim: (256, 1, 1),
+        shared_mem_bytes: 0,
+    };
+    // SAFETY: every (channel, kernel offset, position) has one owner thread. The kernel guards
+    // the tail and writes only when the output index is inside `lout`.
+    unsafe {
+        gpu.kernels()?.conv_transpose_scatter_f16(
+            gpu.stream(),
+            cfg,
+            x.as_ptr().cast(),
+            up.as_mut_ptr().cast(),
+            t,
+            stride,
+            pad,
+            lout,
+        )
+    }?;
+    Ok(())
+}
+
 /// In-place Snake activation of a `[rows, cols]` F16 tensor. `alpha` has one F32 value per
 /// row, which is the channel of a channels-first decoder tensor. The sine and the sum use F32
 /// and the result is rounded once on write.

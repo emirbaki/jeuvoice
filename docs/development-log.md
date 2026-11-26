@@ -1293,3 +1293,13 @@ Bench at `[32, 205440]`:
 | cached magic division | **176.1 us** | **149.3 GB/s (78%)** |
 
 A trap in the last step: building `FastDiv` on every call turned the event time into 31 ms, because the host checked 6.5 million indices between the two GPU events. The cached `fast_div` helper fixes it. Lesson 14 records all four numbers and the PTX checks, and the lesson index lists it.
+
+### Phase 3, Task 5: decoder convolutions, part one (2026-11-26)
+
+The decoder needs two shapes that the Phase 2 kernels do not cover. `conv1d_im2col_k7_f16` builds `[cin·7, t]` from `[cin, t]` with `pad = 3·dilation`, and `conv_transpose_scatter_f16` places `[cin, t]` into `[cin·2s, t·s]` at output index `t·s + k - pad`. A 3-D grid gives each thread a channel, a kernel offset and a position, so neither kernel needs integer division. A copy kernel and a cross-arena `bias_add_rows` complete the set.
+
+The transposed-conv rule was checked against PyTorch before the kernel was written. For `s` in 8, 5, 4, 2 and 3, with `pad = ceil(s/2)` and `output_padding = s % 2`, a source at `t` contributes to outputs `t·s - pad` through `t·s - pad + 2s - 1`, clipped to `0..t·s`. The extra output padding only changes the final length. Both kernels have CPU-reference tests at small shapes.
+
+Bench at the first block shape: im2col 31.2 us at 196.8 GB/s, transposed scatter 701.6 us at 159.9 GB/s. The scatter is the expensive one because it writes a matrix 16 times the size of its input and must zero it first.
+
+Full decoder assembly with the fixture comparison is the next step.

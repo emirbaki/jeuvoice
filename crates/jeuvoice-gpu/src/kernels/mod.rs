@@ -3308,6 +3308,80 @@ pub mod device {
         unsafe { *out.add(i) = *table.add((q * codes + id) * dim + k) };
     }
 
+    /// Copy one F16 tensor into another of the same element count.
+    ///
+    /// # Safety
+    /// `src` and `dst` each have `n` values and do not overlap.
+    #[kernel]
+    pub unsafe fn copy_f16(src: *const f16, dst: *mut f16, n: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= n {
+            return;
+        }
+        // SAFETY: i < n in both tensors, which do not overlap.
+        unsafe { *dst.add(i) = *src.add(i) };
+    }
+
+    /// Build the im2col matrix of a kernel-7 convolution with dilation `d` and padding `3d`.
+    ///
+    /// `x` is `[cin, t]` and `cols` is `[cin·7, t]`. The grid is `(cin, 7, ceil(t/256))`, so a
+    /// thread needs no integer division to find its channel and kernel offset.
+    ///
+    /// # Safety
+    /// `x` has `cin·t` values and `cols` has `cin·7·t`. They do not overlap.
+    #[kernel]
+    pub unsafe fn conv1d_im2col_k7_f16(x: *const f16, cols: *mut f16, t: usize, dilation: usize) {
+        let ci = thread::blockIdx_x() as usize;
+        let j = thread::blockIdx_y() as usize;
+        let pos = (thread::blockIdx_z() as usize) * 256 + thread::threadIdx_x() as usize;
+        if pos >= t {
+            return;
+        }
+        let centered = j as isize - 3;
+        let src = pos as isize + centered * dilation as isize;
+        // SAFETY: the destination index is inside `cols`. The source is read only when its
+        // index is inside row `ci` of `x`.
+        unsafe {
+            *cols.add((ci * 7 + j) * t + pos) = if src >= 0 && src < t as isize {
+                *x.add(ci * t + src as usize)
+            } else {
+                0.0 as f16
+            };
+        }
+    }
+
+    /// Scatter the input of a transposed convolution into its im2col matrix.
+    ///
+    /// `x` is `[cin, t]`, `up` is `[cin·2·stride, lout]`, and output index `o = t·stride + k - pad`.
+    /// `up` must be zeroed before this kernel. The grid is `(cin, 2·stride, ceil(t/256))`.
+    ///
+    /// # Safety
+    /// `x` has `cin·t` values and `up` has `cin·2·stride·lout`. They do not overlap.
+    #[kernel]
+    pub unsafe fn conv_transpose_scatter_f16(
+        x: *const f16,
+        up: *mut f16,
+        t: usize,
+        stride: usize,
+        pad: usize,
+        lout: usize,
+    ) {
+        let ci = thread::blockIdx_x() as usize;
+        let k = thread::blockIdx_y() as usize;
+        let pos = (thread::blockIdx_z() as usize) * 256 + thread::threadIdx_x() as usize;
+        if pos >= t {
+            return;
+        }
+        let o = pos * stride + k;
+        // SAFETY: the source index is inside row `ci` of `x`. The destination is written only
+        // when `o >= pad` and `o - pad` is inside `lout`.
+        unsafe {
+            if o >= pad && o - pad < lout {
+                *up.add((ci * 2 * stride + k) * lout + o - pad) = *x.add(ci * t + pos);
+            }
+        }
+    }
+
     /// In-place Snake activation: `x = x + (alpha + 1e-9)^-1 · sin(alpha·x)^2`.
     ///
     /// `x` is `[rows, cols]` F16 and `alpha` is one F32 value per column. The sine and the sum

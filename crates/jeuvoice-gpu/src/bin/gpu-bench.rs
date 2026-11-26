@@ -8,7 +8,7 @@ use jeuvoice_gpu::blas::{Blas, Op};
 use jeuvoice_gpu::ops::{
     AttnKind, ConvKind, DecodeAttnKind, ProbsOut, attention_decode_with, decode_split_scratch, GemmKind, LayerNormKind, SoftmaxKind, Width, attention, bias_gelu_with, conv1d, embed_one, embed_with, gemm_lesson, layernorm_with, rmsnorm, rmsnorm_naive,
     BidirScratch, RopeKind, SwigluKind, attention_bidir_grouped, attention_flash128, embed_audio_sum, product_topk, rmsnorm_rows, rmsnorm_rows_naive, rmsnorm_rows_warp, rope_with, softmax_rows_with, swiglu_strided, swiglu_with,
-    bias_add_rows, rvq_gather, snake,
+    bias_add_rows, conv1d_im2col, conv_transpose_scatter, copy_f16, fill_f16, rvq_gather, snake,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, GpuError};
 
@@ -206,6 +206,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if "bias_add_rows_f16".contains(&filter) {
         rows.push(bench_bias_add_rows(&gpu, "bias_add_rows_f16", 1024, 214)?);
+    }
+    // Decoder convolution helpers at the first upsampling block: 1024 channels, 214 frames.
+    if "conv1d_im2col_f16".contains(&filter) {
+        rows.push(bench_conv1d_im2col(&gpu, "conv1d_im2col_f16", 1024, 214, 1)?);
+    }
+    if "conv_transpose_scatter_f16".contains(&filter) {
+        rows.push(bench_conv_transpose_scatter(&gpu, "conv_transpose_scatter_f16", 1024, 214, 8)?);
     }
     // Snake on the largest decoder buffer: 32 channels of 205440 samples.
     if "snake_f16".contains(&filter) {
@@ -678,6 +685,46 @@ fn bench_attention_p5(gpu: &Gpu, name: &str, t_len: usize, flash: bool) -> Resul
 }
 
 /// The audio embedding reads eight table rows per frame and writes one row.
+/// im2col of a k7 conv over `[cin, t]`.
+fn bench_conv1d_im2col(gpu: &Gpu, name: &str, cin: usize, t: usize, dilation: usize) -> Result<Row, GpuError> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[cin, t]);
+    let cols = plan.add(DType::F16, &[cin * 7, t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.5); cin * t])?;
+    let time = time_on_stream(gpu, 3, 20, || conv1d_im2col(gpu, &arena, &x, &cols, t, cin, dilation))?;
+    let bytes = (cin * 7 * t * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{cin}x{t}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// Scatter of a transposed conv over `[cin, t]` into `[cin·2s, t·s]`.
+fn bench_conv_transpose_scatter(gpu: &Gpu, name: &str, cin: usize, t: usize, stride: usize) -> Result<Row, GpuError> {
+    let (pad, lout) = ((stride + 1) / 2, t * stride);
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[cin, t]);
+    let up = plan.add(DType::F16, &[cin * 2 * stride, lout]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.5); cin * t])?;
+    let time = time_on_stream(gpu, 3, 20, || {
+        fill_f16(gpu, &arena, &up, 0.0)?;
+        conv_transpose_scatter(gpu, &arena, &x, &up, t, cin, stride, pad, lout)
+    })?;
+    let bytes = (cin * 2 * stride * lout * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{cin}x{t} s{stride}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
 /// In-place Snake activation on a channels-first `[channels, samples]` tensor.
 fn bench_snake(gpu: &Gpu, name: &str, channels: usize, samples: usize) -> Result<Row, GpuError> {
     let mut plan = ArenaPlan::new();

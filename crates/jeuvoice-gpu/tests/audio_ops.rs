@@ -2,7 +2,7 @@
 
 use half::f16;
 use jeuvoice_gpu::blas::{Blas, Op};
-use jeuvoice_gpu::ops::{bias_add_rows, rvq_gather};
+use jeuvoice_gpu::ops::{bias_add_rows, conv1d_im2col, conv_transpose_scatter, rvq_gather};
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu};
 
 #[test]
@@ -30,6 +30,60 @@ fn rvq_gather_matches_the_cpu_reference() {
             }
         }
     }
+}
+
+#[test]
+fn conv1d_im2col_matches_the_cpu_reference() {
+    let gpu = Gpu::open(0).unwrap();
+    let (cin, t, dilation) = (3usize, 11usize, 2usize);
+    let x: Vec<f16> = (0..cin * t).map(|i| f16::from_f32((i % 13) as f32)).collect();
+    let mut plan = ArenaPlan::new();
+    let tx = plan.add(jeuvoice_gpu::DType::F16, &[cin, t]);
+    let cols = plan.add(jeuvoice_gpu::DType::F16, &[cin * 7, t]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &tx, &x).unwrap();
+    conv1d_im2col(&gpu, &arena, &tx, &cols, t, cin, dilation).unwrap();
+    let got = arena.download::<f16>(&gpu, &cols).unwrap();
+    for ci in 0..cin {
+        for j in 0..7 {
+            for pos in 0..t {
+                let src = pos as isize + (j as isize - 3) * dilation as isize;
+                let want = if src >= 0 && src < t as isize {
+                    x[ci * t + src as usize]
+                } else {
+                    f16::from_f32(0.0)
+                };
+                assert_eq!(got[(ci * 7 + j) * t + pos], want, "ci {ci} j {j} pos {pos}");
+            }
+        }
+    }
+}
+
+#[test]
+fn conv_transpose_scatter_matches_the_cpu_reference() {
+    let gpu = Gpu::open(0).unwrap();
+    let (cin, t, stride, pad, lout) = (2usize, 5usize, 3usize, 2usize, 15usize);
+    let x: Vec<f16> = (0..cin * t).map(|i| f16::from_f32((i % 11) as f32 + 1.0)).collect();
+    let mut plan = ArenaPlan::new();
+    let tx = plan.add(jeuvoice_gpu::DType::F16, &[cin, t]);
+    let up = plan.add(jeuvoice_gpu::DType::F16, &[cin * 2 * stride, lout]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &tx, &x).unwrap();
+    jeuvoice_gpu::ops::fill_f16(&gpu, &arena, &up, 0.0).unwrap();
+    conv_transpose_scatter(&gpu, &arena, &tx, &up, t, cin, stride, pad, lout).unwrap();
+    let got = arena.download::<f16>(&gpu, &up).unwrap();
+    for ci in 0..cin {
+        for k in 0..2 * stride {
+            for pos in 0..t {
+                let o = pos * stride + k;
+                if o >= pad && o - pad < lout {
+                    assert_eq!(got[(ci * 2 * stride + k) * lout + o - pad], x[ci * t + pos], "ci {ci} k {k} pos {pos}");
+                }
+            }
+        }
+    }
+    // Every position not written by the scatter stays zero.
+    assert!(got.iter().any(|v| v.to_f32() == 0.0), "the zeroed tail must remain zero");
 }
 
 #[test]
