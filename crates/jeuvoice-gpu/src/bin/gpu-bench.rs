@@ -8,7 +8,7 @@ use jeuvoice_gpu::blas::{Blas, Op};
 use jeuvoice_gpu::ops::{
     AttnKind, ConvKind, DecodeAttnKind, ProbsOut, attention_decode_with, decode_split_scratch, GemmKind, LayerNormKind, SoftmaxKind, Width, attention, bias_gelu_with, conv1d, embed_one, embed_with, gemm_lesson, layernorm_with, rmsnorm, rmsnorm_naive,
     BidirScratch, RopeKind, SwigluKind, attention_bidir_grouped, attention_flash128, embed_audio_sum, product_topk, rmsnorm_rows, rmsnorm_rows_naive, rmsnorm_rows_warp, rope_with, softmax_rows_with, swiglu_strided, swiglu_with,
-    bias_add_rows, rvq_gather,
+    bias_add_rows, rvq_gather, snake,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, GpuError};
 
@@ -206,6 +206,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if "bias_add_rows_f16".contains(&filter) {
         rows.push(bench_bias_add_rows(&gpu, "bias_add_rows_f16", 1024, 214)?);
+    }
+    // Snake on the largest decoder buffer: 32 channels of 205440 samples.
+    if "snake_f16".contains(&filter) {
+        rows.push(bench_snake(&gpu, "snake_f16", 32, 205440)?);
     }
     // SwiGLU on the MLP buffer of one pass: [486, 3072], read gate and up, write out.
     for (name, kind) in [("swiglu_f16", SwigluKind::Two), ("swiglu_f16_x1", SwigluKind::One)] {
@@ -674,6 +678,25 @@ fn bench_attention_p5(gpu: &Gpu, name: &str, t_len: usize, flash: bool) -> Resul
 }
 
 /// The audio embedding reads eight table rows per frame and writes one row.
+/// In-place Snake activation on a channels-first `[channels, samples]` tensor.
+fn bench_snake(gpu: &Gpu, name: &str, channels: usize, samples: usize) -> Result<Row, GpuError> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[channels, samples]);
+    let alpha = plan.add(DType::F32, &[channels]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.5); channels * samples])?;
+    arena.upload(gpu, &alpha, &vec![0.5f32; channels])?;
+    let time = time_on_stream(gpu, 3, 20, || snake(gpu, &arena, &x, &alpha))?;
+    let bytes = (channels * samples * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{channels}x{samples}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
 /// Eight codebooks of 64 values gathered into `[512, t]`.
 fn bench_rvq_gather(gpu: &Gpu, name: &str, t: usize) -> Result<Row, GpuError> {
     let (codebooks, codes, dim) = (8usize, 1024usize, 64usize);

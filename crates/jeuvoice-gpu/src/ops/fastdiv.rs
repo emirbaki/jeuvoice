@@ -37,7 +37,7 @@ impl FastDiv {
             (1u32, d32.trailing_zeros())
         } else {
             let mut found = None;
-            for shift in 32..=40u32 {
+            for shift in 32..=56u32 {
                 let wide = ((1u64 << shift) / u64::from(d32)) + 1;
                 let Ok(magic) = u32::try_from(wide) else { continue };
                 if Self::check_pair(magic, shift, d32, n32) {

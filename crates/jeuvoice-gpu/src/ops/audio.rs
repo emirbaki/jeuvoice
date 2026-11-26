@@ -2,7 +2,7 @@
 
 use cuda_core::LaunchConfig;
 
-use super::grid_elems;
+use super::{fast_div, grid_elems};
 use crate::{Arena, DType, Gpu, GpuError, Tensor};
 
 /// Gather one codebook row per frame and quantizer into channels-first order:
@@ -38,6 +38,36 @@ pub fn rvq_gather(gpu: &Gpu, ids_arena: &Arena, ids: &Tensor, table_arena: &Aren
             codebooks,
             codes,
             dim,
+        )
+    }?;
+    Ok(())
+}
+
+/// In-place Snake activation of a `[rows, cols]` F16 tensor. `alpha` has one F32 value per
+/// row, which is the channel of a channels-first decoder tensor. The sine and the sum use F32
+/// and the result is rounded once on write.
+pub fn snake(gpu: &Gpu, arena: &Arena, x: &Tensor, alpha: &Tensor) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F16, "snake: x must be F16");
+    assert_eq!(alpha.dtype, DType::F32, "snake: alpha must be F32");
+    assert_eq!(x.shape().len(), 2, "snake: x must be [rows, cols]");
+    assert_eq!(alpha.shape(), &[x.shape()[0]], "snake: alpha must have one value per row");
+    let cols = x.shape()[1];
+    let n = x.numel();
+    if n == 0 {
+        return Ok(());
+    }
+    let div = fast_div(cols, n);
+    let (x, alpha) = (arena.slice::<half::f16>(x), arena.slice::<f32>(alpha));
+    // SAFETY: one thread per value, the kernel stops at `n`, and `alpha` does not overlap `x`.
+    unsafe {
+        gpu.kernels()?.snake_f16(
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(n)),
+            x.as_mut_ptr().cast(),
+            alpha.as_ptr(),
+            grid_elems(n),
+            div.magic,
+            div.shift,
         )
     }?;
     Ok(())

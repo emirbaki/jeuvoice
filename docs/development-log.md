@@ -1278,3 +1278,18 @@ The real test failed twice before it passed. The first failure was the GEMM orie
 Measured against the s1 fixture: RVQ max abs 0.0075, mean 0.0006, against engine fp16 max 0.0149. `fc2` max abs 0.065, mean 0.0042, against engine fp16 max 0.0378. The bound is twice the engine fp16 error plus 1e-3, so both pass.
 
 New bench rows at `t = 214`: `rvq_gather_f16` 20.6 us at 21.3 GB/s (11%), `bias_add_rows_f16` 21.8 us at 40.2 GB/s (21%). PTX: 22 and 16 registers, no spills and no barriers. Both kernels are memory bound and small next to the GEMMs.
+
+### Phase 3, Task 4: Snake activation (2026-11-26)
+
+The new `snake_f16` kernel applies `x + (alpha + 1e-9)^-1 · sin(alpha·x)^2` with F32 math on F16 data. Alpha is F32 and per channel. The test caught a wrong argument on the first bench run: I passed the total element count as the column count, so the alpha index ran out of bounds. It also caught the alpha layout, which is per row in a channels-first decoder tensor.
+
+Bench at `[32, 205440]`:
+
+| Version | Time | Rate |
+|---|---|---|
+| `libm::sinf`, `usize` division | 252.2 us | 104.3 GB/s (54%) |
+| `sin_approx_f32` | 219.5 us | 119.8 GB/s (62%) |
+| `u32` division | 195.4 us | 134.6 GB/s (70%) |
+| cached magic division | **176.1 us** | **149.3 GB/s (78%)** |
+
+A trap in the last step: building `FastDiv` on every call turned the event time into 31 ms, because the host checked 6.5 million indices between the two GPU events. The cached `fast_div` helper fixes it. Lesson 14 records all four numbers and the PTX checks, and the lesson index lists it.

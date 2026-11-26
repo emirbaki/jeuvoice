@@ -3308,6 +3308,27 @@ pub mod device {
         unsafe { *out.add(i) = *table.add((q * codes + id) * dim + k) };
     }
 
+    /// In-place Snake activation: `x = x + (alpha + 1e-9)^-1 · sin(alpha·x)^2`.
+    ///
+    /// `x` is `[rows, cols]` F16 and `alpha` is one F32 value per column. The sine and the sum
+    /// run in F32; the result is rounded once on write.
+    ///
+    /// # Safety
+    /// `x` has `n` values and `alpha` has `cols`. They do not overlap.
+    #[kernel]
+    pub unsafe fn snake_f16(x: *mut f16, alpha: *const f32, n: u32, col_magic: u32, col_shift: u32) {
+        let i = thread::index_1d().get() as u32;
+        if i >= n {
+            return;
+        }
+        let row = fast_div(i, col_magic, col_shift) as usize;
+        // SAFETY: i < n, so the two reads stay inside `x` and `alpha`.
+        let (v, a) = unsafe { (*x.add(i as usize) as f32, *alpha.add(row)) };
+        let s = cuda_device::float::sin_approx_f32(a * v);
+        // SAFETY: this thread owns output element i.
+        unsafe { *x.add(i as usize) = (v + s * s / (a + 1.0e-9f32)) as f16 };
+    }
+
     /// Add one F16 bias per row across all columns of a channels-first `[rows, cols]` tensor.
     ///
     /// # Safety
