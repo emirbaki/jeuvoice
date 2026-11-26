@@ -2,7 +2,7 @@
 
 Rules and commands for coding agents in this repo. Read this first.
 
-**Current work:** the Rust CUDA inference project, Phase 2 (the OmniVoice main model). The plan is `docs/superpowers/plans/2026-11-25-rust-cuda-phase2-omnivoice.md`; it has the model facts and the criteria. Phase 1 is merged on `main`; the history is in `docs/superpowers/handoff/2026-11-25-rust-cuda-phase1b-handoff.md` and, for Phase 0 and 1a, in `docs/superpowers/handoff/2026-11-24-rust-cuda-handoff.md`. Phase 1 criterion 1 (one near tie, our token matches the f32 model) is recorded in `docs/phase1-criterion-1-tie.md`. The performance work packages P3-P5 of the Phase 2 review are in `docs/superpowers/handoff/2026-11-25-rust-cuda-phase2-p3-p5-result.md` (uncommitted as of this writing).
+**Current work:** the Rust CUDA inference project. Phase 4 (the clone encoder) is complete on branch `rust-cuda-phase4`: the plan is `docs/superpowers/plans/2026-11-26-rust-cuda-phase4-clone-encoder.md` and the result, with the error tables and the open items, is `docs/superpowers/handoff/2026-11-26-rust-cuda-phase4-clone-encoder-result.md`. The app now writes the clone prompt with the Rust encoder and the Python engine renders from those ids. Phase 5 removes the engine. Earlier history: Phase 2 in `docs/superpowers/handoff/2026-11-25-rust-cuda-phase2-p3-p5-result.md`, Phase 1 in `docs/superpowers/handoff/2026-11-25-rust-cuda-phase1b-handoff.md` and Phase 0/1a in `docs/superpowers/handoff/2026-11-24-rust-cuda-handoff.md`.
 
 ## The project
 
