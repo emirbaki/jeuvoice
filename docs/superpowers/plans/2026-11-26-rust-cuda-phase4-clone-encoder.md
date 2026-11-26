@@ -40,6 +40,8 @@ A measured finding from Phase 3 governs precision: the engine's fp16 decoder ove
 
 ## Tasks
 
+Tasks 1 to 7 are complete on branch `rust-cuda-phase4`. The encoder matches the engine fp32 fixture at every stage. The end-to-end path keeps 89.2% of the prompt ids; the F16 DAC acoustic stage is the limit, and an F32 acoustic path is the follow-up. The fixed 186-frame length and the pydub silence removal stay deferred.
+
 ### Task 1: Reference tool and encoder fixtures
 
 Write `tools/reference/audio_encoder_reference.py`. It loads `audio_tokenizer/model.safetensors`, reads `target/reference/omnivoice/prompt8.wav`, follows `create_voice_clone_prompt` (24 kHz load, RMS check, silence trim, crop to whole 960-sample chunks), and hooks the HuBERT hidden states, the semantic features, `encoder_semantic`, `acoustic_encoder`, `fc` and the RVQ ids. Save fp32 and fp16 fixtures. Document the command in `tools/reference/README.md`.
