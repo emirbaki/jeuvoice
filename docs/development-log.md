@@ -1315,3 +1315,11 @@ Against the engine fp32 fixture: max abs 0.0037, mean 0.00009, reference peak 0.
 `post_process` now normalises the peak to 0.5, fades 0.1 s at both edges and pads 0.1 s of silence on each side. A pure test checks the padding, the fade start and the peak. The engine's `remove_silence` step is not ported yet. It needs pydub's threshold segmentation, and a threshold trim would change the length of the output.
 
 `examples/render_wav.rs` reads the little-endian i32 token file that `render_tokens` writes, decodes it, post-processes it and writes a 16-bit 24 kHz mono WAV. A full run on the s1 fixture token file produced 210240 samples, 8.76 s, in 0.32 s of decode time. The app-facing contract stays the same: the Voice tab already reads 24 kHz part WAVs.
+
+### Phase 4, Task 1: encoder fixtures (2026-11-26)
+
+Phase 4 replaces the prompt-token fixture with a Rust encoder. The plan is `docs/superpowers/plans/2026-11-26-rust-cuda-phase4-clone-encoder.md`. Work happens on branch `rust-cuda-phase4`.
+
+`tools/reference/audio_encoder_reference.py` follows `create_voice_clone_prompt` on `prompt8.wav`: load at 24 kHz, RMS check, silence trim and crop to 186 whole frames of 960 samples. It calls `HiggsAudioV2TokenizerModel.encode` with hooks and writes `s1.encoder.f32.safetensors`: the 24 kHz waveform, HuBERT mean features, `encoder_semantic`, `acoustic_encoder`, `fc` and the 8 codebook ids. The ids equal the `prompt_tokens` of the Phase 2 npz files, so the reference path is the one the engine uses.
+
+The first tool run failed because I called HuBERT a second time on features that `_extract_semantic_features` had already produced. The helper runs HuBERT, averages the 13 hidden states and downsamples by 2. A diagnostic fp16 CUDA run hit a dtype mismatch between F32 input and F16 HuBERT weights. There is no fp16 encoder fixture; fp32 is the only reference, as in Phase 3.

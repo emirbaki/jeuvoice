@@ -101,3 +101,11 @@ engine\.venv\Scripts\python.exe -I tools\reference\audio_decoder_reference.py --
 ```
 
 The tool reads `target\reference\omnivoice\s1.det.npz` and writes `target\reference\omnivoice\audio\s1.decoder.f32.safetensors` and `s1.decoder.fp16.safetensors`. The f32 file holds `tokens`, `rvq` `[1,1024,T]`, `fc2` `[1,256,T]`, `conv1`, each block and residual unit output, `snake1`, `conv2` and `wave` `[1,1,960·T]`. The f32 file is the reference. The engine decodes on the CPU in fp32 because its fp16 snake activation overflows and the fp16 waveform is NaN from block 0. Use the fp16 file for diagnosis only.
+
+## Make the audio encoder reference file (Phase 4)
+
+```powershell
+engine\.venv\Scripts\python.exe -I tools\reference\audio_encoder_reference.py
+```
+
+The tool reads `target\reference\omnivoice\prompt8.wav` and follows `create_voice_clone_prompt`: 24 kHz load, RMS check, silence trim and crop to whole 960-sample frames. It writes `target\reference\omnivoice\audio\s1.encoder.f32.safetensors` with `wave` `[1,178560]`, `semantic_features` `[1,186,768]`, `encoder_semantic` `[1,768,186]`, `acoustic_encoder` `[1,256,186]`, `fc` `[1,186,1024]` and `codes` `[8,186]`. The `codes` tensor equals the `prompt_tokens` of the Phase 2 npz files. There is no fp16 encoder fixture: HuBERT keeps F32 weights in this build.
