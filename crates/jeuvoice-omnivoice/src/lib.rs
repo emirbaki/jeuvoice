@@ -15,6 +15,7 @@ pub mod index;
 pub mod inputs;
 mod lang;
 pub mod lora;
+pub mod prompt_file;
 pub mod text;
 #[cfg(feature = "cuda-kernels")]
 pub mod audio_decode;

@@ -12,6 +12,15 @@ const FULL_SCALE: f64 = 32768.0;
 /// pydub treats anything under -50 dBFS as silence.
 const SILENCE_DB: f64 = -50.0;
 
+/// The RMS of a clip, the level the engine scales a quiet reference to 0.1.
+pub fn rms(samples: &[f32]) -> f32 {
+    if samples.is_empty() {
+        return 0.0;
+    }
+    let sum: f64 = samples.iter().map(|&v| v as f64 * v as f64).sum();
+    (sum / samples.len() as f64).sqrt() as f32
+}
+
 /// Prepare a mono clip for the encoder: RMS to 0.1, silence removal, whole hops.
 ///
 /// `samples` is at `rate` (24000 for the tokenizer). The length of the result is a whole
@@ -22,9 +31,9 @@ pub fn prepare_wave(samples: &[f32], rate: u32) -> Vec<f32> {
         return Vec::new();
     }
     // 1. A quiet clip is scaled up to an RMS of 0.1. A loud clip is left alone.
-    let rms = (samples.iter().map(|&v| v as f64 * v as f64).sum::<f64>() / samples.len() as f64).sqrt();
-    let scaled: Vec<f32> = if rms > 0.0 && rms < 0.1 {
-        let k = (0.1 / rms) as f32;
+    let level = rms(samples);
+    let scaled: Vec<f32> = if level > 0.0 && level < 0.1 {
+        let k = 0.1 / level;
         samples.iter().map(|&v| v * k).collect()
     } else {
         samples.to_vec()

@@ -195,9 +195,21 @@ fn prepare_and_encode_from_the_wav() {
     let w16 = audio::resample_sinc(&audio::Audio { samples: prep.clone(), rate: 24_000 }, 16_000).samples;
     let ids = encode_wav(&gpu, &blas, &w, &prep, &w16).unwrap();
     let codes = &r["codes"];
-    let same = ids.iter().zip(codes).filter(|(a, b)| **a == **b as i32).count();
-    eprintln!("from the WAV: {same}/{} ids equal ({:.2}%)", ids.len(), 100.0 * same as f32 / ids.len() as f32);
-    assert!(same * 1000 >= ids.len() * 995, "from the WAV: only {same}/{} match", ids.len());
+    let share = ids.iter().zip(codes).filter(|(a, b)| **a == **b as i32).count();
+    eprintln!("from the WAV: {share}/{} ids equal ({:.2}%)", ids.len(), 100.0 * share as f32 / ids.len() as f32);
+    assert!(share * 1000 >= ids.len() * 995, "from the WAV: only {share}/{} match", ids.len());
+
+    // The prompt file the app hands to the engine.
+    use jeuvoice_omnivoice::audio_prep;
+    use jeuvoice_omnivoice::prompt_file::ClonePrompt;
+    let prompt = ClonePrompt::new(ids, audio_prep::rms(&w24.samples), "referans metin".into()).unwrap();
+    let dir = std::env::temp_dir().join("jeuvoice-prompt-test");
+    let path = dir.join("ref.bin");
+    prompt.write(&path).unwrap();
+    let back = ClonePrompt::read(&path).unwrap();
+    std::fs::remove_file(&path).ok();
+    assert_eq!(back, prompt);
+    eprintln!("prompt file: {} frames, rms {:.4}", back.frames(), back.rms);
 }
 
 #[test]
