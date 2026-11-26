@@ -1529,3 +1529,27 @@ The frame count is 214, the fixture's own number. The post-process trims silence
 Five plain tests cover the part names and seeds, a seed-only voice, the cancel, the joins and the WAV round trip. One ignored test renders the real part.
 
 What remains in P5 is the app swap: the app still calls `EngineApi`. The service is shaped for it, so each tab changes one call.
+
+### Phase 5, WP-1 steps 1 to 4: cancel, the release, the card owner and the local engine (2026-11-27)
+
+**The cancel inside a part.** `decode` takes an `Option<&AtomicBool>` and checks it at the start of every step, so a stop costs at most one step. `TtsError::Cancelled` is new, and `render_parts_with` returns the parts finished before the stop, as a cancel between parts does. Measured on s1, release build: the warm render is 3.26 s and a cancel stops it **0.064 s** after the start. The criterion asks for 1 s.
+
+**The release that waits.** `audio_encode::release_encoder` sends `Message::Release` with a reply channel and waits up to 5 s, then gives a plain error. The encoder thread answers after it drops the model. Measured on this machine: the call waits 0.06 s and gives back 432 of the 436 MB the encode held. **The driver reports the memory about 0.2 s later**: the first `cuMemGetInfo` after the free still shows the old value, so the card owner polls. The WDDM driver does not report per process, as the pitfall list says.
+
+**The card owner** (`crates/jeuvoice-app/src/services/card.rs`). One rule: a load of one model family (Whisper, the voice, the clone encoder) unloads the other families that hold the card and waits until each one is free, with a 5 s limit and a plain error. Six plain tests with fakes cover the rule, a stuck family, a slow family, a repeated load and a release. Whisper registers from `main.rs`, the encoder from `clone_prompt`, and the voice from the local engine.
+
+**Reload times on this machine** (RTX 3050 Ti Laptop, 4 GB; release build; one family on the card at a time, so each number is the second load after a drop):
+
+| Family | Reload | First load |
+|---|---|---|
+| whisper.cpp large-v3-turbo, GPU (1.62 GB) | 2.68 s | 4.35 s |
+| Rust Whisper (`CudaWhisper`) | 2.64 s | 2.33 s |
+| The voice, main model + the tr2 adapter | 10.23 s | 14.01 s |
+| The voice, main model alone (the s1 run) | 8.1 s | 8.1 s |
+| The clone encoder (load, then one encode) | 2.31 s | 3.53 s |
+
+The voice reload is slower than the 6 s the handoff estimated: the adapter adds about 2 s, and the load of the 1.4 GB main model is the rest. The encoder reload is the load alone: the cold encode is 4.98 s, the warm encode 1.45 s, and the encode after a release 3.76 s.
+
+**`LocalEngine`** (`crates/jeuvoice-app/src/services/local_engine.rs`) implements `EngineApi` with the Rust models. One worker thread owns the `Voice` because `Blas` is not `Send`; the app sends load, render and unload commands and reads the job table, the progress and the cancel flag directly. The render plans the parts with `parts::plan_parts`, uses the engine's seed rule and the `part_<index>.wav` names, and writes the same payload as the Python engine (`parts`, `pause`, `para_pause`). Twelve plain tests with a fake voice cover the jobs, the part files, the seeds with and without a prompt, a cancel inside a part, a failed part, the unload and the progress. The real-model test renders s1 in 6.33 s and writes 8.53 s of audio. The first render of the process pays the graph capture, so the number sits above the 3.91 s of the service test.
+
+The model load is a job of its own and the app polls it, as it does with the engine. `load_now` waits for that job, so the switch can decide whether the Rust path works.

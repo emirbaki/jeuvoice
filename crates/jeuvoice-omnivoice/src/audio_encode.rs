@@ -643,6 +643,14 @@ const RELEASE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 const STOPPED: &str = "the voice encoder thread stopped. Restart JeuVoice.";
 
+/// True while the encoder thread holds its model on the card. The app's card owner reads this
+/// to keep one model family on a 4 GB card.
+pub fn encoder_holds_card() -> bool {
+    HOLDS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+static HOLDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Wait for the encoder thread to answer a release. `limit` is there for a test.
 fn wait_release(answer: &std::sync::mpsc::Receiver<()>, limit: std::time::Duration) -> Result<()> {
     use std::sync::mpsc::RecvTimeoutError;
@@ -683,6 +691,7 @@ fn encoder_worker(rx: std::sync::mpsc::Receiver<Message>) {
         match message {
             Message::Release { reply } => {
                 model = None;
+                HOLDS.store(false, std::sync::atomic::Ordering::SeqCst);
                 // The answer tells the caller that the memory is free now.
                 reply.send(()).ok();
             }
@@ -696,6 +705,7 @@ fn encoder_worker(rx: std::sync::mpsc::Receiver<Message>) {
                         let dir = crate::config::model_dir(&root, over.as_deref()).map_err(|e| e.to_string())?;
                         let w = EncoderWeights::load(&gpu, &dir).map_err(|e| e.to_string())?;
                         model = Some((gpu, blas, w));
+                        HOLDS.store(true, std::sync::atomic::Ordering::SeqCst);
                     }
                     let Some((gpu, blas, w)) = model.as_ref() else {
                         return Err("the encoder did not load".into());

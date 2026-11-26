@@ -61,6 +61,33 @@ pub fn release() -> Result<(), String> {
 #[cfg(feature = "cuda-kernels")]
 pub struct RustEncoder;
 
+/// The clone encoder as one model family of the card owner.
+#[cfg(feature = "cuda-kernels")]
+struct EncoderCard;
+
+#[cfg(feature = "cuda-kernels")]
+impl crate::services::card::CardFamily for EncoderCard {
+    fn family(&self) -> crate::services::card::Family {
+        crate::services::card::Family::Encoder
+    }
+
+    /// The encoder thread has the model while `encoder_holds_card` is true.
+    fn holds_card(&self) -> bool {
+        jeuvoice_omnivoice::audio_encode::encoder_holds_card()
+    }
+
+    fn unload(&self) -> Result<(), String> {
+        release()
+    }
+}
+
+/// Put the clone encoder under the card owner's rule. A build without the GPU kernels loads no
+/// encoder, so it registers nothing.
+pub fn register_card_family() {
+    #[cfg(feature = "cuda-kernels")]
+    crate::services::card::owner().register(std::sync::Arc::new(EncoderCard));
+}
+
 #[cfg(feature = "cuda-kernels")]
 impl PromptMaker for RustEncoder {
     fn make(&self, clip: &Path, text: &str, dir: &Path) -> Result<Option<PathBuf>, String> {
@@ -80,8 +107,12 @@ impl PromptMaker for RustEncoder {
             .into());
         }
         let wav16 = audio::resample_sinc(&audio::Audio { samples: samples.clone(), rate: 24_000 }, 16_000);
+        // One model family on the card: a loaded voice model goes before the encoder loads.
+        crate::services::card::owner().acquire(crate::services::card::Family::Encoder)?;
         let ids = jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples)
-            .map_err(|e| crate::i18n::trf!("The voice prompt could not be prepared: {e}", "Ses istemi hazırlanamadı: {e}"))?;
+            .map_err(|e| crate::i18n::trf!("The voice prompt could not be prepared: {e}", "Ses istemi hazırlanamadı: {e}"));
+        crate::services::card::owner().release(crate::services::card::Family::Encoder);
+        let ids = ids?;
         let prompt = ClonePrompt::new(ids, level, text.to_string())?;
         let path = dir.join(format!("prompt-{}-{}.bin", std::process::id(), stamp()));
         prompt
@@ -137,7 +168,7 @@ mod tests {
         assert!(second_secs < first_secs / 2.0, "the second call still loads the model: {first_secs:.2} s then {second_secs:.2} s");
 
         // A release frees the memory, so the next call pays the load again.
-        release();
+        release().expect("the release waits for the free");
         let started = std::time::Instant::now();
         let third = RustEncoder.make(&clip, "referans", &dir).unwrap().expect("a third prompt file");
         let third_secs = started.elapsed().as_secs_f64();

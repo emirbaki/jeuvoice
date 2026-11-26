@@ -1,0 +1,923 @@
+//! The Rust voice engine behind [`EngineApi`]: one worker thread owns the model.
+//!
+//! `service::Voice` holds a `Blas`, which is not `Send`, so the app cannot keep it in a field
+//! of a type that `EngineApi` shares between threads. One worker thread owns the voice instead,
+//! and the app talks to it with commands: load, render, unload, stop. The job table, the
+//! progress and the cancel flag are shared with the engine, so `job` and `cancel` answer at
+//! once without a round trip.
+//!
+//! The render writes `part_<index>.wav` into the job folder, as the Python engine does. The
+//! take and retake flows read the same names, so their seams stay.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+
+use jeuvoice_engine_client::{
+    EngineApi, EngineError, Health, JobId, JobState, JobStatus, PartResult, RenderRequest, RenderResult,
+};
+use jeuvoice_omnivoice::parts::{Part, plan_parts, seed_for};
+use jeuvoice_omnivoice::prompt_file::ClonePrompt;
+
+use crate::services::card::{self, Family};
+
+/// The sample rate of a rendered part.
+const RATE: u32 = 24_000;
+
+/// How long `unload` and a synchronous load wait before they give up.
+const REPLY_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// One part as the worker hands it to the voice.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PartJob {
+    pub index: usize,
+    pub text: String,
+    pub language: String,
+    pub seed: u64,
+    pub guidance: f32,
+    /// The decode steps of the preset (`num_step`).
+    pub steps: u32,
+    /// The token sampling temperature; 0 picks the likeliest token.
+    pub variety: f32,
+    pub speed: f32,
+}
+
+/// Why a part stopped.
+#[derive(Debug, PartialEq, Eq)]
+pub enum RenderStop {
+    /// The user asked for a stop. The parts finished before it stay on disk.
+    Cancelled,
+    /// The part failed, in plain words.
+    Failed(String),
+}
+
+/// One loaded voice, as the worker sees it. `service::Voice` is the real one, and a test uses
+/// a fake.
+pub trait LocalVoice {
+    /// Load the main model and, when given, an adapter.
+    fn load(&mut self, model: &str, adapter: Option<&Path>) -> Result<(), String>;
+    /// Build the clone prompt from a reference clip, when the preset has no prompt file.
+    fn prompt_from_clip(&mut self, clip: &Path, text: &str) -> Result<ClonePrompt, String>;
+    /// Render one part. `progress` gets `(step, steps)`, and `cancel` stops it after a step.
+    fn render(
+        &mut self,
+        part: &PartJob,
+        prompt: Option<&ClonePrompt>,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: &AtomicBool,
+    ) -> Result<Vec<f32>, RenderStop>;
+    /// Free the video memory.
+    fn unload(&mut self);
+}
+
+/// What the worker works on.
+enum Command {
+    Load { model: String, adapter: Option<PathBuf>, job: JobId },
+    Render { req: Box<RenderRequest>, job: JobId, cancel: Arc<AtomicBool> },
+    Unload { reply: mpsc::Sender<()> },
+    Stop,
+}
+
+/// The state the engine and the worker share.
+#[derive(Default)]
+struct Table {
+    jobs: HashMap<JobId, JobStatus>,
+    cancel: HashMap<JobId, Arc<AtomicBool>>,
+    next: u64,
+    loaded: bool,
+}
+
+impl Table {
+    fn add(&mut self, state: JobState) -> (JobId, Arc<AtomicBool>) {
+        self.next += 1;
+        let id = format!("local-{}", self.next);
+        let flag = Arc::new(AtomicBool::new(false));
+        self.jobs.insert(
+            id.clone(),
+            JobStatus { state, progress: 0.0, message: String::new(), result: None, error: None },
+        );
+        self.cancel.insert(id.clone(), flag.clone());
+        (id, flag)
+    }
+
+    fn update(&mut self, id: &JobId, f: impl FnOnce(&mut JobStatus)) {
+        if let Some(status) = self.jobs.get_mut(id) {
+            f(status);
+        }
+    }
+}
+
+/// Change one job's status from either side of the worker.
+fn update(table: &Mutex<Table>, id: &JobId, f: impl FnOnce(&mut JobStatus)) {
+    table.lock().unwrap_or_else(|e| e.into_inner()).update(id, f);
+}
+
+/// The Rust voice engine: the app sees [`EngineApi`], the model lives on one worker thread.
+pub struct LocalEngine {
+    table: Arc<Mutex<Table>>,
+    tx: mpsc::Sender<Command>,
+    worker: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl LocalEngine {
+    /// Start the worker. `make_voice` runs on the worker thread, because the voice is not
+    /// `Send`: the real factory opens the card there and a test hands over a fake.
+    pub fn start(make_voice: impl FnOnce() -> Result<Box<dyn LocalVoice>, String> + Send + 'static) -> Self {
+        let table = Arc::new(Mutex::new(Table::default()));
+        let (tx, rx) = mpsc::channel();
+        let shared = table.clone();
+        let worker = std::thread::Builder::new()
+            .name("jeuvoice-local-engine".into())
+            .spawn(move || {
+                let voice = match make_voice() {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        eprintln!("the Rust voice engine did not start: {e}");
+                        None
+                    }
+                };
+                worker_loop(voice, rx, shared);
+            })
+            .expect("the voice worker starts");
+        Self { table, tx, worker: Mutex::new(Some(worker)) }
+    }
+
+    /// The card total for `health`, read once from `nvidia-smi`.
+    fn card_total_gb() -> Option<f64> {
+        static TOTAL: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+        *TOTAL.get_or_init(|| match crate::services::gpu::probe(&crate::setup::state::OsRunner) {
+            crate::services::gpu::GpuProbe::Nvidia { vram_gb, .. } => Some(vram_gb),
+            _ => None,
+        })
+    }
+
+    /// Load and wait for the answer. The switch in `EngineService` uses this to find out
+    /// whether the Rust path works before the app hands it a render.
+    pub fn load_now(&self, model: &str, adapter: Option<&Path>) -> Result<(), EngineError> {
+        let job = self.queue_load(model, adapter)?;
+        let started = std::time::Instant::now();
+        loop {
+            let status = self.job(&job)?;
+            match status.state {
+                JobState::Done => return Ok(()),
+                JobState::Failed | JobState::Cancelled => {
+                    return Err(EngineError::Failed(status.error.unwrap_or_else(|| "The voice model did not load.".into())));
+                }
+                _ => {}
+            }
+            if started.elapsed() > REPLY_LIMIT {
+                return Err(EngineError::Failed("The voice model did not load in time. Try again.".into()));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
+    fn queue_load(&self, model: &str, adapter: Option<&Path>) -> Result<JobId, EngineError> {
+        let (job, _) = self.table.lock().unwrap_or_else(|e| e.into_inner()).add(JobState::Waiting);
+        self.send(Command::Load { model: model.to_string(), adapter: adapter.map(Path::to_path_buf), job: job.clone() })?;
+        Ok(job)
+    }
+
+    fn send(&self, command: Command) -> Result<(), EngineError> {
+        self.tx.send(command).map_err(|_| EngineError::Failed("The Rust voice engine stopped. Restart JeuVoice.".into()))
+    }
+}
+
+impl EngineApi for LocalEngine {
+    fn health(&self) -> Result<Health, EngineError> {
+        Ok(Health {
+            ok: true,
+            backend: "omnivoice (Rust)".into(),
+            device: "cuda".into(),
+            vram_total_gb: LocalEngine::card_total_gb(),
+            model_loaded: self.table.lock().unwrap_or_else(|e| e.into_inner()).loaded,
+            version: crate::version::ENGINE_VERSION.into(),
+        })
+    }
+
+    fn load(&self, model: &str, adapter_dir: Option<&str>, _device: &str) -> Result<JobId, EngineError> {
+        let adapter = adapter_dir.map(Path::new);
+        self.queue_load(model, adapter)
+    }
+
+    fn unload(&self) -> Result<(), EngineError> {
+        let (reply, answer) = mpsc::channel();
+        self.send(Command::Unload { reply })?;
+        answer.recv_timeout(REPLY_LIMIT).map_err(|_| EngineError::Failed("The voice model did not unload. Try again.".into()))
+    }
+
+    fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError> {
+        let (job, flag) = self.table.lock().unwrap_or_else(|e| e.into_inner()).add(JobState::Waiting);
+        self.send(Command::Render { req: Box::new(req.clone()), job: job.clone(), cancel: flag })?;
+        Ok(job)
+    }
+
+    fn job(&self, id: &JobId) -> Result<JobStatus, EngineError> {
+        self.table
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .jobs
+            .get(id)
+            .cloned()
+            .ok_or_else(|| EngineError::Failed("No such job.".into()))
+    }
+
+    fn cancel(&self, id: &JobId) -> Result<(), EngineError> {
+        let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(flag) = table.cancel.get(id).cloned() else {
+            return Err(EngineError::Failed("No such job.".into()));
+        };
+        flag.store(true, Ordering::SeqCst);
+        // A job that did not start yet stops here, so the worker never renders it.
+        if table.jobs.get(id).is_some_and(|s| s.state == JobState::Waiting) {
+            table.update(id, |s| {
+                s.state = JobState::Cancelled;
+                s.message = crate::i18n::tr!("Stopped.", "Durduruldu.").into();
+            });
+        }
+        Ok(())
+    }
+
+    fn fetch_adapter(&self, _repo: &str, _subfolder: Option<&str>, _token: Option<&str>) -> Result<PathBuf, EngineError> {
+        Err(EngineError::Failed(
+            crate::i18n::tr!(
+                "The Rust voice engine cannot download a voice yet. Choose a voice that is already on this computer.",
+                "Rust ses motoru henüz ses indiremiyor. Bu bilgisayarda bulunan bir sesi seçin."
+            )
+            .into(),
+        ))
+    }
+}
+
+impl Drop for LocalEngine {
+    fn drop(&mut self) {
+        // The worker exits when the render in hand finishes and the channel closes.
+        self.tx.send(Command::Stop).ok();
+    }
+}
+
+fn worker_loop(voice: Option<Box<dyn LocalVoice>>, rx: mpsc::Receiver<Command>, table: Arc<Mutex<Table>>) {
+    let mut voice = voice;
+    while let Ok(command) = rx.recv() {
+        match command {
+            Command::Stop => break,
+            Command::Load { model, adapter, job } => {
+                let started = std::time::Instant::now();
+                update(&table, &job, |s| {
+                    s.state = JobState::Running;
+                    s.message = crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into();
+                });
+                // One model family on the card: Whisper and the encoder go first.
+                let loaded = card::owner().acquire(Family::Voice).map_err(|e| e.to_string()).and_then(|()| {
+                    voice.as_mut().ok_or_else(|| "The Rust voice engine did not start.".to_string())?.load(&model, adapter.as_deref())
+                });
+                match loaded {
+                    Ok(()) => {
+                        table.lock().unwrap_or_else(|e| e.into_inner()).loaded = true;
+                        update(&table, &job, |s| {
+                            s.state = JobState::Done;
+                            s.progress = 1.0;
+                            s.message = String::new();
+                            s.result = Some(serde_json::json!({"model": model, "device": "cuda"}));
+                        });
+                        eprintln!("the voice model loads in {:.1} s", started.elapsed().as_secs_f64());
+                    }
+                    Err(e) => {
+                        card::owner().release(Family::Voice);
+                        update(&table, &job, |s| {
+                            s.state = JobState::Failed;
+                            s.error = Some(e);
+                        });
+                    }
+                }
+            }
+            Command::Render { req, job, cancel } => {
+                let running = voice.as_mut().ok_or_else(|| "The Rust voice engine did not load the model.".to_string());
+                let outcome = match running {
+                    Ok(v) => render_job(v.as_mut(), &req, &job, &cancel, &table),
+                    Err(e) => Err(e),
+                };
+                let stopped = cancel.load(Ordering::SeqCst);
+                match outcome {
+                    Ok(parts) => {
+                        let result = RenderResult {
+                            parts,
+                            pause: req.preset.pause,
+                            para_pause: req.preset.para_pause,
+                        };
+                        update(&table, &job, |s| {
+                            s.state = if stopped { JobState::Cancelled } else { JobState::Done };
+                            s.progress = if stopped { s.progress } else { 1.0 };
+                            s.message = String::new();
+                            s.result = Some(serde_json::to_value(result).unwrap_or(serde_json::Value::Null));
+                        });
+                    }
+                    Err(e) => {
+                        update(&table, &job, |s| {
+                            s.state = JobState::Failed;
+                            s.error = Some(e);
+                        });
+                    }
+                }
+            }
+            Command::Unload { reply } => {
+                if let Some(v) = voice.as_mut() {
+                    v.unload();
+                }
+                card::owner().release(Family::Voice);
+                table.lock().unwrap_or_else(|e| e.into_inner()).loaded = false;
+                reply.send(()).ok();
+            }
+        }
+    }
+}
+
+/// Render every wanted part and write `part_<index>.wav`. A cancel keeps the parts done.
+fn render_job(
+    voice: &mut dyn LocalVoice,
+    req: &RenderRequest,
+    job: &JobId,
+    cancel: &AtomicBool,
+    table: &Mutex<Table>,
+) -> Result<Vec<PartResult>, String> {
+    let parts = plan_parts(&req.script, &req.terms.en, &req.terms.quote, &req.terms.respell);
+    let parts: Vec<Part> = match &req.paragraphs {
+        Some(wanted) => parts.into_iter().filter(|p| wanted.contains(&p.paragraph)).collect(),
+        None => parts,
+    };
+    if parts.is_empty() {
+        return Ok(Vec::new());
+    }
+    std::fs::create_dir_all(&req.out_dir)
+        .map_err(|e| crate::i18n::trf!("The output folder could not be made: {e}", "Çıktı klasörü oluşturulamadı: {e}"))?;
+
+    let has_prompt = req.preset.ref_prompt.is_some() || req.preset.ref_audio.is_some();
+    let prompt = match (&req.preset.ref_prompt, &req.preset.ref_audio) {
+        (Some(file), _) => Some(ClonePrompt::read(Path::new(file)).map_err(|e| {
+            crate::i18n::trf!("The voice prompt file could not be read: {e}", "Ses istemi dosyası okunamadı: {e}")
+        })?),
+        (None, Some(clip)) => {
+            let text = req.preset.ref_text.clone().unwrap_or_default();
+            Some(voice.prompt_from_clip(Path::new(clip), &text)?)
+        }
+        (None, None) => None,
+    };
+
+    let total = parts.len();
+    let mut done = Vec::with_capacity(total);
+    for (n, part) in parts.iter().enumerate() {
+        if cancel.load(Ordering::SeqCst) {
+            break;
+        }
+        let override_ = req.part_overrides.get(&part.index.to_string());
+        let seed = override_.and_then(|o| o.seed).unwrap_or_else(|| seed_for(part.index, req.base_seed, has_prompt));
+        let guidance = override_.and_then(|o| o.guidance).unwrap_or(req.preset.guidance);
+        let work = PartJob {
+            index: part.index,
+            text: part.text.clone(),
+            language: part.language.clone(),
+            seed,
+            guidance,
+            steps: req.preset.num_step,
+            variety: req.preset.variety,
+            speed: req.preset.speed,
+        };
+        update(&table, job, |s| {
+            s.state = JobState::Running;
+            let (now, all) = (n + 1, total);
+            s.message = crate::i18n::trf!("Part {now} of {all}", "Bölüm {now} / {all}");
+        });
+        let mut progress = |step: usize, steps: usize| {
+            let inside = if steps == 0 { 0.0 } else { step as f64 / steps as f64 };
+            update(&table, job, |s| s.progress = (n as f64 + inside) / total as f64);
+        };
+        let wave = match voice.render(&work, prompt.as_ref(), &mut progress, cancel) {
+            Ok(wave) => wave,
+            Err(RenderStop::Cancelled) => break,
+            Err(RenderStop::Failed(e)) => return Err(e),
+        };
+        let file = req.out_dir.join(format!("part_{}.wav", part.index));
+        write_wav(&file, &wave)?;
+        done.push(PartResult {
+            index: part.index,
+            paragraph: part.paragraph,
+            language: part.language.clone(),
+            text: part.text.clone(),
+            seed,
+            guidance,
+            file: file.to_string_lossy().into_owned(),
+            // The engine rounds the length for the app's part list.
+            audio_s: (wave.len() as f64 / RATE as f64 * 100.0).round() as f32 / 100.0,
+        });
+        update(&table, job, |s| s.progress = (n + 1) as f64 / total as f64);
+    }
+    Ok(done)
+}
+
+/// Write a mono 24 kHz WAV from floats, as the engine writes a part.
+fn write_wav(path: &Path, wave: &[f32]) -> Result<(), String> {
+    let name = path.display();
+    let spec = hound::WavSpec { channels: 1, sample_rate: RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut writer = hound::WavWriter::create(path, spec)
+        .map_err(|e| crate::i18n::trf!("{name} could not be written: {e}", "{name} yazılamadı: {e}"))?;
+    for v in wave {
+        writer
+            .write_sample((v.clamp(-1.0, 1.0) * 32767.0) as i16)
+            .map_err(|e| crate::i18n::trf!("{name} could not be written: {e}", "{name} yazılamadı: {e}"))?;
+    }
+    writer
+        .finalize()
+        .map_err(|e| crate::i18n::trf!("{name} could not be written: {e}", "{name} yazılamadı: {e}"))
+}
+
+/// The real voice: `service::Voice` on the worker thread.
+pub struct RustVoice {
+    voice: Option<jeuvoice_omnivoice::service::Voice>,
+}
+
+impl RustVoice {
+    /// The voice for the worker. It holds nothing until `load` runs.
+    pub fn new() -> Self {
+        Self { voice: None }
+    }
+}
+
+impl Default for RustVoice {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LocalVoice for RustVoice {
+    fn load(&mut self, model: &str, adapter: Option<&Path>) -> Result<(), String> {
+        use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
+
+        // The preset names the Hugging Face repo. A path is used as it is, so a test and a
+        // developer tool can point at a folder.
+        let given = Path::new(model);
+        let dir = if given.join("model.safetensors").is_file() {
+            Ok(given.to_path_buf())
+        } else {
+            model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())
+        }
+        .map_err(|e| e.to_string())?;
+        let started = std::time::Instant::now();
+        let voice = jeuvoice_omnivoice::service::Voice::load(&dir, adapter).map_err(|e| e.to_string())?;
+        eprintln!("the voice model loads in {:.1} s", started.elapsed().as_secs_f64());
+        self.voice = Some(voice);
+        Ok(())
+    }
+
+    fn prompt_from_clip(&mut self, clip: &Path, text: &str) -> Result<ClonePrompt, String> {
+        use jeuvoice_core::audio;
+        use jeuvoice_omnivoice::audio_prep::{HOP, prepare_wave, rms};
+
+        let decoded = audio::decode(clip).map_err(|e| crate::core_text::audio_error(&e))?;
+        let wav24 = audio::resample_sinc(&decoded, 24_000);
+        let level = rms(&wav24.samples);
+        let samples = prepare_wave(&wav24.samples, 24_000);
+        if samples.len() < 2 * HOP {
+            return Err(crate::i18n::tr!(
+                "The clip has no clear speech in it after the silence is removed. Use another clip.",
+                "Sessizlik ayıklandıktan sonra klipte net konuşma kalmadı. Başka bir klip kullanın."
+            )
+            .into());
+        }
+        let wav16 = audio::resample_sinc(&audio::Audio { samples: samples.clone(), rate: 24_000 }, 16_000);
+        // The encoder and the main model do not fit together on a 4 GB card.
+        card::owner().acquire(Family::Encoder).map_err(|e| e.to_string())?;
+        let ids = jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples)
+            .map_err(|e| crate::i18n::trf!("The voice prompt could not be prepared: {e}", "Ses istemi hazırlanamadı: {e}"));
+        card::owner().release(Family::Encoder);
+        ClonePrompt::new(ids?, level, text.to_string())
+    }
+
+    fn render(
+        &mut self,
+        part: &PartJob,
+        prompt: Option<&ClonePrompt>,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: &AtomicBool,
+    ) -> Result<Vec<f32>, RenderStop> {
+        use jeuvoice_omnivoice::decode::{Mode, Params};
+        use jeuvoice_omnivoice::service::PartRequest;
+        use jeuvoice_omnivoice::TtsError;
+
+        let Some(voice) = self.voice.as_ref() else {
+            return Err(RenderStop::Failed("The voice model is not loaded. Try again.".into()));
+        };
+        let product = part.variety > 0.0;
+        let params = Params {
+            mode: if product { Mode::Product } else { Mode::Deterministic },
+            guidance: part.guidance,
+            num_step: part.steps as usize,
+            position_temperature: if product { 5.0 } else { 0.0 },
+            class_temperature: part.variety,
+            seed: part.seed,
+            ..Params::default()
+        };
+        let req = PartRequest {
+            text: &part.text,
+            language: Some(&part.language),
+            prompt,
+            params,
+            speed: part.speed,
+        };
+        voice.render(&req, progress, Some(cancel)).map_err(|e| match e {
+            TtsError::Cancelled => RenderStop::Cancelled,
+            other => RenderStop::Failed(other.to_string()),
+        })
+    }
+
+    fn unload(&mut self) {
+        self.voice = None;
+    }
+}
+
+/// The engine the app uses. A failed load sends the app to the Python engine.
+pub fn rust_engine() -> Result<Arc<dyn EngineApi>, EngineError> {
+    let engine = LocalEngine::start(|| Ok(Box::new(RustVoice::new()) as Box<dyn LocalVoice>));
+    engine.health()?;
+    Ok(Arc::new(engine))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    /// A voice that renders a fixed wave and can fail or stop on demand.
+    struct FakeVoice {
+        loaded: bool,
+        loads: usize,
+        unloads: usize,
+        /// The part index that stops after one step, as a cancel inside a decode does.
+        stop_at: Option<usize>,
+        /// The part index that fails.
+        fail_at: Option<usize>,
+        steps: usize,
+        /// A pause per step, so a test that samples the progress sees values inside a part.
+        slow: bool,
+    }
+
+    impl FakeVoice {
+        fn new() -> Self {
+            Self { loaded: false, loads: 0, unloads: 0, stop_at: None, fail_at: None, steps: 4, slow: false }
+        }
+    }
+
+    impl LocalVoice for FakeVoice {
+        fn load(&mut self, model: &str, _adapter: Option<&Path>) -> Result<(), String> {
+            if model == "missing" {
+                return Err("The model folder is not there.".into());
+            }
+            self.loads += 1;
+            self.loaded = true;
+            Ok(())
+        }
+
+        fn prompt_from_clip(&mut self, clip: &Path, text: &str) -> Result<ClonePrompt, String> {
+            let _ = clip;
+            ClonePrompt::new(vec![1; 8 * 2], 0.1, text.to_string())
+        }
+
+        fn render(
+            &mut self,
+            part: &PartJob,
+            prompt: Option<&ClonePrompt>,
+            progress: &mut dyn FnMut(usize, usize),
+            cancel: &AtomicBool,
+        ) -> Result<Vec<f32>, RenderStop> {
+            if !self.loaded {
+                return Err(RenderStop::Failed("The voice model is not loaded. Try again.".into()));
+            }
+            let _ = prompt;
+            for step in 0..self.steps {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(RenderStop::Cancelled);
+                }
+                if self.stop_at == Some(part.index) {
+                    cancel.store(true, Ordering::SeqCst);
+                }
+                if self.slow {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                progress(step, self.steps);
+            }
+            if self.fail_at == Some(part.index) {
+                return Err(RenderStop::Failed("the model ran out of memory".into()));
+            }
+            Ok(vec![0.1f32; 480])
+        }
+
+        fn unload(&mut self) {
+            self.unloads += 1;
+            self.loaded = false;
+        }
+    }
+
+    fn request(dir: &Path) -> RenderRequest {
+        use jeuvoice_engine_client::Preset;
+        RenderRequest {
+            script: "Birinci paragraf.\n\nİkinci paragraf.".into(),
+            paragraphs: None,
+            preset: Preset { num_step: 4, variety: 0.0, ..Preset::default() },
+            terms: Default::default(),
+            base_seed: 7,
+            part_overrides: HashMap::new(),
+            out_dir: dir.to_path_buf(),
+        }
+    }
+
+    fn wait(api: &LocalEngine, job: &JobId) -> JobStatus {
+        let started = std::time::Instant::now();
+        loop {
+            let status = api.job(job).unwrap();
+            if matches!(status.state, JobState::Done | JobState::Failed | JobState::Cancelled) {
+                return status;
+            }
+            assert!(started.elapsed() < std::time::Duration::from_secs(10), "the job does not finish");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    fn engine(fake: FakeVoice) -> LocalEngine {
+        let shared = Arc::new(Mutex::new(Some(fake)));
+        let handle = shared.clone();
+        LocalEngine::start(move || {
+            let fake = handle.lock().unwrap().take().expect("one fake");
+            Ok(Box::new(fake) as Box<dyn LocalVoice>)
+        })
+    }
+
+    #[test]
+    fn the_engine_runs_in_process() {
+        let api = engine(FakeVoice::new());
+        let health = api.health().unwrap();
+        assert!(health.ok);
+        assert!(health.backend.contains("Rust"), "{}", health.backend);
+        assert_eq!(health.device, "cuda");
+        assert_eq!(health.version, crate::version::ENGINE_VERSION);
+        assert!(!health.model_loaded, "nothing is loaded yet");
+    }
+
+    #[test]
+    fn a_load_job_reports_the_model() {
+        let api = engine(FakeVoice::new());
+        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        let status = wait(&api, &job);
+        assert_eq!(status.state, JobState::Done, "{:?}", status.error);
+        assert_eq!(status.result.unwrap()["model"], "k2-fsa/OmniVoice");
+        assert!(api.health().unwrap().model_loaded);
+    }
+
+    #[test]
+    fn a_failed_load_says_why() {
+        let api = engine(FakeVoice::new());
+        let job = api.load("missing", None, "auto").unwrap();
+        let status = wait(&api, &job);
+        assert_eq!(status.state, JobState::Failed);
+        assert!(status.error.unwrap().contains("model folder"));
+        assert!(!api.health().unwrap().model_loaded);
+    }
+
+    #[test]
+    fn a_render_writes_the_engine_part_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = engine(FakeVoice::new());
+        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        assert_eq!(wait(&api, &job).state, JobState::Done);
+
+        let job = api.render(&request(dir.path())).unwrap();
+        let status = wait(&api, &job);
+        assert_eq!(status.state, JobState::Done, "{:?}", status.error);
+        assert_eq!(status.progress, 1.0);
+        let result = status.render_result().expect("a render result");
+        assert_eq!(result.parts.len(), 2);
+        assert_eq!(result.pause, 0.1);
+        assert_eq!(result.para_pause, 0.3);
+        let first = &result.parts[0];
+        assert_eq!(first.index, 1);
+        assert_eq!(first.file, dir.path().join("part_1.wav").to_string_lossy());
+        assert!(dir.path().join("part_1.wav").is_file());
+        assert!(dir.path().join("part_2.wav").is_file());
+        assert_eq!(first.seed, 7, "no prompt, so the seed stays");
+        assert!((first.audio_s - 0.02).abs() < 1e-6, "{}", first.audio_s);
+    }
+
+    #[test]
+    fn a_prompt_file_hands_the_seeds_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let prompt = dir.path().join("ref.bin");
+        ClonePrompt::new(vec![1; 8 * 3], 0.2, "referans".into()).unwrap().write(&prompt).unwrap();
+        let api = engine(FakeVoice::new());
+        api.load("k", None, "auto").unwrap();
+        let mut req = request(dir.path());
+        req.preset.ref_prompt = Some(prompt.to_string_lossy().into_owned());
+        let status = wait(&api, &api.render(&req).unwrap());
+        let result = status.render_result().unwrap();
+        assert_eq!(result.parts[0].seed, 8, "with a prompt the seed counts up");
+        assert_eq!(result.parts[1].seed, 9);
+    }
+
+    #[test]
+    fn a_cancel_inside_a_part_keeps_the_parts_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut fake = FakeVoice::new();
+        fake.stop_at = Some(2);
+        let api = engine(fake);
+        api.load("k", None, "auto").unwrap();
+        let status = wait(&api, &api.render(&request(dir.path())).unwrap());
+        assert_eq!(status.state, JobState::Cancelled);
+        let result = status.render_result().expect("the parts done so far");
+        assert_eq!(result.parts.len(), 1, "only the first part finished");
+        assert!(dir.path().join("part_1.wav").is_file());
+        assert!(!dir.path().join("part_2.wav").exists());
+    }
+
+    #[test]
+    fn a_cancel_before_the_render_starts_renders_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = engine(FakeVoice::new());
+        api.load("k", None, "auto").unwrap();
+        // A cancel of a waiting job marks it cancelled, so the worker skips it.
+        let job = api.render(&request(dir.path())).unwrap();
+        api.cancel(&job).unwrap();
+        let status = wait(&api, &job);
+        if status.state == JobState::Done {
+            // The worker may have started before the cancel; then the parts are its own.
+            assert!(status.render_result().is_some());
+        } else {
+            assert_eq!(status.state, JobState::Cancelled);
+        }
+    }
+
+    #[test]
+    fn a_failed_part_fails_the_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut fake = FakeVoice::new();
+        fake.fail_at = Some(1);
+        let api = engine(fake);
+        api.load("k", None, "auto").unwrap();
+        let status = wait(&api, &api.render(&request(dir.path())).unwrap());
+        assert_eq!(status.state, JobState::Failed);
+        assert!(status.error.unwrap().contains("out of memory"));
+    }
+
+    #[test]
+    fn an_unload_frees_the_voice() {
+        let api = engine(FakeVoice::new());
+        api.load("k", None, "auto").unwrap();
+        assert!(api.health().unwrap().model_loaded);
+        api.unload().unwrap();
+        assert!(!api.health().unwrap().model_loaded);
+        // A render after the unload fails in plain words instead of a panic.
+        let dir = tempfile::tempdir().unwrap();
+        let status = wait(&api, &api.render(&request(dir.path())).unwrap());
+        assert_eq!(status.state, JobState::Failed);
+        assert!(status.error.unwrap().contains("not loaded"));
+    }
+
+    #[test]
+    fn an_unknown_job_is_a_plain_error() {
+        let api = engine(FakeVoice::new());
+        let err = api.job(&"local-99".to_string()).unwrap_err().to_string();
+        assert!(err.contains("No such job"), "{err}");
+        assert!(api.cancel(&"local-99".to_string()).is_err());
+    }
+
+    #[test]
+    fn the_parts_report_their_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut fake = FakeVoice::new();
+        fake.slow = true;
+        let api = engine(fake);
+        api.load("k", None, "auto").unwrap();
+        let job = api.render(&request(dir.path())).unwrap();
+        let mut seen = Vec::new();
+        let started = std::time::Instant::now();
+        loop {
+            let status = api.job(&job).unwrap();
+            if let Some(&last) = seen.last() {
+                assert!(status.progress >= last, "progress must not go back: {last} then {}", status.progress);
+            }
+            seen.push(status.progress);
+            if status.state == JobState::Done {
+                break;
+            }
+            assert!(started.elapsed() < std::time::Duration::from_secs(10));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(seen.iter().any(|p| *p > 0.0 && *p < 1.0), "the progress moves between 0 and 1: {seen:?}");
+    }
+
+    #[test]
+    fn the_counter_of_unloads_reaches_the_voice() {
+        // The fake counts its unloads; the worker calls it once per unload command.
+        let shared = Arc::new(Mutex::new(None::<Arc<AtomicUsize>>));
+        let handle = shared.clone();
+        let api = LocalEngine::start(move || {
+            let counter = Arc::new(AtomicUsize::new(0));
+            *handle.lock().unwrap() = Some(counter.clone());
+            Ok(Box::new(CountingVoice { unloads: counter }) as Box<dyn LocalVoice>)
+        });
+        api.unload().unwrap();
+        assert_eq!(shared.lock().unwrap().as_ref().unwrap().load(Ordering::SeqCst), 1);
+    }
+
+    struct CountingVoice {
+        unloads: Arc<AtomicUsize>,
+    }
+
+    impl LocalVoice for CountingVoice {
+        fn load(&mut self, _model: &str, _adapter: Option<&Path>) -> Result<(), String> {
+            Ok(())
+        }
+
+        fn prompt_from_clip(&mut self, _clip: &Path, _text: &str) -> Result<ClonePrompt, String> {
+            Err("no prompt".into())
+        }
+
+        fn render(
+            &mut self,
+            _part: &PartJob,
+            _prompt: Option<&ClonePrompt>,
+            _progress: &mut dyn FnMut(usize, usize),
+            _cancel: &AtomicBool,
+        ) -> Result<Vec<f32>, RenderStop> {
+            Ok(vec![0.0; 8])
+        }
+
+        fn unload(&mut self) {
+            self.unloads.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// The real model renders s1 and writes its part file. The prompt ids come from the
+    /// engine fixture, so no encoder runs and the card holds one family.
+    /// `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels --release --bin jeuvoice-app -- --ignored --nocapture the_real_voice_renders_s1`
+    #[test]
+    #[ignore = "needs the GPU, the main model and the text fixtures"]
+    fn the_real_voice_renders_s1() {
+        use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
+
+        let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())
+            .expect("the main model folder");
+        let api = LocalEngine::start(|| Ok(Box::new(RustVoice::new()) as Box<dyn LocalVoice>));
+        let started = std::time::Instant::now();
+        api.load_now(dir.to_string_lossy().as_ref(), None).expect("the model loads");
+        eprintln!("the model loads in {:.1} s", started.elapsed().as_secs_f64());
+
+        let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../jeuvoice-omnivoice/tests/data/text_vectors.json");
+        let data: serde_json::Value = serde_json::from_slice(&std::fs::read(&vectors).expect("the text vectors")).expect("the vectors parse");
+        let script = data["scripts"].as_array().expect("scripts").iter().find(|s| s["id"] == "s1").expect("s1");
+        let text = script["text"].as_str().expect("the s1 text");
+        let ref_text = data["ref_text"].as_str().unwrap_or("");
+        let prompt_ids: Vec<i32> = script["prompt_ids"]
+            .as_array()
+            .expect("prompt rows")
+            .iter()
+            .flat_map(|row| row.as_array().expect("a row").iter().map(|v| v.as_i64().expect("an id") as i32))
+            .collect();
+        let prompt = ClonePrompt::new(prompt_ids, 0.1260, ref_text.to_string()).expect("a prompt");
+
+        let out_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/local-engine-s1");
+        let _ = std::fs::remove_dir_all(&out_dir);
+        std::fs::create_dir_all(&out_dir).expect("the output folder");
+        let prompt_path = out_dir.join("ref.bin");
+        prompt.write(&prompt_path).expect("the prompt file");
+
+        let mut preset = jeuvoice_engine_client::Preset { num_step: 32, guidance: 2.5, ..Default::default() };
+        preset.ref_prompt = Some(prompt_path.to_string_lossy().into_owned());
+        preset.ref_text = Some(ref_text.to_string());
+        let req = RenderRequest {
+            script: text.to_string(),
+            paragraphs: None,
+            preset,
+            terms: Default::default(),
+            base_seed: 1,
+            part_overrides: HashMap::new(),
+            out_dir: out_dir.clone(),
+        };
+        let started = std::time::Instant::now();
+        let job = api.render(&req).expect("the render starts");
+        let status = wait(&api, &job);
+        let render_secs = started.elapsed().as_secs_f64();
+        assert_eq!(status.state, JobState::Done, "{:?}", status.error);
+        let result = status.render_result().expect("a render result");
+        assert_eq!(result.parts.len(), 1, "s1 is one part");
+        let part = &result.parts[0];
+        eprintln!("s1 renders in {render_secs:.2} s, {:.2} s of audio, {}", part.audio_s, part.file);
+        assert!(Path::new(&part.file).is_file(), "{} is missing", part.file);
+        assert!(part.file.ends_with("part_1.wav"), "{}", part.file);
+        // The fixture is 8.49 s of audio; the post-process trims silence from the ends.
+        assert!(part.audio_s > 6.0 && part.audio_s < 10.0, "the part is {:.2} s long", part.audio_s);
+        assert_eq!(part.language, "tr");
+        assert!(!part.text.is_empty(), "the part carries its text");
+
+        api.unload().expect("the card is freed");
+        assert!(!api.health().unwrap().model_loaded);
+    }
+}

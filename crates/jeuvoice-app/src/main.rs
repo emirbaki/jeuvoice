@@ -32,6 +32,7 @@ use std::sync::{Arc, Mutex};
 use jeuvoice_core::transcript::Transcript;
 use jeuvoice_whisper::{TranscribeOptions, Transcriber, WhisperError, WhisperRs, download_model, model_path};
 use rune::AppSpec;
+use services::card::{CardFamily, Family};
 use settings::Settings;
 use services::speech::EnsureModel;
 use state::{App, Deps, ModelHost};
@@ -128,6 +129,23 @@ impl ModelHost for LazyWhisper {
     }
 }
 
+/// Whisper as one model family of the card owner. A voice render unloads it first, because the
+/// two models do not fit together on a 4 GB card.
+impl CardFamily for LazyWhisper {
+    fn family(&self) -> Family {
+        Family::Whisper
+    }
+
+    fn holds_card(&self) -> bool {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| l.on_gpu == Some(true))
+    }
+
+    fn unload(&self) -> Result<(), String> {
+        ModelHost::unload(self);
+        Ok(())
+    }
+}
+
 /// Download the model if it is missing. It reports progress only while it downloads. One
 /// download runs at a time: a second caller waits, then finds the file.
 fn ensure_model() -> EnsureModel {
@@ -154,6 +172,10 @@ fn init() -> App {
         let _ = jeuvoice_core::preset::install_default_presets(&paths.assets, &presets);
     }
     let whisper = Arc::new(LazyWhisper::default());
+    // One model family on the card at a time: the card owner unloads Whisper before a voice
+    // render loads the main model, and the encoder before either of them.
+    services::card::owner().register(whisper.clone());
+    services::clone_prompt::register_card_family();
     App::new(Deps {
         transcriber: whisper.clone(),
         ensure_model: Some(ensure_model()),
