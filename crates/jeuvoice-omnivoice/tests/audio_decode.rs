@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use jeuvoice_gpu::blas::Blas;
 use jeuvoice_gpu::{Arena, ArenaPlan, Gpu};
-use jeuvoice_omnivoice::audio_decode::{AudioBuffers, decode_wave, rvq_and_fc2};
+use jeuvoice_omnivoice::audio_decode::{AudioBuffers, decode_wave, post_process, rvq_and_fc2};
 use jeuvoice_omnivoice::audio_weights::AudioWeights;
 use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 
@@ -25,6 +25,18 @@ fn reference(path: &str) -> HashMap<String, Vec<f32>> {
         out.insert(name.to_string(), v);
     }
     out
+}
+
+#[test]
+fn post_process_normalises_fades_and_pads() {
+    let wave: Vec<f32> = (0..4800).map(|i| f32::sin(i as f32 * 0.01)).collect();
+    let out = post_process(&wave);
+    assert_eq!(out.len(), wave.len() + 4800, "0.1 s of silence on each side");
+    assert!(out[..2400].iter().all(|v| *v == 0.0), "the leading pad is silent");
+    assert!(out[out.len() - 2400..].iter().all(|v| *v == 0.0), "the trailing pad is silent");
+    assert_eq!(out[2400], 0.0, "the fade starts at zero");
+    let peak = out.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    assert!(peak <= 0.5 && peak > 0.4, "the peak after the fade is {peak}");
 }
 
 #[test]

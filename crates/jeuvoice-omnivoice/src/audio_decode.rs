@@ -69,6 +69,28 @@ pub fn rvq_and_fc2(
     Ok(())
 }
 
+/// Normalise the peak to 0.5, fade the two edges and pad both sides with 0.1 s of silence.
+/// This is the part of the engine's `_post_process_audio` that does not need the voice prompt.
+pub fn post_process(wave: &[f32]) -> Vec<f32> {
+    const FADE: usize = 2400; // 0.1 s at 24 kHz
+    let peak = wave.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    let mut body: Vec<f32> = if peak > 1e-6 {
+        wave.iter().map(|v| v / peak * 0.5).collect()
+    } else {
+        wave.to_vec()
+    };
+    let k = FADE.min(body.len() / 2);
+    let n = body.len();
+    for i in 0..k {
+        let gain = i as f32 / k as f32;
+        body[i] *= gain;
+        body[n - 1 - i] *= gain;
+    }
+    let mut out = vec![0.0f32; body.len() + 2 * FADE];
+    out[FADE..FADE + body.len()].copy_from_slice(&body);
+    out
+}
+
 fn check_tokens(tokens: &[i32], t: usize) -> Result<()> {
     if tokens.len() != 8 * t {
         return Err(TtsError::Render(format!("the decoder needs {} token ids, got {}", 8 * t, tokens.len())));
@@ -159,13 +181,11 @@ pub fn decode_wave(gpu: &Gpu, blas: &Blas, w: &AudioWeights, tokens: &[i32], t: 
 
         snake(gpu, &arena, &x, &w.arena, &alpha(w, &format!("{base}.snake1.alpha"), cin))?;
         if b == 0 {
-            let sn = arena.download::<half::f16>(&gpu, &x)?;
         }
         fill_f16(gpu, &arena, &up, 0.0)?;
         conv_transpose_scatter(gpu, &arena, &x, &up, tin, cin, stride, pad, lout)?;
         gemm(gpu, blas, w, &format!("{base}.conv_t1.weight_t"), &up, &arena, &cur, co, lout, cin * 2 * stride)?;
         bias_add_rows(gpu, &arena, &cur, &w.arena, w.get(&format!("{base}.conv_t1.bias")))?;
-        let ct = arena.download::<half::f16>(&gpu, &cur)?;
         if b == 0 {
         }
 
@@ -184,7 +204,6 @@ pub fn decode_wave(gpu: &Gpu, blas: &Blas, w: &AudioWeights, tokens: &[i32], t: 
             gemm(gpu, blas, w, &format!("{u}.conv2.weight"), &tmp, &arena, &active, co, lout, co)?;
             bias_add_rows(gpu, &arena, &active, &w.arena, w.get(&format!("{u}.conv2.bias")))?;
             add_into(gpu, &arena, &other, &active)?;
-            let un = arena.download::<half::f16>(&gpu, &other)?;
             std::mem::swap(&mut active, &mut other);
         }
         h = arena.download::<half::f16>(&gpu, &active)?;

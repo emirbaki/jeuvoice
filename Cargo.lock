@@ -2098,6 +2098,7 @@ version = "0.0.1"
 dependencies = [
  "fancy-regex",
  "half",
+ "hound",
  "jeuvoice-gpu",
  "safetensors",
  "serde_json",

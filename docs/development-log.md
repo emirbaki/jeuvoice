@@ -1309,3 +1309,9 @@ Bench at the first block shape: im2col 31.2 us at 196.8 GB/s, transposed scatter
 Two errors were found before the waveform matched. The first was the residual buffer: the unit input and its output shared a tensor, so the residual add doubled the input. Two alternating buffers fix it. The second was the `ConvTranspose1d` weight layout. PyTorch stores it as `[in, out, k]`, unlike `Conv1d`'s `[out, in, k]`. The loader now derives a transposed weight per block. Before that fix the waveform had zero correlation with the reference; after it the correlation is 1.0000.
 
 Against the engine fp32 fixture: max abs 0.0037, mean 0.00009, reference peak 0.96. That is under 1% of the peak. RVQ and fc2 keep their earlier bounds. The engine fp16 decoder is NaN, so fp32 is the only comparison.
+
+### Phase 3, Task 7: WAV output (2026-11-26)
+
+`post_process` now normalises the peak to 0.5, fades 0.1 s at both edges and pads 0.1 s of silence on each side. A pure test checks the padding, the fade start and the peak. The engine's `remove_silence` step is not ported yet. It needs pydub's threshold segmentation, and a threshold trim would change the length of the output.
+
+`examples/render_wav.rs` reads the little-endian i32 token file that `render_tokens` writes, decodes it, post-processes it and writes a 16-bit 24 kHz mono WAV. A full run on the s1 fixture token file produced 210240 samples, 8.76 s, in 0.32 s of decode time. The app-facing contract stays the same: the Voice tab already reads 24 kHz part WAVs.
