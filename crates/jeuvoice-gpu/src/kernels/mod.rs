@@ -3394,8 +3394,9 @@ pub mod device {
             }
             wi += 1;
         }
-        let y = acc * 0.5 * (1.0 + libm::tanhf(0.79788456 * (acc + 0.044715 * acc * acc * acc)));
-        // SAFETY: p < time-1, so the output index is inside row `c`.
+        // HuBERT uses the exact erf GELU, not the tanh approximation.
+        let y = gelu(acc);
+        // SAFETY: p < time, so the output index is inside row `c`.
         unsafe { *out.add(c * time + p) = y as f16 };
     }
 
@@ -3501,8 +3502,7 @@ pub mod device {
             // SAFETY: p < time, so the index is inside row `c` of `x`.
             unsafe {
                 let v = (*x.add(base + p) as f32 - mean) * inv;
-                let y = v * g + b;
-                *x.add(base + p) = (y * 0.5 * (1.0 + libm::tanhf(0.79788456 * (y + 0.044715 * y * y * y)))) as f16;
+                *x.add(base + p) = gelu(v * g + b) as f16;
             }
             p += 256;
         }

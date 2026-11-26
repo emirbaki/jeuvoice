@@ -64,10 +64,10 @@ fn position_conv_matches_the_cpu_reference() {
                     }
                 }
             }
-            let y = acc as f32;
-            let gelu = y * 0.5 * (1.0 + (0.7978845608028654 * (y + 0.044715 * y * y * y)).tanh());
-            let want = f16::from_f32(gelu).to_f32();
-            assert!((got[c * time + p].to_f32() - want).abs() < 0.01, "c {c} p {p}: {} vs {want}", got[c * time + p].to_f32());
+            let y = acc;
+            let gelu = 0.5 * y * (1.0 + libm::erf(y / std::f64::consts::SQRT_2));
+            let want = f16::from_f32(gelu as f32).to_f32();
+            assert!((got[c * time + p].to_f32() - want).abs() < 1e-3, "c {c} p {p}: {} vs {want}", got[c * time + p].to_f32());
         }
     }
 }
@@ -120,9 +120,9 @@ fn groupnorm_gelu_matches_the_cpu_reference() {
         let inv = 1.0 / (var + eps).sqrt();
         for p in 0..time {
             let y = (row[p] - mean) * inv * weight[c] as f64 + bias[c] as f64;
-            let gelu = y * 0.5 * (1.0 + (0.7978845608028654 * (y + 0.044715 * y * y * y)).tanh());
+            let gelu = 0.5 * y * (1.0 + libm::erf(y / std::f64::consts::SQRT_2));
             let want = gelu as f32;
-            assert!((got[c * time + p].to_f32() - want).abs() < 2e-3, "c {c} p {p}: {} vs {want}", got[c * time + p].to_f32());
+            assert!((got[c * time + p].to_f32() - want).abs() < 5e-4, "c {c} p {p}: {} vs {want}", got[c * time + p].to_f32());
         }
     }
 }
