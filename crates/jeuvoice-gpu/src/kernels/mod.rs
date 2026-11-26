@@ -3350,6 +3350,115 @@ pub mod device {
         }
     }
 
+    /// Generic Conv1d im2col: `cols[(ic·k + j)·tout + p] = x[ic, p·stride - pad + j·dilation]`.
+    ///
+    /// `x` is `[cin, t]`, `cols` is `[cin·k, tout]`. The grid is `(cin, k, ceil(tout/256))`, so a
+    /// thread needs no integer division. Out-of-range source positions read zero.
+    ///
+    /// # Safety
+    /// `x` has `cin·t` values and `cols` has `cin·k·tout`. They do not overlap.
+    #[kernel]
+    pub unsafe fn conv1d_im2col_gen_f16(
+        x: *const f16,
+        cols: *mut f16,
+        t: usize,
+        tout: usize,
+        k: usize,
+        stride: usize,
+        pad: usize,
+        dilation: usize,
+    ) {
+        let ic = thread::blockIdx_x() as usize;
+        let j = thread::blockIdx_y() as usize;
+        let p = (thread::blockIdx_z() as usize) * 256 + thread::threadIdx_x() as usize;
+        if p >= tout {
+            return;
+        }
+        let base = p * stride;
+        let src = base + j * dilation;
+        // SAFETY: the destination is inside `cols`. The source is read only when its index is
+        // inside row `ic` of `x`.
+        unsafe {
+            *cols.add((ic * k + j) * tout + p) = if src >= pad && src - pad < t {
+                *x.add(ic * t + src - pad)
+            } else {
+                0.0 as f16
+            };
+        }
+    }
+
+    /// Per-channel GroupNorm over time with one group per channel, then GELU.
+    ///
+    /// `x` is `[channels, time]` F16. `weight` and `bias` are F32 with one value per channel.
+    /// The block covers one channel and reduces the whole time axis in two passes.
+    ///
+    /// # Safety
+    /// `x` has `channels·time` values; `weight` and `bias` have `channels`. They do not overlap.
+    #[kernel]
+    pub unsafe fn groupnorm_gelu_f16(
+        x: *mut f16,
+        weight: *const f32,
+        bias: *const f32,
+        channels: usize,
+        time: usize,
+        eps: f32,
+    ) {
+        static mut SUMS: SharedArray<f32, 8> = SharedArray::UNINIT;
+        static mut SQS: SharedArray<f32, 8> = SharedArray::UNINIT;
+        let c = thread::blockIdx_x() as usize;
+        let tid = thread::threadIdx_x() as usize;
+        if c >= channels {
+            return;
+        }
+        let base = c * time;
+        let mut sum = 0.0f32;
+        let mut sq = 0.0f32;
+        let mut p = tid;
+        while p < time {
+            // SAFETY: p < time, so the index is inside row `c` of `x`.
+            let v = unsafe { *x.add(base + p) } as f32;
+            sum += v;
+            sq += v * v;
+            p += 256;
+        }
+        let wsum = warp::reduce_sum_f32(sum);
+        let wsq = warp::reduce_sum_f32(sq);
+        if warp::lane_id() == 0 {
+            // SAFETY: one warp per slot, and the block has exactly 256 threads.
+            unsafe {
+                SUMS[tid / 32] = wsum;
+                SQS[tid / 32] = wsq;
+            }
+        }
+        thread::sync_threads();
+        let mut total = 0.0f32;
+        let mut total_sq = 0.0f32;
+        let mut i = 0;
+        while i < 8 {
+            // SAFETY: the barrier above separates these reads from the writes.
+            unsafe {
+                total += SUMS[i];
+                total_sq += SQS[i];
+            }
+            i += 1;
+        }
+        let mean = total / time as f32;
+        let var = (total_sq / time as f32 - mean * mean).max(0.0);
+        let inv = 1.0 / (var + eps).sqrt();
+        // SAFETY: c < channels, so the affine values exist.
+        let (g, b) = unsafe { (*weight.add(c), *bias.add(c)) };
+        let mut p = tid;
+        while p < time {
+            // SAFETY: p < time, so the index is inside row `c` of `x`.
+            unsafe {
+                let v = (*x.add(base + p) as f32 - mean) * inv;
+                let y = v * g + b;
+                *x.add(base + p) = (y * 0.5 * (1.0 + libm::tanhf(0.79788456 * (y + 0.044715 * y * y * y)))) as f16;
+            }
+            p += 256;
+        }
+    }
+
     /// Scatter the input of a transposed convolution into its im2col matrix.
     ///
     /// `x` is `[cin, t]`, `up` is `[cin·2·stride, lout]`, and output index `o = t·stride + k - pad`.

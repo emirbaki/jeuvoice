@@ -124,6 +124,86 @@ pub fn conv_transpose_scatter(
     Ok(())
 }
 
+/// Generic Conv1d im2col into `[cin·k, tout]`. Out-of-range taps read zero.
+#[allow(clippy::too_many_arguments)]
+pub fn conv1d_im2col_gen(
+    gpu: &Gpu,
+    arena: &Arena,
+    x: &Tensor,
+    cols: &Tensor,
+    t: usize,
+    tout: usize,
+    k: usize,
+    stride: usize,
+    pad: usize,
+    dilation: usize,
+) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F16, "conv1d_im2col_gen: x must be F16");
+    assert_eq!(cols.dtype, DType::F16, "conv1d_im2col_gen: cols must be F16");
+    let cin = x.shape()[0];
+    assert_eq!(x.shape(), &[cin, t], "conv1d_im2col_gen: x must be [cin, t]");
+    assert_eq!(cols.shape(), &[cin * k, tout], "conv1d_im2col_gen: cols shape");
+    if tout == 0 {
+        return Ok(());
+    }
+    let (x, cols) = (arena.slice::<half::f16>(x), arena.slice::<half::f16>(cols));
+    let cfg = LaunchConfig {
+        grid_dim: (grid_elems(cin), grid_elems(k), grid_elems(tout).div_ceil(256)),
+        block_dim: (256, 1, 1),
+        shared_mem_bytes: 0,
+    };
+    // SAFETY: every (channel, kernel offset, output position) has one owner thread. The kernel
+    // guards the tail and reads only inside `x` when the source is in range.
+    unsafe {
+        gpu.kernels()?.conv1d_im2col_gen_f16(
+            gpu.stream(), cfg, x.as_ptr().cast(), cols.as_mut_ptr().cast(), t, tout, k, stride, pad, dilation,
+        )
+    }?;
+    Ok(())
+}
+
+/// Per-channel GroupNorm over time with one group per channel, then GELU, in place.
+pub fn groupnorm_gelu(
+    gpu: &Gpu,
+    arena: &Arena,
+    x: &Tensor,
+    weight: &Tensor,
+    bias: &Tensor,
+    channels: usize,
+    time: usize,
+    eps: f32,
+) -> Result<(), GpuError> {
+    assert_eq!(x.dtype, DType::F16, "groupnorm_gelu: x must be F16");
+    assert_eq!(x.shape(), &[channels, time], "groupnorm_gelu: x shape");
+    assert_eq!(weight.dtype, DType::F32, "groupnorm_gelu: weight must be F32");
+    assert_eq!(bias.dtype, DType::F32, "groupnorm_gelu: bias must be F32");
+    assert_eq!(weight.shape(), &[channels], "groupnorm_gelu: weight shape");
+    assert_eq!(bias.shape(), &[channels], "groupnorm_gelu: bias shape");
+    if x.numel() == 0 {
+        return Ok(());
+    }
+    let (x, weight, bias) = (
+        arena.slice::<half::f16>(x),
+        arena.slice::<f32>(weight),
+        arena.slice::<f32>(bias),
+    );
+    let cfg = LaunchConfig { grid_dim: (grid_elems(channels), 1, 1), block_dim: (256, 1, 1), shared_mem_bytes: 0 };
+    // SAFETY: one block owns one channel. The affine tensors have one value per channel.
+    unsafe {
+        gpu.kernels()?.groupnorm_gelu_f16(
+            gpu.stream(),
+            cfg,
+            x.as_mut_ptr().cast(),
+            weight.as_ptr(),
+            bias.as_ptr(),
+            channels,
+            time,
+            eps,
+        )
+    }?;
+    Ok(())
+}
+
 /// In-place Snake activation of a `[rows, cols]` F16 tensor. `alpha` has one F32 value per
 /// row, which is the channel of a channels-first decoder tensor. The sine and the sum use F32
 /// and the result is rounded once on write.

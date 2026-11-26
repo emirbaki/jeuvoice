@@ -1331,3 +1331,11 @@ The first tool run failed because I called HuBERT a second time on features that
 The position convolution stores weight norm as `original0` and `original1`. `torch._weight_norm(v, g, 2)` normalises over the first two dimensions and keeps one scale per kernel position. A PyTorch probe gave the exact folded values; the Rust fold matches them within 2e-5.
 
 Three shape errors appeared before the load passed. The block Snake used the output channel count instead of the input count. Residual units in the DAC encoder run at the block input width, not the output width. The final `conv2.bias` has 256 values, not 2048. Each error named the tensor in the test output.
+
+### Phase 4, Task 3: HuBERT feature kernels (2026-11-26)
+
+The HuBERT feature extractor uses Conv1d layers with no padding. The seven kernel sizes are 10, 3, 3, 3, 3, 2, 2 and the strides are 5, 2, 2, 2, 2, 2, 2. Starting from 119360 samples at 16 kHz, the output length is 372, which matches the fixture. The first layer applies GroupNorm with one group per channel and GELU; the other six apply GELU only.
+
+Two new kernels cover those shapes. `conv1d_im2col_gen_f16` takes kernel size, stride, padding and dilation as arguments and builds `[cin·k, tout]` with a 3-D grid. `groupnorm_gelu_f16` gives one 256-thread block to each channel, reduces the time axis with two warp reductions, and applies the affine values and GELU in F32. A local `[f32; 512]` array would have spilled to local memory, so the two reductions use shared memory.
+
+Both have CPU f64 tests. Bench at the first layer: im2col 10.1 us at 94.2 GB/s, GroupNorm and GELU 497.6 us at 98.2 GB/s. The remaining HuBERT encoder and the semantic and acoustic feature stages come next.

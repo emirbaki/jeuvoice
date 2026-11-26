@@ -8,7 +8,7 @@ use jeuvoice_gpu::blas::{Blas, Op};
 use jeuvoice_gpu::ops::{
     AttnKind, ConvKind, DecodeAttnKind, ProbsOut, attention_decode_with, decode_split_scratch, GemmKind, LayerNormKind, SoftmaxKind, Width, attention, bias_gelu_with, conv1d, embed_one, embed_with, gemm_lesson, layernorm_with, rmsnorm, rmsnorm_naive,
     BidirScratch, RopeKind, SwigluKind, attention_bidir_grouped, attention_flash128, embed_audio_sum, product_topk, rmsnorm_rows, rmsnorm_rows_naive, rmsnorm_rows_warp, rope_with, softmax_rows_with, swiglu_strided, swiglu_with,
-    bias_add_rows, conv1d_im2col, conv_transpose_scatter, copy_f16, fill_f16, rvq_gather, snake,
+    bias_add_rows, conv1d_im2col, conv1d_im2col_gen, conv_transpose_scatter, copy_f16, fill_f16, groupnorm_gelu, rvq_gather, snake,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, GpuError};
 
@@ -213,6 +213,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     if "conv_transpose_scatter_f16".contains(&filter) {
         rows.push(bench_conv_transpose_scatter(&gpu, "conv_transpose_scatter_f16", 1024, 214, 8)?);
+    }
+    // HuBERT feature extractor kernels at the first layer: 512 channels of 23871 steps.
+    if "conv1d_im2col_gen_f16".contains(&filter) {
+        rows.push(bench_conv1d_im2col_gen(&gpu, "conv1d_im2col_gen_f16", 1, 119360, 23871, 10, 5, 0, 1)?);
+    }
+    if "groupnorm_gelu_f16".contains(&filter) {
+        rows.push(bench_groupnorm_gelu(&gpu, "groupnorm_gelu_f16", 512, 23871)?);
     }
     // Snake on the largest decoder buffer: 32 channels of 205440 samples.
     if "snake_f16".contains(&filter) {
@@ -722,6 +729,58 @@ fn bench_conv_transpose_scatter(gpu: &Gpu, name: &str, cin: usize, t: usize, str
         t: time,
         rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
         pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// Generic k10 stride-5 im2col on the first HuBERT layer.
+#[allow(clippy::too_many_arguments)]
+fn bench_conv1d_im2col_gen(
+    gpu: &Gpu,
+    name: &str,
+    cin: usize,
+    t: usize,
+    tout: usize,
+    k: usize,
+    stride: usize,
+    pad: usize,
+    dilation: usize,
+) -> Result<Row, GpuError> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[cin, t]);
+    let cols = plan.add(DType::F16, &[cin * k, tout]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.01); cin * t])?;
+    let time = time_on_stream(gpu, 3, 20, || {
+        conv1d_im2col_gen(gpu, &arena, &x, &cols, t, tout, k, stride, pad, dilation)
+    })?;
+    let bytes = (cin * k * tout * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{cin}x{t} k{k} s{stride}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// Per-channel GroupNorm and GELU on the first HuBERT layer output.
+fn bench_groupnorm_gelu(gpu: &Gpu, name: &str, channels: usize, time: usize) -> Result<Row, GpuError> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[channels, time]);
+    let w = plan.add(DType::F32, &[channels]);
+    let b = plan.add(DType::F32, &[channels]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.1); channels * time])?;
+    arena.upload(gpu, &w, &vec![1.0f32; channels])?;
+    arena.upload(gpu, &b, &vec![0.0f32; channels])?;
+    let t = time_on_stream(gpu, 3, 20, || groupnorm_gelu(gpu, &arena, &x, &w, &b, channels, time, 1e-5))?;
+    let bytes = (channels * time * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{channels}x{time}"),
+        t,
+        rate: (bytes as f64 / (t.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &t, gpu.info()),
     })
 }
 

@@ -2,7 +2,7 @@
 
 use half::f16;
 use jeuvoice_gpu::blas::{Blas, Op};
-use jeuvoice_gpu::ops::{bias_add_rows, conv1d_im2col, conv_transpose_scatter, rvq_gather};
+use jeuvoice_gpu::ops::{bias_add_rows, conv1d_im2col, conv1d_im2col_gen, conv_transpose_scatter, groupnorm_gelu, rvq_gather};
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu};
 
 #[test]
@@ -28,6 +28,61 @@ fn rvq_gather_matches_the_cpu_reference() {
                 let want = table[(q * codes + ids[q * t + pos] as usize) * dim + k];
                 assert_eq!(got[(q * dim + k) * t + pos], want, "pos {pos} q {q} k {k}");
             }
+        }
+    }
+}
+
+#[test]
+fn generic_im2col_matches_the_cpu_reference() {
+    let gpu = Gpu::open(0).unwrap();
+    let (cin, t, k, stride, pad, dilation, tout) = (2usize, 11usize, 3usize, 2usize, 1usize, 2usize, 5usize);
+    let x: Vec<f16> = (0..cin * t).map(|i| f16::from_f32((i % 17) as f32)).collect();
+    let mut plan = ArenaPlan::new();
+    let tx = plan.add(jeuvoice_gpu::DType::F16, &[cin, t]);
+    let cols = plan.add(jeuvoice_gpu::DType::F16, &[cin * k, tout]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &tx, &x).unwrap();
+    conv1d_im2col_gen(&gpu, &arena, &tx, &cols, t, tout, k, stride, pad, dilation).unwrap();
+    let got = arena.download::<f16>(&gpu, &cols).unwrap();
+    for ic in 0..cin {
+        for j in 0..k {
+            for p in 0..tout {
+                let src = p * stride + j * dilation;
+                let want = if src >= pad && src - pad < t { x[ic * t + src - pad] } else { f16::from_f32(0.0) };
+                assert_eq!(got[(ic * k + j) * tout + p], want, "ic {ic} j {j} p {p}");
+            }
+        }
+    }
+}
+
+#[test]
+fn groupnorm_gelu_matches_the_cpu_reference() {
+    let gpu = Gpu::open(0).unwrap();
+    let (channels, time) = (3usize, 133usize);
+    let eps = 1e-5f64;
+    let x: Vec<f16> = (0..channels * time).map(|i| f16::from_f32(((i % 29) as f32 - 14.0) * 0.1)).collect();
+    let weight: Vec<f32> = (0..channels).map(|i| 0.5 + i as f32 * 0.25).collect();
+    let bias: Vec<f32> = (0..channels).map(|i| -0.1 * i as f32).collect();
+    let mut plan = ArenaPlan::new();
+    let tx = plan.add(jeuvoice_gpu::DType::F16, &[channels, time]);
+    let tw = plan.add(jeuvoice_gpu::DType::F32, &[channels]);
+    let tb = plan.add(jeuvoice_gpu::DType::F32, &[channels]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &tx, &x).unwrap();
+    arena.upload(&gpu, &tw, &weight).unwrap();
+    arena.upload(&gpu, &tb, &bias).unwrap();
+    groupnorm_gelu(&gpu, &arena, &tx, &tw, &tb, channels, time, eps as f32).unwrap();
+    let got = arena.download::<f16>(&gpu, &tx).unwrap();
+    for c in 0..channels {
+        let row: Vec<f64> = (0..time).map(|p| x[c * time + p].to_f32() as f64).collect();
+        let mean = row.iter().sum::<f64>() / time as f64;
+        let var = row.iter().map(|v| (v - mean) * (v - mean)).sum::<f64>() / time as f64;
+        let inv = 1.0 / (var + eps).sqrt();
+        for p in 0..time {
+            let y = (row[p] - mean) * inv * weight[c] as f64 + bias[c] as f64;
+            let gelu = y * 0.5 * (1.0 + (0.7978845608028654 * (y + 0.044715 * y * y * y)).tanh());
+            let want = gelu as f32;
+            assert!((got[c * time + p].to_f32() - want).abs() < 2e-3, "c {c} p {p}: {} vs {want}", got[c * time + p].to_f32());
         }
     }
 }
