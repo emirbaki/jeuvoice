@@ -111,6 +111,33 @@ fn semantic_features_and_encoder_match_the_reference() {
 
 #[test]
 #[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
+fn fc_and_rvq_match_the_reference() {
+    use jeuvoice_omnivoice::audio_encode::{fc, rvq_encode};
+    let (gpu, blas, w) = weights();
+    let r = fixture();
+    let acoustic: Vec<half::f16> = r["acoustic_encoder"].iter().map(|&v| half::f16::from_f32(v)).collect();
+    let semantic: Vec<half::f16> = r["encoder_semantic"].iter().map(|&v| half::f16::from_f32(v)).collect();
+    let emb = fc(&gpu, &blas, &w, &acoustic, &semantic).unwrap();
+    let want_fc = &r["fc"];
+    let t = 186usize;
+    let max = (0..1024)
+        .flat_map(|c| (0..t).map(move |p| (c, p)))
+        .map(|(c, p)| (emb[c * t + p].to_f32() - want_fc[p * 1024 + c]).abs())
+        .fold(0.0f32, f32::max);
+    let peak = want_fc.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    eprintln!("fc max {max:.6} against peak {peak:.6}");
+    assert!(max < 0.01 * peak, "fc max {max} against peak {peak}");
+
+    let ids = rvq_encode(&gpu, &blas, &w, &emb).unwrap();
+    let want = &r["codes"];
+    let same = ids.iter().zip(want).filter(|(a, b)| **a == **b as i32).count();
+    eprintln!("rvq codes: {same}/{} equal ({:.2}%)", ids.len(), 100.0 * same as f32 / ids.len() as f32);
+    // A near tie can flip one code under F16. Require at least 99.5%.
+    assert!(same * 1000 >= ids.len() * 995, "rvq codes: only {same}/{} equal", ids.len());
+}
+
+#[test]
+#[ignore = "needs the GPU, the audio tokenizer and the encoder fixture"]
 fn acoustic_encoder_matches_the_reference() {
     use jeuvoice_omnivoice::audio_encode::acoustic_encoder;
     let (gpu, blas, w) = weights();

@@ -76,6 +76,42 @@ fn position_conv_matches_the_cpu_reference() {
 }
 
 #[test]
+fn nearest_code_matches_the_cpu_reference() {
+    use jeuvoice_gpu::ops::nearest_code;
+    let gpu = Gpu::open(0).unwrap();
+    let (n_codes, dim, t) = (17usize, 5usize, 9usize);
+    let codes: Vec<f16> = (0..n_codes * dim).map(|i| f16::from_f32(((i % 9) as f32 - 4.0) * 0.5)).collect();
+    let h: Vec<f16> = (0..dim * t).map(|i| f16::from_f32(((i % 7) as f32 - 3.0) * 0.3)).collect();
+    let norms: Vec<f32> = (0..n_codes)
+        .map(|c| (0..dim).map(|d| { let v = codes[c * dim + d].to_f32(); v * v }).sum())
+        .collect();
+    let mut plan = ArenaPlan::new();
+    let th = plan.add(jeuvoice_gpu::DType::F16, &[dim, t]);
+    let tc = plan.add(jeuvoice_gpu::DType::F16, &[n_codes, dim]);
+    let tn = plan.add(jeuvoice_gpu::DType::F32, &[n_codes]);
+    let to = plan.add(jeuvoice_gpu::DType::I32, &[t]);
+    let arena = Arena::new(&gpu, &plan).unwrap();
+    arena.upload(&gpu, &th, &h).unwrap();
+    arena.upload(&gpu, &tc, &codes).unwrap();
+    arena.upload(&gpu, &tn, &norms).unwrap();
+    nearest_code(&gpu, &arena, &th, &arena, &tc, &arena, &tn, &arena, &to).unwrap();
+    let got = arena.download::<i32>(&gpu, &to).unwrap();
+    for frame in 0..t {
+        let mut best = 0usize;
+        let mut best_score = f32::NEG_INFINITY;
+        for c in 0..n_codes {
+            let dot: f32 = (0..dim).map(|d| h[d * t + frame].to_f32() * codes[c * dim + d].to_f32()).sum();
+            let score = 2.0 * dot - norms[c];
+            if score > best_score {
+                best_score = score;
+                best = c;
+            }
+        }
+        assert_eq!(got[frame], best as i32, "frame {frame}");
+    }
+}
+
+#[test]
 fn elu_matches_the_cpu_reference() {
     use jeuvoice_gpu::ops::elu;
     let gpu = Gpu::open(0).unwrap();

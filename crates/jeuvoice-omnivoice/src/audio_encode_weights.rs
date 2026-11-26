@@ -193,8 +193,11 @@ fn expected_shapes() -> Vec<(String, Vec<usize>)> {
     v.push(("fc.weight".to_string(), vec![1024, 1024]));
     v.push(("fc.bias".to_string(), vec![1024]));
     for q in 0..8 {
+        v.push((format!("quantizer.quantizers.{q}.codebook.embed"), vec![1024, 64]));
         v.push((format!("quantizer.quantizers.{q}.project_in.weight"), vec![64, 1024]));
         v.push((format!("quantizer.quantizers.{q}.project_in.bias"), vec![64]));
+        v.push((format!("quantizer.quantizers.{q}.project_out.weight"), vec![1024, 64]));
+        v.push((format!("quantizer.quantizers.{q}.project_out.bias"), vec![1024]));
     }
     v
 }
@@ -206,7 +209,7 @@ mod tests {
     #[test]
     fn the_encoder_plan_has_every_tensor() {
         let expected = expected_shapes();
-        assert_eq!(expected.len(), 351, "the encoder tensor count changed");
+        assert_eq!(expected.len(), 375, "the encoder tensor count changed");
         assert!(expected.iter().any(|(n, s)| n == "acoustic_encoder.conv2.weight" && s == &[256, 2048, 3]));
         assert!(expected.iter().any(|(n, s)| n == "semantic_model.encoder.layers.11.feed_forward.output_dense.weight" && s == &[768, 3072]));
         assert!(stays_f32("semantic_model.encoder.layer_norm.weight"));

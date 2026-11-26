@@ -24,7 +24,7 @@ fn the_encoder_weights_load_and_the_weight_norm_is_folded() {
         w.weight_bytes as f64 / 1e6,
         w.load_seconds
     );
-    assert_eq!(w.len(), 352, "the encoder tensor count changed");
+    assert_eq!(w.len(), 376, "the encoder tensor count changed");
     assert!(w.weight_bytes < 600_000_000, "the encoder took {} bytes", w.weight_bytes);
 
     let folded = w.arena.download::<half::f16>(

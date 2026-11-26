@@ -3563,6 +3563,42 @@ pub mod device {
         unsafe { *x.add(i as usize) = (v + s * s / (a + 1.0e-9f32)) as f16 };
     }
 
+    /// Euclidean nearest code for each frame: `argmax(2·h·E - ||E||²)`, lowest index on a tie.
+    ///
+    /// `h` is `[dim, t]` F16 (one column per frame), `codes` is `[n_codes, dim]` F16, `norms`
+    /// is `[n_codes]` F32 with `||E||²`, and `out` is `[t]` I32. One thread per frame.
+    ///
+    /// # Safety
+    /// `h` has `dim·t`, `codes` has `n_codes·dim`, `norms` has `n_codes`, `out` has `t`.
+    #[kernel]
+    pub unsafe fn nearest_code_f16(h: *const f16, codes: *const f16, norms: *const f32, out: *mut i32, t: usize, dim: usize, n_codes: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= t {
+            return;
+        }
+        let mut best = 0usize;
+        let mut best_score = f32::NEG_INFINITY;
+        let mut c = 0;
+        while c < n_codes {
+            let mut dot = 0.0f32;
+            let mut d = 0;
+            while d < dim {
+                // SAFETY: d < dim and c < n_codes, so both indices are inside their tensors.
+                dot += unsafe { (*h.add(d * t + i) as f32) * (*codes.add(c * dim + d) as f32) };
+                d += 1;
+            }
+            // SAFETY: c < n_codes, so the norm exists.
+            let score = 2.0 * dot - unsafe { *norms.add(c) };
+            if score > best_score {
+                best_score = score;
+                best = c;
+            }
+            c += 1;
+        }
+        // SAFETY: i < t, so the output index is inside.
+        unsafe { *out.add(i) = best as i32 };
+    }
+
     /// In-place ELU: `x` for `x > 0`, `exp(x) - 1` otherwise.
     ///
     /// # Safety

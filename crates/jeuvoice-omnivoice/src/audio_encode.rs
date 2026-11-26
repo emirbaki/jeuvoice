@@ -475,6 +475,81 @@ fn acoustic_residual(
     Ok(sum)
 }
 
+/// `fc` on the concatenated `[acoustic 256 | semantic 768]` features. Returns `[1024, SEM_T]`.
+pub fn fc(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, acoustic: &[half::f16], semantic: &[half::f16]) -> Result<Vec<half::f16>> {
+    let (ca, cs) = (256usize, C);
+    if acoustic.len() != ca * SEM_T || semantic.len() != cs * SEM_T {
+        return Err(TtsError::Render("fc: the acoustic or semantic feature count is wrong".into()));
+    }
+    let mut x = vec![half::f16::from_f32(0.0); (ca + cs) * SEM_T];
+    x[..ca * SEM_T].copy_from_slice(acoustic);
+    x[ca * SEM_T..].copy_from_slice(semantic);
+    let mut plan = ArenaPlan::new();
+    let xin = plan.add(DType::F16, &[ca + cs, SEM_T]);
+    let out = plan.add(DType::F16, &[ca + cs, SEM_T]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &xin, &x)?;
+    blas.gemm_f16(gpu, &w.arena.slice(w.get("fc.weight")), Op::N, &arena.slice(&xin), Op::N, &arena.slice(&out), ca + cs, SEM_T, ca + cs, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("fc GEMM failed: {e}")))?;
+    bias_add_rows(gpu, &arena, &out, &w.arena, w.get("fc.bias"))?;
+    Ok(arena.download::<half::f16>(gpu, &out)?)
+}
+
+/// The 8-quantizer RVQ encode on `[1024, SEM_T]` F16 embeddings. Returns codebook-major ids
+/// `[8, SEM_T]`.
+pub fn rvq_encode(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, embeddings: &[half::f16]) -> Result<Vec<i32>> {
+    let dim = 64usize;
+    let n_codes = 1024usize;
+    if embeddings.len() != n_codes * SEM_T {
+        return Err(TtsError::Render("rvq_encode: the feature count is wrong".into()));
+    }
+    let mut residual = embeddings.to_vec();
+    let mut ids = vec![0i32; 8 * SEM_T];
+    for q in 0..8 {
+        let codes = w.arena.download::<half::f16>(gpu, w.get(&format!("quantizer.quantizers.{q}.codebook.embed")))?;
+        let norms: Vec<f32> = (0..n_codes)
+            .map(|c| (0..dim).map(|d| { let v = codes[c * dim + d].to_f32(); v * v }).sum())
+            .collect();
+
+        let mut plan = ArenaPlan::new();
+        let r = plan.add(DType::F16, &[n_codes, SEM_T]);
+        let proj = plan.add(DType::F16, &[dim, SEM_T]);
+        let tn = plan.add(DType::F32, &[n_codes]);
+        let ids_t = plan.add(DType::I32, &[SEM_T]);
+        let dec_in = plan.add(DType::F16, &[dim, SEM_T]);
+        let decoded = plan.add(DType::F16, &[n_codes, SEM_T]);
+        let tc = plan.add(DType::F16, &[n_codes, dim]);
+        let arena = Arena::new(gpu, &plan)?;
+        arena.upload(gpu, &r, &residual)?;
+        arena.upload(gpu, &tn, &norms)?;
+        arena.upload(gpu, &tc, &codes)?;
+
+        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_in.weight"))), Op::N, &arena.slice(&r), Op::N, &arena.slice(&proj), dim, SEM_T, n_codes, 1.0, 0.0)
+            .map_err(|e| TtsError::Render(format!("rvq project_in {q} failed: {e}")))?;
+        bias_add_rows(gpu, &arena, &proj, &w.arena, w.get(&format!("quantizer.quantizers.{q}.project_in.bias")))?;
+        jeuvoice_gpu::ops::nearest_code(gpu, &arena, &proj, &arena, &tc, &arena, &tn, &arena, &ids_t)?;
+        let frame_ids = arena.download::<i32>(gpu, &ids_t)?;
+
+        // Gather the chosen code rows and project them back.
+        let mut di = vec![half::f16::from_f32(0.0); dim * SEM_T];
+        for (t, &id) in frame_ids.iter().enumerate() {
+            for d in 0..dim {
+                di[d * SEM_T + t] = codes[id as usize * dim + d];
+            }
+        }
+        arena.upload(gpu, &dec_in, &di)?;
+        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_out.weight"))), Op::N, &arena.slice(&dec_in), Op::N, &arena.slice(&decoded), n_codes, SEM_T, dim, 1.0, 0.0)
+            .map_err(|e| TtsError::Render(format!("rvq project_out {q} failed: {e}")))?;
+        bias_add_rows(gpu, &arena, &decoded, &w.arena, w.get(&format!("quantizer.quantizers.{q}.project_out.bias")))?;
+        let dec = arena.download::<half::f16>(gpu, &decoded)?;
+        for (r, d) in residual.iter_mut().zip(&dec) {
+            *r = half::f16::from_f32(r.to_f32() - d.to_f32());
+        }
+        ids[q * SEM_T..(q + 1) * SEM_T].copy_from_slice(&frame_ids);
+    }
+    Ok(ids)
+}
+
 /// The DAC acoustic encoder: 24 kHz waveform in, `[256, 186]` features out.
 pub fn acoustic_encoder(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave: &[f32]) -> Result<Vec<half::f16>> {
     let mut x: Vec<half::f16> = wave.iter().map(|&v| half::f16::from_f32(v)).collect();

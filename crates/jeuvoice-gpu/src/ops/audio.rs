@@ -279,6 +279,47 @@ pub fn snake(gpu: &Gpu, x_arena: &Arena, x: &Tensor, alpha_arena: &Arena, alpha:
     Ok(())
 }
 
+/// Euclidean nearest code for each frame. `h` is `[dim, t]` F16, `codes` `[n_codes, dim]`
+/// F16, `norms` `[n_codes]` F32 and `out` `[t]` I32.
+pub fn nearest_code(
+    gpu: &Gpu,
+    h_arena: &Arena,
+    h: &Tensor,
+    codes_arena: &Arena,
+    codes: &Tensor,
+    norms_arena: &Arena,
+    norms: &Tensor,
+    out_arena: &Arena,
+    out: &Tensor,
+) -> Result<(), GpuError> {
+    assert_eq!(h.dtype, DType::F16, "nearest_code: h must be F16");
+    assert_eq!(codes.dtype, DType::F16, "nearest_code: codes must be F16");
+    assert_eq!(norms.dtype, DType::F32, "nearest_code: norms must be F32");
+    assert_eq!(out.dtype, DType::I32, "nearest_code: out must be I32");
+    let (dim, t) = (h.shape()[0], h.shape()[1]);
+    let n_codes = codes.shape()[0];
+    assert_eq!(codes.shape(), &[n_codes, dim], "nearest_code: codes shape");
+    assert_eq!(norms.shape(), &[n_codes], "nearest_code: norms shape");
+    assert_eq!(out.shape(), &[t], "nearest_code: out shape");
+    if t == 0 {
+        return Ok(());
+    }
+    let (h, codes, norms, out) = (
+        h_arena.slice::<half::f16>(h),
+        codes_arena.slice::<half::f16>(codes),
+        norms_arena.slice::<f32>(norms),
+        out_arena.slice::<i32>(out),
+    );
+    // SAFETY: one thread per frame, and the kernel stops at `t`.
+    unsafe {
+        gpu.kernels()?.nearest_code_f16(
+            gpu.stream(), LaunchConfig::for_num_elems(grid_elems(t)),
+            h.as_ptr().cast(), codes.as_ptr().cast(), norms.as_ptr(), out.as_mut_ptr(), t, dim, n_codes,
+        )
+    }?;
+    Ok(())
+}
+
 /// In-place ELU on an F16 tensor of any shape.
 pub fn elu(gpu: &Gpu, arena: &Arena, x: &Tensor) -> Result<(), GpuError> {
     assert_eq!(x.dtype, DType::F16, "elu: x must be F16");
