@@ -152,20 +152,52 @@ fn encode_wav_matches_the_prompt_tokens() {
     eprintln!("acoustic path only: {}/{} ({:.2}%)", share(&a_only), ids.len(), 100.0 * share(&a_only) as f32 / ids.len() as f32);
     eprintln!("semantic path only: {}/{} ({:.2}%)", share(&s_only), ids.len(), 100.0 * share(&s_only) as f32 / ids.len() as f32);
 
-    // The app resamples with `jeuvoice_core` (rubato FFT), the engine with torchaudio (windowed
-    // sinc). The filters differ, and 5.5% of the ids move. Matching torchaudio's kernel is the
-    // follow-up; the bound below records today's measured share.
+    // The engine resamples with torchaudio. Check the port against its 16 kHz fixture, then run
+    // the whole encode with it.
     let w24 = jeuvoice_core::audio::Audio { samples: r["wave"].clone(), rate: 24_000 };
-    let w16 = jeuvoice_core::audio::resample(&w24, 16_000).samples;
+    let w16 = jeuvoice_core::audio::resample_sinc(&w24, 16_000).samples;
     let d16 = w16.iter().zip(&r["wave16"]).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
-    eprintln!("wave16: {} samples against {}, max diff {d16:.6}", w16.len(), r["wave16"].len());
-    let ids_rust = encode_wav(&gpu, &blas, &w, &r["wave"], &w16).unwrap();
-    eprintln!("rust resampler: {}/{} ({:.2}%)", share(&ids_rust), ids.len(), 100.0 * share(&ids_rust) as f32 / ids.len() as f32);
-    assert!(share(&ids_rust) * 1000 >= ids.len() * 940, "encode_wav: the Rust resampler gives only {}/{}", share(&ids_rust), ids.len());
+    eprintln!("sinc wave16: {} against {}, max diff {d16:.8}", w16.len(), r["wave16"].len());
+    assert_eq!(w16.len(), r["wave16"].len(), "sinc resampler length");
+    assert!(d16 < 1e-4, "sinc resampler diff {d16}");
+    let ids_sinc = encode_wav(&gpu, &blas, &w, &r["wave"], &w16).unwrap();
+    eprintln!("sinc resampler ids: {}/{} ({:.2}%)", share(&ids_sinc), ids.len(), 100.0 * share(&ids_sinc) as f32 / ids.len() as f32);
+    assert!(share(&ids_sinc) * 1000 >= ids.len() * 995, "encode_wav: the sinc resampler gives only {}/{}", share(&ids_sinc), ids.len());
 
     // The F32 DAC acoustic path removes the code flips, so both halves keep 99.87%. The two
     // remaining flips are near ties in the RVQ distance.
     assert!(same * 1000 >= ids.len() * 995, "encode_wav: only {same}/{} match", ids.len());
+}
+
+#[test]
+#[ignore = "needs the GPU, the audio tokenizer, the prompt WAV and the encoder fixture"]
+fn prepare_and_encode_from_the_wav() {
+    use jeuvoice_core::audio;
+    use jeuvoice_omnivoice::audio_encode::encode_wav;
+    use jeuvoice_omnivoice::audio_prep::prepare_wave;
+    let (gpu, blas, w) = weights();
+    let r = fixture();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/reference/omnivoice/prompt8.wav");
+    let clip = audio::decode(&path).unwrap();
+    let started = std::time::Instant::now();
+    let w24 = audio::resample_sinc(&clip, 24_000);
+    let prep = prepare_wave(&w24.samples, 24_000);
+    eprintln!("prepare: {} samples in {:.2} s", prep.len(), started.elapsed().as_secs_f64());
+
+    let want = &r["wave"];
+    assert_eq!(prep.len(), want.len(), "prepared length");
+    let max = prep.iter().zip(want).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    let exact = prep.iter().zip(want).filter(|(a, b)| a == b).count();
+    eprintln!("prepare max {max:.8}, exact {exact}/{}", prep.len());
+    // The engine and the port quantize to 16 bits, so a sample can land one step apart.
+    assert!(max <= 2.0 / 32768.0, "prepare max {max}");
+
+    let w16 = audio::resample_sinc(&audio::Audio { samples: prep.clone(), rate: 24_000 }, 16_000).samples;
+    let ids = encode_wav(&gpu, &blas, &w, &prep, &w16).unwrap();
+    let codes = &r["codes"];
+    let same = ids.iter().zip(codes).filter(|(a, b)| **a == **b as i32).count();
+    eprintln!("from the WAV: {same}/{} ids equal ({:.2}%)", ids.len(), 100.0 * same as f32 / ids.len() as f32);
+    assert!(same * 1000 >= ids.len() * 995, "from the WAV: only {same}/{} match", ids.len());
 }
 
 #[test]

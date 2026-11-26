@@ -7,10 +7,10 @@
 //! `scripts\cargo.cmd test` tests them with no GPU. Everything that calls `jeuvoice-gpu` sits
 //! behind the `cuda-kernels` feature.
 
+pub mod audio_prep;
 pub mod config;
 pub mod decode;
-pub mod duration;
-mod duration_table;
+pub mod duration;mod duration_table;
 pub mod index;
 pub mod inputs;
 mod lang;

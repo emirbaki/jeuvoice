@@ -40,7 +40,7 @@ A measured finding from Phase 3 governs precision: the engine's fp16 decoder ove
 
 ## Tasks
 
-Tasks 1 to 7 are complete on branch `rust-cuda-phase4`. The encoder matches the engine fp32 fixture at every stage. The DAC acoustic encoder runs in F32 and the end-to-end path keeps 99.87% of the prompt ids; the two flips are near ties in the RVQ distance. The fixed 186-frame length and the pydub silence removal stay deferred.
+Tasks 1 to 7 are complete on branch `rust-cuda-phase4`, and the WAV front end is ported too: `encode_prompt` turns a raw 48 kHz WAV into the engine's `[8, 186]` prompt ids, 1488 of 1488 on the fixture. The encoder has one fixed length of 186 frames, so a longer clip is cropped.
 
 ### Task 1: Reference tool and encoder fixtures
 

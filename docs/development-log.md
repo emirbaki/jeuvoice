@@ -1411,4 +1411,18 @@ The two remaining flips are near ties in the RVQ distance, the same two that a r
 
 The remaining 1.3 s is mostly PCIe traffic: each op uploads its input and downloads its output, about 45 MB each way at the first block. Keeping the DAC tensors on the device between ops is the next speed item. It does not change the ids.
 
-The WAV front end is the next gap. The engine resamples 48 kHz input to 24 and 16 kHz with torchaudio's windowed sinc, and the app uses rubato's FFT resampler. On the fixture waveform the two filters give a maximum difference of 0.153, and the ids fall from 1486 to 1406 of 1488 (94.49%). The engine also scales the clip to an RMS of 0.1 and removes silences over 200 ms before the encoder sees it. Until both steps are ported, `encode_prompt` gives the right ids only for a clip the engine already prepared.
+### Phase 4, the WAV front end (2026-11-26)
+
+`encode_prompt` now takes a raw WAV and reproduces the engine's prompt ids exactly: 1488 of 1488 on `prompt8.wav`, a 48 kHz 8 second clip.
+
+The resampler: `jeuvoice_core::audio::resample_sinc` repeats torchaudio's default kernel, `sinc_interp_hann` with width 6 and rolloff 0.99. On the fixture waveform it matches the engine's 16 kHz signal to 2.4e-7. The rubato FFT resampler stays for the rest of the app, because it is faster and the small filter difference does not matter where it is used. For the encoder it matters: 5.5% of the ids move.
+
+The preparation: `audio_prep::prepare_wave` repeats the engine's steps. It scales a quiet clip to an RMS of 0.1, runs pydub's silence removal, then cuts the tail to whole 960-sample hops. The silence settings are 200 ms in the middle, 100 ms of lead and 200 ms of trail at the edges, a threshold of -50 dBFS and a 10 ms seek step. pydub works on 16-bit samples, so the port quantizes the same way. On `prompt8.wav` the prepared clip equals the fixture at 178543 of 178560 samples; the other 17 are one 16-bit step apart.
+
+| Step | Result |
+|---|---|
+| Windowed-sinc resampler against torchaudio | 2.4e-7 maximum error |
+| Prepared clip against the fixture | 17 of 178560 samples one LSB apart |
+| Prompt ids from the WAV | 1488/1488 (100%) |
+
+The two plain tests of `audio_prep` cover a silent clip, whole hops, the edge margin and the RMS scale.
