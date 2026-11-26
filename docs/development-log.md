@@ -1262,3 +1262,9 @@ The reference tool `tools/reference/audio_decoder_reference.py` reads the 805 MB
 A measured finding changes the quality plan. The engine keeps the tokenizer on the CPU in fp32 (`omnivoice_backend.py` L35–36). A diagnostic fp16 run overflows in the snake activation, and every output from the first decoder block onward is NaN. There is no engine fp16 floor for the waveform, so the Rust decoder will be compared with the engine fp32 output.
 
 The 805 MB checkpoint holds 527 tensors, but decode needs only the 8 quantizers, `fc2` and `acoustic_decoder`. In f16 those weights are about 40 MB, so both model arenas fit on the 4 GB card.
+
+### Phase 3, Task 2: decoder weights (2026-11-26)
+
+`audio_weights.rs` now loads exactly 136 tensors into one arena. Matrices and convolutions go in as F16. Snake alphas stay F32, because they scale the sine term and a small rounding there changes the whole waveform. The loader checks every dtype and shape before it allocates the arena, so a broken checkpoint is an error and not a quiet change in the sound.
+
+The real test failed first on the `conv1` shape. I had planned `[1024, 1024, 7]`; the file holds `[1024, 256, 7]`, with 256 channels from `fc2`. After the fix the test loads 43.1 MB in 0.13 s and checks one exact F16 weight and one exact F32 alpha against the file.

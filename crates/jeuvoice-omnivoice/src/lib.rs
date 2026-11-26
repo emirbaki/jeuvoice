@@ -17,6 +17,8 @@ mod lang;
 pub mod lora;
 pub mod text;
 #[cfg(feature = "cuda-kernels")]
+pub mod audio_weights;
+#[cfg(feature = "cuda-kernels")]
 pub mod forward;
 #[cfg(feature = "cuda-kernels")]
 pub mod weights;
