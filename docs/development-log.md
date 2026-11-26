@@ -1441,3 +1441,29 @@ The six flips on the short clip sit on near ties in the codebook distance. The a
 A 24 second clip, made by tiling `prompt8.wav` three times, gives 558 frames in 2.96 s and peaks at 1269 MB of video memory against an idle 366 MB, so about 900 MB.
 
 The memory grows with the length. The first DAC block builds an im2col buffer of 7 × 64 × 24000 × 4 B per second, 43 MB per second of audio, and the HuBERT attention scratch is 12 × T² F16. On the 4 GB card a reference clip of about 40 s is the ceiling. The app should keep clone prompts short, and a windowed DAC convolution is the fix if it does not.
+
+### Phase 4, the app wiring (2026-11-26)
+
+The clone prompt no longer comes from the Python tokenizer. The app computes it with the Rust encoder and passes the file to the engine.
+
+The chain:
+
+1. `preset_file::ClonePrompt` writes `JVPR | version | codes | frames | rms | text_len | text | ids` in little-endian. The ids are i32 in codebook-major order.
+2. `audio_encode::encode_reference` opens the card, loads the tokenizer and runs the whole encoder, for callers that keep no model loaded.
+3. `services::clone_prompt::PromptMaker` is the app's hook. `RustEncoder` runs it with the `cuda-kernels` feature; a build without the feature returns `Ok(None)` and the engine tokenizes as before.
+4. `PresetEditor::check_clip` writes the prompt right after Whisper transcribes the clip, so a clip that cannot be tokenized is reported at drop time.
+5. A saved voice keeps `ref.bin` next to `ref.wav`, and the preset names it. Every render request carries the resolved path.
+6. The engine's `make_prompt` reads the file with numpy and builds `VoiceClonePrompt` from the ids, so the audio tokenizer does not run in Python.
+
+Evidence:
+
+| Check | Result |
+|---|---|
+| Prompt file round trip, Rust | 6 plain tests |
+| Prompt file read by the engine | 5 tests, one on a file the Rust encoder wrote |
+| App encoder on `prompt8.wav` | 186 frames, rms 0.1260, about 12 s with the model load |
+| Same ids, same sound (GPU) | the file prompt and the engine prompt render with a maximum difference of 0.0 |
+
+The app pays the model load once per dropped clip today: about 2 s of the 12 s. Caching the loaded tokenizer between drops is the next speed item.
+
+Presets saved before this change have no `ref_prompt`, and the engine tokenizes them as before, so no existing voice breaks.

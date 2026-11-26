@@ -40,7 +40,7 @@ A measured finding from Phase 3 governs precision: the engine's fp16 decoder ove
 
 ## Tasks
 
-Tasks 1 to 7 are complete on branch `rust-cuda-phase4`, and the WAV front end is ported too: `encode_prompt` turns a raw 48 kHz WAV into the engine's prompt ids, 1488 of 1488 on the 8 second fixture and 882 of 888 on a 5 second clip. The encoder takes any length now. A 24 second clip runs in 2.96 s and uses about 900 MB of video memory.
+Tasks 1 to 7 are complete on branch `rust-cuda-phase4`, and the WAV front end is ported too: `encode_prompt` turns a raw 48 kHz WAV into the engine's prompt ids, 1488 of 1488 on the 8 second fixture and 882 of 888 on a 5 second clip. The encoder takes any length now. A 24 second clip runs in 2.96 s and uses about 900 MB of video memory. The app computes the clone prompt with this encoder and the engine renders from those ids.
 
 ### Task 1: Reference tool and encoder fixtures
 

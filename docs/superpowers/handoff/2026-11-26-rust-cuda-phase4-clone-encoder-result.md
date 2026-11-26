@@ -88,7 +88,7 @@ Lessons 15 and 16 cover them in Turkish. Lesson 16 also has the F32 variants.
 1. **Position convolution, 12.0 ms.** A scalar kernel with no shared-memory reuse over 48 × 128 terms per output, 2% of the tensor limit. A speed item only.
 2. **PCIe traffic in the DAC path.** Each op uploads its input and downloads its output, about 45 MB each way at the first block. Keeping the tensors on the device should bring 1.2 s to about 0.6 s or less. It cannot change the ids.
 3. **The 40 s memory ceiling.** A windowed convolution instead of the full k7 im2col at the first DAC block removes the 43 MB per second. Long reference clips then fit.
-4. **App wiring.** The app still calls the engine for the clone prompt. `encode_wav` and `encode_prompt` are ready for it, and Phase 5 removes the engine.
+4. **App wiring.** Done for the tokenizer: the app writes the clone prompt with the Rust encoder and the engine reads it. The main model still runs in the engine, and Phase 5 removes it.
 5. **Two near-tie flips.** Exact ids need an F32 or exhaustive tie check in the RVQ. Today 99.87% of the ids match on the fixture waveform and 100% from the WAV.
 
 ## Tests
