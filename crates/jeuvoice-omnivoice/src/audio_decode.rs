@@ -107,3 +107,101 @@ fn gemm(
     )
     .map_err(|e| TtsError::Render(format!("decoder GEMM {name} failed: {e}")))
 }
+
+fn alpha(w: &AudioWeights, name: &str, channels: usize) -> Tensor {
+    w.get(name).reshaped(&[channels])
+}
+
+/// Decode `tokens` of `[8, t]` into `960·t` F32 samples at 24 kHz.
+///
+/// Each stage owns a small arena sized to its real shape. The stage output crosses to the next
+/// arena as a host vector; the largest of those vectors is about 1 MB, far smaller than the
+/// device buffers that a single arena for every stage would need.
+pub fn decode_wave(gpu: &Gpu, blas: &Blas, w: &AudioWeights, tokens: &[i32], t: usize) -> Result<Vec<f32>> {
+    check_tokens(tokens, t)?;
+
+    // RVQ and fc2.
+    let mut plan = ArenaPlan::new();
+    let buf = AudioBuffers::plan(&mut plan, t);
+    let arena = Arena::new(gpu, &plan)?;
+    rvq_and_fc2(gpu, blas, w, &arena, &buf, tokens, t)?;
+    let mut h = arena.download::<half::f16>(&gpu, &buf.fc2)?;
+
+    // The first convolution: [256, t] -> [1024, t].
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[256, t]);
+    let cols = plan.add(DType::F16, &[256 * 7, t]);
+    let out = plan.add(DType::F16, &[1024, t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &h)?;
+    conv1d_im2col(gpu, &arena, &x, &cols, t, 256, 1)?;
+    gemm(gpu, blas, w, "acoustic_decoder.conv1.weight", &cols, &arena, &out, 1024, t, 256 * 7)?;
+    bias_add_rows(gpu, &arena, &out, &w.arena, w.get("acoustic_decoder.conv1.bias"))?;
+    h = arena.download::<half::f16>(&gpu, &out)?;
+
+    // Five upsampling blocks. Each has a Snake, a transposed convolution and three residual
+    // units with dilations 1, 3 and 9.
+    for b in 0..STRIDES.len() {
+        let (cin, co, stride) = (CHANNELS[b], CHANNELS[b + 1], STRIDES[b]);
+        let tin = t * STRIDES[..b].iter().product::<usize>();
+        let lout = tin * stride;
+        let pad = stride.div_ceil(2);
+        let base = format!("acoustic_decoder.block.{b}");
+        let mut plan = ArenaPlan::new();
+        let x = plan.add(DType::F16, &[cin, tin]);
+        let cur = plan.add(DType::F16, &[co, lout]);
+        let save = plan.add(DType::F16, &[co, lout]);
+        let tmp = plan.add(DType::F16, &[co, lout]);
+        let cols = plan.add(DType::F16, &[co * 7, lout]);
+        let up = plan.add(DType::F16, &[cin * 2 * stride, lout]);
+        let arena = Arena::new(gpu, &plan)?;
+        arena.upload(gpu, &x, &h)?;
+
+        snake(gpu, &arena, &x, &w.arena, &alpha(w, &format!("{base}.snake1.alpha"), cin))?;
+        if b == 0 {
+            let sn = arena.download::<half::f16>(&gpu, &x)?;
+        }
+        fill_f16(gpu, &arena, &up, 0.0)?;
+        conv_transpose_scatter(gpu, &arena, &x, &up, tin, cin, stride, pad, lout)?;
+        gemm(gpu, blas, w, &format!("{base}.conv_t1.weight_t"), &up, &arena, &cur, co, lout, cin * 2 * stride)?;
+        bias_add_rows(gpu, &arena, &cur, &w.arena, w.get(&format!("{base}.conv_t1.bias")))?;
+        let ct = arena.download::<half::f16>(&gpu, &cur)?;
+        if b == 0 {
+        }
+
+        let mut active = cur;
+        let mut other = save;
+        for (unit, dilation) in [(1usize, 1usize), (2, 3), (3, 9)] {
+            let u = format!("{base}.res_unit{unit}");
+            // `other` keeps the unit input while `active` is overwritten with the convolution.
+            fill_f16(gpu, &arena, &other, 0.0)?;
+            add_into(gpu, &arena, &other, &active)?;
+            snake(gpu, &arena, &active, &w.arena, &alpha(w, &format!("{u}.snake1.alpha"), co))?;
+            conv1d_im2col(gpu, &arena, &active, &cols, lout, co, dilation)?;
+            gemm(gpu, blas, w, &format!("{u}.conv1.weight"), &cols, &arena, &tmp, co, lout, co * 7)?;
+            bias_add_rows(gpu, &arena, &tmp, &w.arena, w.get(&format!("{u}.conv1.bias")))?;
+            snake(gpu, &arena, &tmp, &w.arena, &alpha(w, &format!("{u}.snake2.alpha"), co))?;
+            gemm(gpu, blas, w, &format!("{u}.conv2.weight"), &tmp, &arena, &active, co, lout, co)?;
+            bias_add_rows(gpu, &arena, &active, &w.arena, w.get(&format!("{u}.conv2.bias")))?;
+            add_into(gpu, &arena, &other, &active)?;
+            let un = arena.download::<half::f16>(&gpu, &other)?;
+            std::mem::swap(&mut active, &mut other);
+        }
+        h = arena.download::<half::f16>(&gpu, &active)?;
+    }
+
+    // Final Snake and the k7 convolution to one channel.
+    let lout = t * 960;
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[32, lout]);
+    let cols = plan.add(DType::F16, &[32 * 7, lout]);
+    let out = plan.add(DType::F16, &[1, lout]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &h)?;
+    snake(gpu, &arena, &x, &w.arena, &alpha(w, "acoustic_decoder.snake1.alpha", 32))?;
+    conv1d_im2col(gpu, &arena, &x, &cols, lout, 32, 1)?;
+    gemm(gpu, blas, w, "acoustic_decoder.conv2.weight", &cols, &arena, &out, 1, lout, 32 * 7)?;
+    bias_add_rows(gpu, &arena, &out, &w.arena, w.get("acoustic_decoder.conv2.bias"))?;
+    let half = arena.download::<half::f16>(&gpu, &out)?;
+    Ok(half.into_iter().map(|v| v.to_f32()).collect())
+}

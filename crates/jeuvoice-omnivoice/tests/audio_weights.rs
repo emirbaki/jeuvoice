@@ -25,7 +25,7 @@ fn the_decoder_weights_load_and_match_the_file() {
         w.weight_bytes as f64 / 1e6,
         w.load_seconds
     );
-    assert_eq!(w.tensors_len(), 139, "the decoder tensor count changed");
+    assert_eq!(w.tensors_len(), 144, "the decoder tensor count changed");
     assert!(w.weight_bytes < 100_000_000, "the decoder took {} bytes", w.weight_bytes);
 
     let index = TensorIndex::open(&dir.join("audio_tokenizer").join("model.safetensors")).unwrap();

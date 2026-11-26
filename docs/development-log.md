@@ -1302,4 +1302,10 @@ The transposed-conv rule was checked against PyTorch before the kernel was writt
 
 Bench at the first block shape: im2col 31.2 us at 196.8 GB/s, transposed scatter 701.6 us at 159.9 GB/s. The scatter is the expensive one because it writes a matrix 16 times the size of its input and must zero it first.
 
-Full decoder assembly with the fixture comparison is the next step.
+### Phase 3, Tasks 5 and 6: the full decoder (2026-11-26)
+
+`decode_wave` now runs RVQ, `fc2`, the first k7 convolution, five upsampling blocks with three residual units each, the final Snake and the k7 output convolution. Each stage owns a small arena sized to its real shape. A stage output crosses to the next arena as an F16 host vector; the largest is about 1 MB. The whole decode of 214 frames takes 0.36 s.
+
+Two errors were found before the waveform matched. The first was the residual buffer: the unit input and its output shared a tensor, so the residual add doubled the input. Two alternating buffers fix it. The second was the `ConvTranspose1d` weight layout. PyTorch stores it as `[in, out, k]`, unlike `Conv1d`'s `[out, in, k]`. The loader now derives a transposed weight per block. Before that fix the waveform had zero correlation with the reference; after it the correlation is 1.0000.
+
+Against the engine fp32 fixture: max abs 0.0037, mean 0.00009, reference peak 0.96. That is under 1% of the peak. RVQ and fc2 keep their earlier bounds. The engine fp16 decoder is NaN, so fp32 is the only comparison.

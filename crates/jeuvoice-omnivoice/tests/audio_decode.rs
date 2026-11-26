@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use jeuvoice_gpu::blas::Blas;
 use jeuvoice_gpu::{Arena, ArenaPlan, Gpu};
-use jeuvoice_omnivoice::audio_decode::{AudioBuffers, rvq_and_fc2};
+use jeuvoice_omnivoice::audio_decode::{AudioBuffers, decode_wave, rvq_and_fc2};
 use jeuvoice_omnivoice::audio_weights::AudioWeights;
 use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 
@@ -72,4 +72,34 @@ fn rvq_and_fc2_match_the_reference() {
         eprintln!("{name}: ours max {err32:.6}, mean {mean32:.6}; engine fp16 max {err16:.6}");
         assert!(err32 <= 2.0 * err16 + 1e-3, "{name}: our error {err32} exceeds the engine fp16 error {err16}");
     }
+}
+
+#[test]
+#[ignore = "needs the GPU, the audio tokenizer and the decoder fixture"]
+fn the_full_waveform_matches_the_reference() {
+    let gpu = Gpu::open(0).unwrap();
+    let blas = Blas::load(&gpu).unwrap();
+    let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()).unwrap();
+    let w = AudioWeights::load(&gpu, &dir).unwrap();
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/reference/omnivoice/audio/s1.decoder.f32.safetensors");
+    let r = reference(base.to_str().unwrap());
+    let t = r["tokens"].len() / 8;
+    let tokens: Vec<i32> = r["tokens"].iter().map(|&v| v as i32).collect();
+
+    let started = std::time::Instant::now();
+    let wave = decode_wave(&gpu, &blas, &w, &tokens, t).unwrap();
+    eprintln!("decode: {} samples in {:.2} s", wave.len(), started.elapsed().as_secs_f64());
+    assert_eq!(wave.len(), 960 * t, "one frame is 960 samples");
+    assert!(wave.iter().all(|v| v.is_finite()), "the waveform must be finite");
+
+    let want = &r["wave"];
+    let max = wave.iter().zip(want).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+    let mean: f32 = wave.iter().zip(want).map(|(a, b)| (a - b).abs()).sum::<f32>() / wave.len() as f32;
+    let peak = want.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
+    let dot: f32 = wave.iter().zip(want).map(|(a, b)| a * b).sum();
+    let na: f32 = wave.iter().map(|v| v * v).sum();
+    let nb: f32 = want.iter().map(|v| v * v).sum();
+    eprintln!("wave: max abs {max:.6}, mean {mean:.6}, reference peak {peak:.6}");
+    eprintln!("correlation: {:.4}, dot {dot:.3}, norms {} {}", dot / (na * nb).sqrt(), na.sqrt(), nb.sqrt());
+    assert!(max < 0.01 * peak, "the waveform differs by {max} against a peak of {peak}");
 }

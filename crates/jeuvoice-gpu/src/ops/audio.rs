@@ -127,7 +127,7 @@ pub fn conv_transpose_scatter(
 /// In-place Snake activation of a `[rows, cols]` F16 tensor. `alpha` has one F32 value per
 /// row, which is the channel of a channels-first decoder tensor. The sine and the sum use F32
 /// and the result is rounded once on write.
-pub fn snake(gpu: &Gpu, arena: &Arena, x: &Tensor, alpha: &Tensor) -> Result<(), GpuError> {
+pub fn snake(gpu: &Gpu, x_arena: &Arena, x: &Tensor, alpha_arena: &Arena, alpha: &Tensor) -> Result<(), GpuError> {
     assert_eq!(x.dtype, DType::F16, "snake: x must be F16");
     assert_eq!(alpha.dtype, DType::F32, "snake: alpha must be F32");
     assert_eq!(x.shape().len(), 2, "snake: x must be [rows, cols]");
@@ -138,7 +138,7 @@ pub fn snake(gpu: &Gpu, arena: &Arena, x: &Tensor, alpha: &Tensor) -> Result<(),
         return Ok(());
     }
     let div = fast_div(cols, n);
-    let (x, alpha) = (arena.slice::<half::f16>(x), arena.slice::<f32>(alpha));
+    let (x, alpha) = (x_arena.slice::<half::f16>(x), alpha_arena.slice::<f32>(alpha));
     // SAFETY: one thread per value, the kernel stops at `n`, and `alpha` does not overlap `x`.
     unsafe {
         gpu.kernels()?.snake_f16(

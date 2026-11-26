@@ -137,11 +137,18 @@ fn expected_shapes() -> Vec<(String, Vec<usize>)> {
 
 /// The three tensors that fold the eight quantizers into one gather and one GEMM.
 fn derived_shapes() -> Vec<(String, Vec<usize>)> {
-    vec![
+    let mut v = vec![
         ("rvq_embed".to_string(), vec![QUANTIZERS * CODE_SIZE, CODE_DIM]),
         ("rvq_weight".to_string(), vec![CODE_SIZE, QUANTIZERS * CODE_DIM]),
         ("rvq_bias".to_string(), vec![CODE_SIZE]),
-    ]
+    ];
+    // ConvTranspose1d stores [in, out, k], unlike Conv1d's [out, in, k]. A GEMM needs the
+    // output channels as rows, so transpose each block weight once at load.
+    for b in 0..STRIDES.len() {
+        let (ci, co, s) = (CHANNELS[b], CHANNELS[b + 1], STRIDES[b]);
+        v.push((format!("acoustic_decoder.block.{b}.conv_t1.weight_t"), vec![co, ci * 2 * s]));
+    }
+    v
 }
 
 /// Concatenate the eight codebooks and projection matrices, and sum their biases in F32.
@@ -163,11 +170,25 @@ fn stacked_weights(host: &HashMap<String, Vec<f32>>) -> Vec<(String, Vec<f32>)> 
             bias[c] += b[c];
         }
     }
-    vec![
+    let mut out = vec![
         ("rvq_embed".to_string(), embed),
         ("rvq_weight".to_string(), weight),
         ("rvq_bias".to_string(), bias),
-    ]
+    ];
+    for b in 0..STRIDES.len() {
+        let (ci, co, s) = (CHANNELS[b], CHANNELS[b + 1], STRIDES[b]);
+        let src = &host[&format!("acoustic_decoder.block.{b}.conv_t1.weight")];
+        let mut dst = vec![0.0f32; co * ci * 2 * s];
+        for ic in 0..ci {
+            for oc in 0..co {
+                for k in 0..2 * s {
+                    dst[oc * ci * 2 * s + ic * 2 * s + k] = src[(ic * co + oc) * 2 * s + k];
+                }
+            }
+        }
+        out.push((format!("acoustic_decoder.block.{b}.conv_t1.weight_t"), dst));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -178,7 +199,7 @@ mod tests {
     fn the_decoder_plan_has_every_tensor() {
         let expected = expected_shapes();
         assert_eq!(expected.len(), 136, "the decoder tensor count changed");
-        assert_eq!(derived_shapes().len(), 3, "the stacked RVQ tensors changed");
+        assert_eq!(derived_shapes().len(), 8, "the derived decoder tensors changed");
         assert!(expected.iter().any(|(n, s)| n == "acoustic_decoder.block.4.conv_t1.weight" && s == &[64, 32, 6]));
         assert!(expected.iter().any(|(n, s)| n == "quantizer.quantizers.7.project_out.bias" && s == &[1024]));
         assert!(expected.iter().any(|(n, _)| n == "acoustic_decoder.snake1.alpha"));

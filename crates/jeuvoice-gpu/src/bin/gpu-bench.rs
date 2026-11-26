@@ -733,7 +733,7 @@ fn bench_snake(gpu: &Gpu, name: &str, channels: usize, samples: usize) -> Result
     let arena = Arena::new(gpu, &plan)?;
     arena.upload(gpu, &x, &vec![f16::from_f32(0.5); channels * samples])?;
     arena.upload(gpu, &alpha, &vec![0.5f32; channels])?;
-    let time = time_on_stream(gpu, 3, 20, || snake(gpu, &arena, &x, &alpha))?;
+    let time = time_on_stream(gpu, 3, 20, || snake(gpu, &arena, &x, &arena, &alpha))?;
     let bytes = (channels * samples * 2 * 2) as u64;
     Ok(Row {
         name: name.into(),

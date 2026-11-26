@@ -27,7 +27,7 @@ fn snake_matches_the_cpu_reference() {
         arena.upload(&gpu, &ta, &alpha).unwrap();
         arena.upload(&gpu, &canary, &vec![f16::from_f32(7.5); 512]).unwrap();
 
-        snake(&gpu, &arena, &tx, &ta).unwrap();
+        snake(&gpu, &arena, &tx, &arena, &ta).unwrap();
         let got = arena.download::<f16>(&gpu, &tx).unwrap();
         for (i, &v) in got.iter().enumerate() {
             let want = reference(x[i].to_f32() as f64, alpha[i / cols] as f64) as f32;
@@ -50,7 +50,7 @@ fn snake_keeps_large_values_finite() {
     let arena = Arena::new(&gpu, &plan).unwrap();
     arena.upload(&gpu, &tx, &x).unwrap();
     arena.upload(&gpu, &ta, &alpha).unwrap();
-    snake(&gpu, &arena, &tx, &ta).unwrap();
+    snake(&gpu, &arena, &tx, &arena, &ta).unwrap();
     let got = arena.download::<f16>(&gpu, &tx).unwrap();
     assert!(got.iter().all(|v| v.to_f32().is_finite()), "snake produced a non-finite value");
 }
