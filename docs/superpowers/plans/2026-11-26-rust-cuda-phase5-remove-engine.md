@@ -4,7 +4,32 @@
 install, no HTTP job server. The Rust crates hold the models, the text pipeline, the audio
 post-process and the job control. Training stays on Kaggle.
 
-Date: 2026-11-26. Branch `rust-cuda-phase4`. P1 and P2 are done, the rest is planned.
+Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1, P2, P3, P5 and P6 are done, P4 and P7 remain, and criterion 4 needs a rule change. The status table and the measured criteria are below.
+
+## Status (2026-11-27)
+
+| Package | State | Evidence |
+|---|---|---|
+| P1, post-process | done | 1e-8 against the engine on 50400 samples |
+| P2, parts | done | 6 of 6 engine cases, digits now covered |
+| P3, `trnorm` | done | 1271 of 1271 engine cases |
+| P4, pitch shift | not started | the preset default is 0, so nothing changes today |
+| P5, render service and the app | core and the app swap done, behind `JEUVOICE_RUST_VOICE=1` | `LocalEngine` implements `EngineApi`; the real render writes `part_1.wav` |
+| P6, training helpers | done | manifests byte-identical, cleaned WAVs identical |
+| P7, setup and packaging | not started | waits for criterion 4 and the ear check |
+
+Criteria on the merged branch, medians of five warm runs:
+
+| Criterion | Limit | Result | State |
+|---|---|---|---|
+| 2, end to end warm | 3.0 s | 2.25 / 2.16 / 2.15 s for s1 to s3 | pass |
+| 3, video memory above idle | 2200 MiB | 1822 MiB | pass |
+| 4, duration and RMS | 2% and 1 dB | 1 of 3 scripts inside both | **fail**, see the note |
+| 5, cancel within 1 s | 1 s | 0.064 s | pass |
+| 6, the suites and an end-to-end test | all pass | five suites pass, the real render test exists | pass |
+| 7, no Python on the first start | — | P7 not started | open |
+
+Criterion 4 fails because the two sides draw different tokens (torch's Philox stream against xorshift64*), so the content, and with it the duration and the RMS, move by more than one draw can promise. The proposal is a median of three seeds per side plus the ear check. That needs the user's decision.
 
 ## What the engine does today
 

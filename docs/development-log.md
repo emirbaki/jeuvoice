@@ -1648,3 +1648,38 @@ Three places where the Rust path differed from the engine:
 3. **The instruct.** `service::PartRequest` and `ScriptSettings` carry `instruct`, `render_tokens` hands it to `text::build_layout` (the style ids depend on it), and `LocalEngine` passes `preset.instruct` through `PartJob`. The app's presets keep `"instruct": null`, so no sound changes today, but a preset that sets one now reaches the model.
 
 Three unit tests cover the mapping at variety 0 and 0.7, the params and the instruct the voice receives, and the load rule (two loads, one loader call; a new adapter and a new model reload; a load after an unload reads again).
+
+### Phase 5, the four packages merged (2026-11-27)
+
+The branches `phase5-compare-voice` (WP-2), `phase5-trnorm` (WP-3), `phase5-train-helpers` (WP-4) and `phase5-local-engine` (WP-1) are merged into `phase5` in the handoff's order. The only text conflict was this log; the code merged, and one example needed the new service signature.
+
+What each package brought:
+
+| Package | Content | Evidence |
+|---|---|---|
+| WP-1 | Cancel inside a part, a release that waits, the card owner, `LocalEngine` behind `EngineApi`, the `JEUVOICE_RUST_VOICE=1` switch, the product mode, a load that keeps the model, the instruct | Cancel stops in 0.064 s; the release gives back 432 of 436 MB; 15 plain tests and one real render |
+| WP-2 | `compare.rs`, `compare_voice.rs`, `compare-voice.ps1`, the criteria table, the R1 answer | Criterion 2, 3 and 4 measured on s1 to s3 |
+| WP-3 | `trnorm` in Rust, wired before the Turkish cleaning | 1271 of 1271 engine cases equal |
+| WP-4 | `train_prep` in `jeuvoice-core`: clips, band limit, gain, manifests, adapter download | Manifests byte-identical, cleaned WAVs identical, 25 prep tests |
+
+**R1 answered.** The 1.1 s gap was the first call in a process: the kernel module, the first cuBLAS heuristics and the graph capture. The service's warm median is 2.03 s against 2.10 s for `render_tokens.rs`. The decode arena is not built at `class_temperature = 0`.
+
+**The criteria on the merged branch**, medians of five warm runs after one warm-up, RTX 3050 Ti Laptop, 4 GB, driver 621.14, clock 1822 to 1950 MHz, 64 to 72 C:
+
+| Criterion | Limit | s1 | s2 | s3 | State |
+|---|---|---|---|---|---|
+| 2, end to end warm | 3.0 s | 2.25 s | 2.16 s | 2.15 s | **pass** |
+| 2, frames against the engine | equal | 214/214 | 193/193 | 196/196 | pass |
+| 3, video memory above idle | 2200 MiB | 1822 MiB | | | **pass** |
+| 4, duration | 2% | −3.76% | +4.49% | +1.77% | 1 of 3 |
+| 4, RMS | 1 dB | −1.17 dB | −1.36 dB | −0.90 dB | 1 of 3 |
+
+The engine reference is 5.92, 5.46 and 5.46 s per script and 2034 MiB above idle, so the Rust path is about 2.6 times faster and uses 200 MiB less.
+
+**Criterion 4 does not pass, and the cause is known.** The engine seeds torch's Philox stream, the Rust path uses xorshift64*. The two draw different tokens, so the audio differs in content, and the duration and the RMS move with it. On s2 the engine keeps a 0.202 s trail and the Rust path 0.120 s, and the middle pauses fall on either side of the 500 ms trim. This is the limit the plan wrote down. A single draw per side cannot be within 2% and 1 dB. The WAV pairs are in `target\compare\voice\` for the ear check. The recommendation is to compare the median of three seeds per side and keep the ear check as the pass rule.
+
+**Tool fix.** The sampler in `compare-voice.ps1` now ignores a failed `nvidia-smi` answer. A busy driver returned the error line and the parse stopped a run in the middle.
+
+**Disk.** The parallel work filled the D: drive twice. The `*.pdb` files in `target\debug\deps` and `target\release\deps` are not needed for tests, and deleting them gave back 6.5 GB.
+
+**What is still behind the flag.** The Rust path runs only with `JEUVOICE_RUST_VOICE=1`. It becomes the default after criterion 4's rule is agreed and the ear check passes, and P7 removes the Python setup only after that.
