@@ -32,8 +32,12 @@ $RmsLimitDb = 1.0
 
 function Get-GpuSample {
     # One call for the memory and the state, so the sample stays near 100 ms.
-    $line = (& nvidia-smi --query-gpu=memory.used,clocks.sm,temperature.gpu,power.draw --format=csv,noheader,nounits).Trim()
-    $parts = $line -split ',\s*'
+    # A busy driver sometimes answers with an error line; return nothing then.
+    $ErrorActionPreference = 'Continue'
+    $line = (& nvidia-smi --query-gpu=memory.used,clocks.sm,temperature.gpu,power.draw --format=csv,noheader,nounits 2>$null | Select-Object -First 1)
+    if (-not $line) { return $null }
+    $parts = $line.Trim() -split ',\s*'
+    if ($parts.Count -lt 4 -or $parts[0] -notmatch '^\d+$' -or $parts[1] -notmatch '^\d+$') { return $null }
     return [pscustomobject]@{
         MiB   = [int]$parts[0]
         Clock = [int]$parts[1]
@@ -42,11 +46,22 @@ function Get-GpuSample {
     }
 }
 
+function Get-IdleSample {
+    # A driver hiccup must not stop a run: try a few times, then report the card as unknown.
+    for ($i = 0; $i -lt 10; $i++) {
+        $s = Get-GpuSample
+        if ($s) { return $s }
+        Start-Sleep -Milliseconds 300
+    }
+    Write-Host 'warning: nvidia-smi gave no sample; memory is reported as 0'
+    return [pscustomobject]@{ MiB = 0; Clock = 0; Temp = 0; Power = 0.0 }
+}
+
 function Invoke-Measured {
     param([string]$File, [string[]]$Arguments, [string]$Log, [string]$Err)
     # Let the card settle after the last process, then take the idle value.
     Start-Sleep -Seconds 2
-    $idleSample = Get-GpuSample
+    $idleSample = Get-IdleSample
     $idle = $idleSample.MiB
     $p = Start-Process -FilePath $File -ArgumentList $Arguments -NoNewWindow -PassThru -RedirectStandardOutput $Log -RedirectStandardError $Err
     # Read the handle now: without it, ExitCode stays empty after the process ends.
@@ -57,10 +72,12 @@ function Invoke-Measured {
     $clockMax = $idleSample.Clock
     while (-not $p.HasExited) {
         $s = Get-GpuSample
-        if ($s.MiB -gt $peak) { $peak = $s.MiB }
-        if ($s.Temp -gt $tempMax) { $tempMax = $s.Temp }
-        if ($s.Clock -gt $clockMax) { $clockMax = $s.Clock }
-        if ($s.Clock -lt $clockMin) { $clockMin = $s.Clock }
+        if ($s) {
+            if ($s.MiB -gt $peak) { $peak = $s.MiB }
+            if ($s.Temp -gt $tempMax) { $tempMax = $s.Temp }
+            if ($s.Clock -gt $clockMax) { $clockMax = $s.Clock }
+            if ($s.Clock -lt $clockMin) { $clockMin = $s.Clock }
+        }
         Start-Sleep -Milliseconds 100
     }
     $p.WaitForExit()
