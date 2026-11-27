@@ -36,3 +36,7 @@ required-features = ["cuda-kernels"]
 [[example]]
 name = "encode_prompt"
 required-features = ["cuda-kernels"]
+
+[[example]]
+name = "compare_voice"
+required-features = ["cuda-kernels"]
