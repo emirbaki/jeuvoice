@@ -17,7 +17,7 @@ pub enum Mode {
 }
 
 /// The decode settings of the engine (`OmniVoiceGenerationConfig`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Params {
     pub mode: Mode,
     /// The classifier-free guidance scale; 0 turns the guidance off.
@@ -218,6 +218,8 @@ pub use gpu::decode;
 #[cfg(feature = "cuda-kernels")]
 mod gpu {
     use super::*;
+    use std::sync::atomic::Ordering;
+
     use crate::{Result, TtsError};
     use jeuvoice_gpu::blas::Blas;
     use jeuvoice_gpu::ops::product_topk;
@@ -233,6 +235,10 @@ mod gpu {
 
     /// Runs the masked decode. `layout` is the step-0 sequence of the conditioned row: the
     /// style, the text and the prompt, with the target frames masked.
+    ///
+    /// `cancel` stops the decode at the start of a step, so the call ends within one step
+    /// (about 100 ms) and returns [`TtsError::Cancelled`]. The tokens of a stopped decode are
+    /// not used.
     #[allow(clippy::too_many_arguments)]
     pub fn decode(
         w: &OmniVoiceWeights,
@@ -244,6 +250,7 @@ mod gpu {
         target_len: usize,
         params: &Params,
         progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<Tokens> {
         if params.num_step == 0 {
             return Err(TtsError::Render("the decode needs at least one step".into()));
@@ -326,6 +333,11 @@ mod gpu {
         let uncond_graph = &graphs[&target_len];
 
         for step in 0..params.num_step {
+            // A cancel check at the start of a step keeps the stop inside one step: the work
+            // of a step is one forward pass of about 100 ms, so a render can stop at once.
+            if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                return Err(TtsError::Cancelled);
+            }
             // A step with nothing to unmask needs no pass: the schedule is monotone, so the
             // only work left for it is the progress report.
             if counts[step] == 0 {

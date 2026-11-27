@@ -48,6 +48,8 @@ pub enum TtsError {
     ModelLoad(String),
     /// The model ran but the request or the data is wrong.
     Render(String),
+    /// The user stopped the render. The parts finished before the stop stay on disk.
+    Cancelled,
     /// A GPU call failed.
     #[cfg(feature = "cuda-kernels")]
     Gpu(jeuvoice_gpu::GpuError),
@@ -58,6 +60,7 @@ impl fmt::Display for TtsError {
         match self {
             TtsError::ModelLoad(m) => write!(f, "the model could not load: {m}"),
             TtsError::Render(m) => write!(f, "the voice could not be rendered: {m}"),
+            TtsError::Cancelled => write!(f, "the render stopped at your request"),
             #[cfg(feature = "cuda-kernels")]
             TtsError::Gpu(e) => write!(f, "the GPU failed: {e}"),
         }

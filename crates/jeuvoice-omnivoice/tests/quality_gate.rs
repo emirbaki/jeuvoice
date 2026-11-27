@@ -277,20 +277,20 @@ fn the_quality_gate_holds() {
             layer_penalty: v["layer_penalty"].as_f64().unwrap() as f32,
             ..Params::default()
         };
-        let det = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &params, &mut |_, _| {}).unwrap();
+        let det = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &params, &mut |_, _| {}, None).unwrap();
         let want = ints_2d(&script["tokens"]);
         let want32 = ints_2d(&script["tokens32"]);
         let engine = share(&want, &want32);
         assert!(share(&det.ids, &want32) + 0.05 >= engine, "{id}: f32 token share below the engine gap");
         assert!(share(&det.ids, &want) + 0.05 >= engine, "{id}: fp16 token share below the engine gap");
         if id == "s1" {
-            let again = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &params, &mut |_, _| {}).unwrap();
+            let again = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &params, &mut |_, _| {}, None).unwrap();
             assert_eq!(again.ids, det.ids, "s1: deterministic decode is not repeatable");
         }
         let product = Params { mode: Mode::Product, position_temperature: 5.0, seed: 42, ..params };
-        let a = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &product, &mut |_, _| {}).unwrap();
+        let a = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &product, &mut |_, _| {}, None).unwrap();
         assert_eq!(a.len, target_len, "{id}: product frame count");
-        let b = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &product, &mut |_, _| {}).unwrap();
+        let b = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &product, &mut |_, _| {}, None).unwrap();
         assert_eq!(a.ids, b.ids, "{id}: product decode is not repeatable for one seed");
     }
 }

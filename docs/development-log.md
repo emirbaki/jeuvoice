@@ -1611,3 +1611,40 @@ Power stayed between 64 and 75 W. The peak temperature was 69 C in the Rust proc
 1. **Criterion 4** fails on two of the three scripts. The next step is a seed sweep, or a rule that compares the median of several seeds on both sides, because one draw per side is noisy.
 2. **The first-call cost** of about 1.5 s per process is measured but not moved. WP-1 owns the suggestion above.
 3. **Digits** are still not normalized (P3), so a script with numbers will sound different from the engine for that reason too.
+
+### Phase 5, WP-1 steps 1 to 4: cancel, the release, the card owner and the local engine (2026-11-27)
+
+**The cancel inside a part.** `decode` takes an `Option<&AtomicBool>` and checks it at the start of every step, so a stop costs at most one step. `TtsError::Cancelled` is new, and `render_parts_with` returns the parts finished before the stop, as a cancel between parts does. Measured on s1, release build: the warm render is 3.26 s and a cancel stops it **0.064 s** after the start. The criterion asks for 1 s.
+
+**The release that waits.** `audio_encode::release_encoder` sends `Message::Release` with a reply channel and waits up to 5 s, then gives a plain error. The encoder thread answers after it drops the model. Measured on this machine: the call waits 0.06 s and gives back 432 of the 436 MB the encode held. **The driver reports the memory about 0.2 s later**: the first `cuMemGetInfo` after the free still shows the old value, so the card owner polls. The WDDM driver does not report per process, as the pitfall list says.
+
+**The card owner** (`crates/jeuvoice-app/src/services/card.rs`). One rule: a load of one model family (Whisper, the voice, the clone encoder) unloads the other families that hold the card and waits until each one is free, with a 5 s limit and a plain error. Six plain tests with fakes cover the rule, a stuck family, a slow family, a repeated load and a release. Whisper registers from `main.rs`, the encoder from `clone_prompt`, and the voice from the local engine.
+
+**Reload times on this machine** (RTX 3050 Ti Laptop, 4 GB; release build; one family on the card at a time, so each number is the second load after a drop):
+
+| Family | Reload | First load |
+|---|---|---|
+| whisper.cpp large-v3-turbo, GPU (1.62 GB) | 2.68 s | 4.35 s |
+| Rust Whisper (`CudaWhisper`) | 2.64 s | 2.33 s |
+| The voice, main model + the tr2 adapter | 10.23 s | 14.01 s |
+| The voice, main model alone (the s1 run) | 8.1 s | 8.1 s |
+| The clone encoder (load, then one encode) | 2.31 s | 3.53 s |
+
+The voice reload is slower than the 6 s the handoff estimated: the adapter adds about 2 s, and the load of the 1.4 GB main model is the rest. The encoder reload is the load alone: the cold encode is 4.98 s, the warm encode 1.45 s, and the encode after a release 3.76 s.
+
+**`LocalEngine`** (`crates/jeuvoice-app/src/services/local_engine.rs`) implements `EngineApi` with the Rust models. One worker thread owns the `Voice` because `Blas` is not `Send`; the app sends load, render and unload commands and reads the job table, the progress and the cancel flag directly. The render plans the parts with `parts::plan_parts`, uses the engine's seed rule and the `part_<index>.wav` names, and writes the same payload as the Python engine (`parts`, `pause`, `para_pause`). Twelve plain tests with a fake voice cover the jobs, the part files, the seeds with and without a prompt, a cancel inside a part, a failed part, the unload and the progress. The real-model test renders s1 in 6.33 s and writes 8.53 s of audio. The first render of the process pays the graph capture, so the number sits above the 3.91 s of the service test.
+
+The model load is a job of its own and the app polls it, as it does with the engine. `load_now` waits for that job, so the switch can decide whether the Rust path works.
+**The switch.** `EngineService::api` picks the engine once per call: with `JEUVOICE_RUST_VOICE=1` and the `cuda-kernels` feature the Rust engine runs in process, with the Python engine behind it. `Fallback` waits for the Rust load at the app's `load` call, so a failed load is known before the render: `use_python` frees the Rust model's card and every later call goes to the Python engine. A failed load is logged in plain words on stderr. Tests cover the three cases (no variable, the variable with a good load, the variable with a failed load) with engine doubles, and the case where the app has no Python process at all: the Rust engine then renders alone. The UI does not change.
+
+### Phase 5, WP-1 follow-up: the engine's mode, a load that keeps the model, the instruct (2026-11-27)
+
+Three places where the Rust path differed from the engine:
+
+1. **The decode mode.** The engine's `OmniVoiceGenerationConfig` has `position_temperature = 5.0` and `class_temperature = 0.0`, so every render samples the position order with Gumbel noise; the token is the likeliest one at variety 0. `part_params` in `local_engine.rs` now builds `Mode::Product` with 5.0 for the position and the preset variety for the class temperature. The deterministic mode stays for the fixtures and the `decode_gpu` tests. Measured on s1 with the same prompt: the product mode renders in 3.65 s with 8.30 s of audio (the deterministic mode took 6.33 s with 8.53 s), because the guided-peak kernel serves variety 0 and the top-k arena is not built.
+
+2. **The load.** The app calls `load` before every render. The worker remembers the model and the adapter it holds and answers a repeated load with a finished job, so a generate or a retake does not pay the 10 s load again. A different model or adapter reloads, and an unload clears the memory of the load. The worker also registers a `VoiceCard` family with the card owner, so the encoder unloads the voice before it loads, and the load rule can see that the voice still holds the card.
+
+3. **The instruct.** `service::PartRequest` and `ScriptSettings` carry `instruct`, `render_tokens` hands it to `text::build_layout` (the style ids depend on it), and `LocalEngine` passes `preset.instruct` through `PartJob`. The app's presets keep `"instruct": null`, so no sound changes today, but a preset that sets one now reaches the model.
+
+Three unit tests cover the mapping at variety 0 and 0.7, the params and the instruct the voice receives, and the load rule (two loads, one loader call; a new adapter and a new model reload; a load after an unload reads again).

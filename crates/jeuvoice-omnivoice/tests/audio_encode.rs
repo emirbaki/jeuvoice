@@ -347,3 +347,66 @@ fn hubert_matches_the_reference() {
         assert!(max < 0.02 * peak, "{key}: max {max} against peak {peak}");
     }
 }
+
+/// A release must leave the card free for the main model. The test encodes a clip, releases,
+/// and encodes again: the second call loads the model again and gives the same ids, so the
+/// release frees the memory without breaking the encoder.
+#[test]
+#[ignore = "needs the GPU, the audio tokenizer and the prompt WAV"]
+fn a_release_frees_the_card_and_the_encoder_still_works() {
+    use jeuvoice_core::audio;
+    use jeuvoice_omnivoice::audio_encode::{encode_reference, release_encoder};
+    use jeuvoice_omnivoice::audio_prep::prepare_wave;
+
+    let gpu = Gpu::open(0).unwrap();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/reference/omnivoice/prompt8.wav");
+    let clip = audio::decode(&path).unwrap();
+    let w24 = audio::resample_sinc(&clip, 24_000);
+    let prep = prepare_wave(&w24.samples, 24_000);
+    let w16 = audio::resample_sinc(&audio::Audio { samples: prep.clone(), rate: 24_000 }, 16_000).samples;
+
+    let free_before = gpu.free_vram().unwrap();
+    let started = std::time::Instant::now();
+    let first = encode_reference(&prep, &w16).unwrap();
+    let first_secs = started.elapsed().as_secs_f64();
+    let held = gpu.free_vram().unwrap();
+    eprintln!(
+        "the encode takes {first_secs:.2} s, {} frames, the card loses {} MB",
+        first.len() / 8,
+        (free_before - held) >> 20
+    );
+    assert!(held < free_before, "the encoder did not take video memory");
+
+    let started = std::time::Instant::now();
+    release_encoder().expect("the release frees the card");
+    let release_secs = started.elapsed().as_secs_f64();
+    // The driver can return the memory a moment after the free, so watch the card for a while.
+    let mut freed = gpu.free_vram().unwrap();
+    for _ in 0..25 {
+        if freed + (128 << 20) >= free_before {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let seen = gpu.free_vram().unwrap();
+        eprintln!("free {} MB after the release", seen >> 20);
+        freed = seen;
+    }
+    eprintln!(
+        "the release waits {release_secs:.2} s and gives back {} MB",
+        (freed - held) >> 20
+    );
+    // The allocation rounds to the driver granularity, so a few MB may stay with the context.
+    assert!(
+        freed + (128 << 20) >= free_before,
+        "the card is still short: {} MB before, {} MB after",
+        free_before >> 20,
+        freed >> 20
+    );
+
+    // The encode API still works after the release: it loads the model again.
+    let started = std::time::Instant::now();
+    let second = encode_reference(&prep, &w16).unwrap();
+    eprintln!("the second encode takes {:.2} s after the release", started.elapsed().as_secs_f64());
+    assert_eq!(second, first, "the same clip gives the same ids");
+    release_encoder().expect("the second release frees the card");
+}

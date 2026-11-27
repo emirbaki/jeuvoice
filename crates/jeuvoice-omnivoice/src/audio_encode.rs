@@ -623,15 +623,51 @@ pub fn encode_reference(wave24: &[f32], wave16: &[f32]) -> Result<Vec<i32>> {
 /// Free the video memory the encoder holds. The next `encode_reference` loads it again.
 ///
 /// The engine needs the card for the main model, and the two do not fit together on a 4 GB
-/// card with a long reference clip, so the app calls this before it starts a render.
-pub fn release_encoder() {
-    let Some(sender) = ENCODER.get() else { return };
-    sender.lock().unwrap_or_else(|e| e.into_inner()).send(Message::Release).ok();
+/// card with a long reference clip, so the app calls this before it starts a render. The call
+/// waits until the encoder thread has dropped the model: a render that follows a return from
+/// this function finds the memory free.
+pub fn release_encoder() -> Result<()> {
+    let Some(sender) = ENCODER.get() else { return Ok(()) };
+    let (reply, answer) = std::sync::mpsc::channel();
+    sender
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .send(Message::Release { reply })
+        .map_err(|_| TtsError::Render(STOPPED.into()))?;
+    wait_release(&answer, RELEASE_LIMIT)
+}
+
+/// How long a release waits for the encoder thread. Dropping the model is a free of about
+/// 1 GB, which takes well under a second, so 5 s means something is wrong.
+const RELEASE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+const STOPPED: &str = "the voice encoder thread stopped. Restart JeuVoice.";
+
+/// True while the encoder thread holds its model on the card. The app's card owner reads this
+/// to keep one model family on a 4 GB card.
+pub fn encoder_holds_card() -> bool {
+    HOLDS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+static HOLDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Wait for the encoder thread to answer a release. `limit` is there for a test.
+fn wait_release(answer: &std::sync::mpsc::Receiver<()>, limit: std::time::Duration) -> Result<()> {
+    use std::sync::mpsc::RecvTimeoutError;
+    match answer.recv_timeout(limit) {
+        Ok(()) => Ok(()),
+        Err(RecvTimeoutError::Timeout) => Err(TtsError::Render(format!(
+            "the voice encoder did not free the graphics card within {} seconds. Close other apps that use the graphics card and try again.",
+            limit.as_secs()
+        ))),
+        Err(RecvTimeoutError::Disconnected) => Err(TtsError::Render(STOPPED.into())),
+    }
 }
 
 enum Message {
     Encode { wave24: Vec<f32>, wave16: Vec<f32>, reply: std::sync::mpsc::Sender<std::result::Result<Vec<i32>, String>> },
-    Release,
+    /// Drop the model, then answer.
+    Release { reply: std::sync::mpsc::Sender<()> },
 }
 
 static ENCODER: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<Message>>> = std::sync::OnceLock::new();
@@ -653,7 +689,12 @@ fn encoder_worker(rx: std::sync::mpsc::Receiver<Message>) {
     let mut model: Option<(Gpu, Blas, EncoderWeights)> = None;
     while let Ok(message) = rx.recv() {
         match message {
-            Message::Release => model = None,
+            Message::Release { reply } => {
+                model = None;
+                HOLDS.store(false, std::sync::atomic::Ordering::SeqCst);
+                // The answer tells the caller that the memory is free now.
+                reply.send(()).ok();
+            }
             Message::Encode { wave24, wave16, reply } => {
                 let result = (|| -> std::result::Result<Vec<i32>, String> {
                     if model.is_none() {
@@ -664,6 +705,7 @@ fn encoder_worker(rx: std::sync::mpsc::Receiver<Message>) {
                         let dir = crate::config::model_dir(&root, over.as_deref()).map_err(|e| e.to_string())?;
                         let w = EncoderWeights::load(&gpu, &dir).map_err(|e| e.to_string())?;
                         model = Some((gpu, blas, w));
+                        HOLDS.store(true, std::sync::atomic::Ordering::SeqCst);
                     }
                     let Some((gpu, blas, w)) = model.as_ref() else {
                         return Err("the encoder did not load".into());
@@ -673,5 +715,51 @@ fn encoder_worker(rx: std::sync::mpsc::Receiver<Message>) {
                 reply.send(result).ok();
             }
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    /// The wait must cover the work of the thread: the call returns after the answer, not
+    /// before it. A render that follows must not find the card full.
+    #[test]
+    fn a_release_waits_for_the_encoder_thread() {
+        let (reply, answer) = mpsc::channel::<()>();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(60));
+            reply.send(()).ok();
+        });
+        let started = Instant::now();
+        wait_release(&answer, Duration::from_secs(5)).unwrap();
+        assert!(
+            started.elapsed() >= Duration::from_millis(55),
+            "the call returned before the thread answered: {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_silent_release_gives_a_plain_error_after_the_limit() {
+        let (_reply, answer) = mpsc::channel::<()>();
+        let err = wait_release(&answer, Duration::from_millis(20)).unwrap_err().to_string();
+        assert!(err.contains("did not free the graphics card"), "{err}");
+        assert!(err.contains("Close other apps"), "the error says what to do: {err}");
+    }
+
+    #[test]
+    fn a_stopped_encoder_thread_gives_a_plain_error() {
+        let (reply, answer) = mpsc::channel::<()>();
+        drop(reply);
+        let err = wait_release(&answer, Duration::from_secs(1)).unwrap_err().to_string();
+        assert!(err.contains("stopped"), "{err}");
+    }
+
+    /// No encoder ever ran in this process, so there is nothing to free.
+    #[test]
+    fn a_release_without_an_encoder_is_free() {
+        release_encoder().unwrap();
     }
 }
