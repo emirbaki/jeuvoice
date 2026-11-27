@@ -1,13 +1,12 @@
 //! The engine's text pipeline: a script in, render parts out.
 //!
 //! This is `engine/jeuvoice_engine/text.py` in Rust, with the same order: split the paragraphs,
-//! split each paragraph into sentences and group them by language, clean each group, then apply
-//! the user's respell list. The engine runs `trnorm.normalize` before the cleaning to read
-//! numbers, dates and abbreviations as words. That step is not ported yet, so digits stay as
-//! written; Phase 5 work package P3 carries it.
+//! split each paragraph into sentences and group them by language, run the Turkish normalizer,
+//! clean each group, then apply the user's respell list. The engine runs `trnorm.normalize` before
+//! the cleaning to read numbers, dates and abbreviations as words. `crate::trnorm` is that step.
 //!
 //! The sentence and paragraph rules are the engine's regular expressions, so the part list
-//! matches for text without numbers.
+//! matches.
 
 use fancy_regex::Regex;
 use std::sync::OnceLock;
@@ -84,12 +83,11 @@ pub fn split_by_language(group: &str, en_terms: &[String]) -> Vec<(String, Strin
     out
 }
 
-/// The engine's `clean`: Turkish-safe lowercasing, the apostrophe rule for Turkish, and the
-/// quotes around an English term.
+/// The engine's `clean`: the Turkish normalizer first, then the Turkish-safe lowercasing, the
+/// apostrophe rule for Turkish, and the quotes around an English term.
 pub fn clean(text: &str, lang: &str, quote_terms: &[String]) -> String {
-    // The engine runs `trnorm.normalize` here. Not ported yet, see the module note.
-    // A byte order mark from a pasted file is not speech, so drop it the way `trnorm` does.
-    let mut out = text.replace('\u{feff}', "");
+    // The engine runs `trnorm.normalize` here, before the lowercasing.
+    let mut out = crate::trnorm::normalize(text);
     if lang == "tr" {
         // An English title keeps its apostrophe: "us'ta" must not become "usta".
         out = apostrophe_re().replace_all(&out, "").into_owned();
@@ -230,8 +228,9 @@ mod tests {
 
     #[test]
     fn a_respell_survives_a_regex_character() {
-        let out = apply_respell("3+3 kaç eder", "3+3", "altı", "tr");
-        assert_eq!(out, "altı kaç eder");
+        // The text arrives cleaned, as `plan_parts` hands it over.
+        let text = clean("3+3 kaç eder", "tr", &[]);
+        assert_eq!(apply_respell(&text, "3+3", "altı", "tr"), "altı kaç eder");
     }
 
     #[test]
@@ -248,11 +247,12 @@ mod tests {
         assert_eq!(seed_for(3, 4, false), 4);
     }
 
-    /// The known gap: the engine's `trnorm` step is not ported, so a number stays a number.
-    /// When P3 lands, this test changes.
+    /// The engine's normalizer runs before the cleaning, so digits become words. Phase 5, P3.
     #[test]
-    fn digits_stay_digits_until_the_normalizer_is_ported() {
+    fn digits_become_words() {
         let parts = plan_parts("Bugün 2024 yılındayız.", &en(&[]), &en(&[]), &[]);
-        assert_eq!(parts[0].text, "bugün 2024 yılındayız.");
+        assert_eq!(parts[0].text, "bugün iki bin yirmi dört yılındayız.");
+        let parts = plan_parts("Saat 14.30'da %15 indirim var.", &en(&[]), &en(&[]), &[]);
+        assert_eq!(parts[0].text, "saat on dört otuzda yüzde on beş indirim var.");
     }
 }

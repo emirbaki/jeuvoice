@@ -135,5 +135,35 @@
     "text": "beş."
    }
   ]
+ },
+ {
+  "name": "digits_in_text",
+  "script": "Bugün 2024 yılındayız. Saat 14.30'da görüşelim. %15 indirim var.",
+  "en": [],
+  "quote": [],
+  "respell": [],
+  "parts": [
+   {
+    "index": 1,
+    "paragraph": 0,
+    "language": "tr",
+    "text": "bugün iki bin yirmi dört yılındayız. saat on dört otuzda görüşelim. yüzde on beş indirim var."
+   }
+  ]
+ },
+ {
+  "name": "money_and_date",
+  "script": "21.11.2025'te 1.500,50 TL ödedim. 5 kg elma aldım.",
+  "en": [],
+  "quote": [],
+  "respell": [],
+  "parts": [
+   {
+    "index": 1,
+    "paragraph": 0,
+    "language": "tr",
+    "text": "yirmi bir kasım iki bin yirmi beşte bin beş yüz lira elli kuruş ödedim. beş kilogram elma aldım."
+   }
+  ]
  }
 ]

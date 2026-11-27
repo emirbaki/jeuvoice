@@ -42,5 +42,5 @@ fn the_part_list_matches_the_engine() {
         }
         checked += 1;
     }
-    assert_eq!(checked, 6, "the vector file holds six cases");
+    assert_eq!(checked, 8, "the vector file holds eight cases");
 }

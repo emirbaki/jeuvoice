@@ -67,6 +67,15 @@ pub fn number_to_words(n: u64) -> String {
     number_words(n).join(" ")
 }
 
+/// Turkish ordinal number as words, e.g. 4 -> "dördüncü", 20 -> "yirminci".
+pub fn ordinal_to_words(n: u64) -> String {
+    let mut words: Vec<String> = number_words(n).into_iter().map(String::from).collect();
+    if let Some(last) = words.last_mut() {
+        *last = ordinal_word(last);
+    }
+    words.join(" ")
+}
+
 /// Ordinal form of one number word: "üç" -> "üçüncü", "yirmi" -> "yirminci".
 fn ordinal_word(w: &str) -> String {
     let stem = if w == "dört" { "dörd" } else { w };
