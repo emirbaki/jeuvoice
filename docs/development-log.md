@@ -1682,4 +1682,25 @@ The engine reference is 5.92, 5.46 and 5.46 s per script and 2034 MiB above idle
 
 **Disk.** The parallel work filled the D: drive twice. The `*.pdb` files in `target\debug\deps` and `target\release\deps` are not needed for tests, and deleting them gave back 6.5 GB.
 
+### Phase 5, the target size (2026-11-27)
+
+`target\` reached 57.4 GB: 44.3 GB in `debug\` and 11.1 GB in `release\`, on a 486 GB drive with 6 GB free. The cause was old artifacts from before the workspace profile: the third-party crates carried full DWARF symbols, and the incremental cache had reached 13 GB on its own. The `rust-libs.pdf` note "Reducing Rust Target Bloat" names the same three causes.
+
+The fix, in the workspace `Cargo.toml`:
+
+1. `[profile.dev] debug = 1` keeps the file and line numbers of our own crates.
+2. `[profile.dev.package."*"] debug = false` drops every symbol from the third-party crates, which is the bulk.
+3. The same two rules for `profile.test`.
+4. `[profile.dev] incremental = false`, so the cache cannot grow again.
+5. `jeuvoice-omnivoice` joined the crates that keep their line tables.
+
+Then `target\debug` and `target\release` were deleted and every suite was rebuilt.
+
+| State | `target\debug` | `target\` | Free on D: |
+|---|---|---|---|
+| Before | 44.3 GB | 57.4 GB | 6.2 GB |
+| After a clean rebuild, every feature | 13.3 GB | 15.3 GB | 46.6 GB |
+
+The release builds were not rebuilt, because the five suites run in debug; the first `--release` run adds about 8 GB. `target\reference` (1.7 GB of fixtures) and `target\compare` (the ear-check WAVs) stay untouched. The same rule is in the `AGENTS.md` pitfall list.
+
 **What is still behind the flag.** The Rust path runs only with `JEUVOICE_RUST_VOICE=1`. It becomes the default after criterion 4's rule is agreed and the ear check passes, and P7 removes the Python setup only after that.

@@ -74,3 +74,4 @@ The GPU tools on this machine: Rust 1.99.1 (pinned), CUDA 13.4, LLVM (`C:\Progra
 - `Start-Process -PassThru` in PowerShell 5.1 leaves `ExitCode` empty unless the script reads `$p.Handle` right after the start.
 - The Windows driver (WDDM) does not report video memory per process. Measure the whole card (`nvidia-smi --query-gpu=memory.used`) minus the idle value.
 - When the plan and the whisper.cpp source disagree, the source wins. Record the case as a ruling in the ledger.
+- **`target\` grows fast.** The workspace profile keeps third-party crates free of debug info and turns incremental off. `target` still reached 57 GB once, because the artifacts came from before that profile. After a profile change, delete `target\debug` and `target\release` (never `target\reference`, `target\compare` or `target\oxide-ptx`) and rebuild. The lean profile gives about 13 GB for the debug builds with every feature.
