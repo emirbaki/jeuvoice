@@ -54,6 +54,20 @@ def cases() -> list[dict]:
             "quote": [],
             "respell": [],
         },
+        {
+            "name": "digits_in_text",
+            "script": "Bugün 2024 yılındayız. Saat 14.30'da görüşelim. %15 indirim var.",
+            "en": [],
+            "quote": [],
+            "respell": [],
+        },
+        {
+            "name": "money_and_date",
+            "script": "21.11.2025'te 1.500,50 TL ödedim. 5 kg elma aldım.",
+            "en": [],
+            "quote": [],
+            "respell": [],
+        },
     ]
 
 
