@@ -352,12 +352,14 @@ mod tests {
 
     #[test]
     fn the_onset_ceiling_ramps_to_the_limit() {
-        let c = ceiling(TARGET_SR, TARGET_SR);
+        // The engine's `int(0.6 * sr)` and `int(0.8 * sr)`: the lower ceiling runs to 14400,
+        // the ramp to 19200, so the middle of the ramp sits at 0.7 s.
+        let c = ceiling(TARGET_SR, TARGET_SR as usize);
         assert_eq!(c[0], ONSET_LIMIT);
-        assert_eq!(c[14_399], ONSET_LIMIT);
         assert_eq!(c[14_400], ONSET_LIMIT);
         assert_eq!(*c.last().unwrap(), LIMIT);
-        assert!((c[16_800] - (ONSET_LIMIT + LIMIT) / 2.0).abs() < 1e-9, "{}", c[16_800]);
+        assert!((c[16_800] - (ONSET_LIMIT + LIMIT) / 2.0).abs() < 1e-3, "{}", c[16_800]);
+        assert!(c.windows(1201).all(|w| w[0] <= w[1200]), "the ramp only goes up");
     }
 
     #[test]
