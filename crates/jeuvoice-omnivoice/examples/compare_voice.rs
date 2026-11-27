@@ -145,12 +145,19 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
         };
         let frames = voice.expected_frames(&req);
 
-        // One warm-up render per script: it pays the kernel load and the graph capture of
-        // this sequence length, so the timed runs show the warm cost.
+        // One warm-up render per script: it pays the kernel load, the cuBLAS heuristics and the
+        // graph capture of this sequence length. The timed runs then show the warm cost. The two
+        // stages are timed apart, so the first-call cost can be attributed.
         let started = Instant::now();
-        let mut wave = voice.render(&req, &mut |_, _| {})?;
-        let warm_s = started.elapsed().as_secs_f64();
-        println!("{id}: frame estimate {frames} against target {target_len}, warm-up {warm_s:.2} s");
+        let tokens = voice.render_tokens(&req, &mut |_, _| {})?;
+        let warm_token_s = started.elapsed().as_secs_f64();
+        let started = Instant::now();
+        let mut wave = voice.wave_from_tokens(&tokens, Some(prompt.rms))?;
+        let warm_decode_s = started.elapsed().as_secs_f64();
+        let warm_s = warm_token_s + warm_decode_s;
+        println!(
+            "{id}: frame estimate {frames} against target {target_len}, warm-up {warm_s:.2} s (token {warm_token_s:.2} + decoder {warm_decode_s:.2})"
+        );
 
         let mut tokens_s = Vec::new();
         let mut decoder_s = Vec::new();
@@ -179,6 +186,8 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
             "target_len": target_len,
             "audio_s": wave.len() as f64 / RATE as f64,
             "warm_s": warm_s,
+            "warm_token_s": warm_token_s,
+            "warm_decode_s": warm_decode_s,
             "token_median_s": median(&tokens_s),
             "decode_median_s": median(&decoder_s),
             "total_median_s": median(&total_s),
