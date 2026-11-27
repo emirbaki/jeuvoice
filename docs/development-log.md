@@ -1529,3 +1529,85 @@ The frame count is 214, the fixture's own number. The post-process trims silence
 Five plain tests cover the part names and seeds, a seed-only voice, the cancel, the joins and the WAV round trip. One ignored test renders the real part.
 
 What remains in P5 is the app swap: the app still calls `EngineApi`. The service is shaped for it, so each tab changes one call.
+
+### Phase 5, WP-2: the criteria tool and the R1 answer (2026-11-27)
+
+`scripts\compare-voice.ps1` measures criteria 2, 3 and 4 on s1, s2 and s3 against the Python engine. The tool has four parts:
+
+| File | Content |
+|---|---|
+| `crates/jeuvoice-omnivoice/src/compare.rs` | the plain comparison: duration in percent, RMS in dB, the silence at each end. Eight unit tests on synthetic waves, no GPU |
+| `crates/jeuvoice-omnivoice/examples/compare_voice.rs` | the render table, the `compare` mode that turns two WAVs into the criterion numbers, and the `probe` mode for the R1 candidates |
+| `tools/reference/compare_voice_reference.py` | the engine render, in process, fp16 on the GPU, the engine's own `generate` with the app's settings |
+| `scripts\compare-voice.ps1` | one command: the build, the two processes, the memory samples and the table |
+
+    powershell -ExecutionPolicy Bypass -File scripts\compare-voice.ps1 [-Runs 5]
+
+The Rust example loads `service::Voice` once, makes one warm-up render of each script and then `Runs` timed renders. The app's settings are used: the product mode, `position_temperature` 5.0, `class_temperature` 0.0, guidance 2.5, 32 steps, seed 42. The Python side seeds `torch.manual_seed(42)` before every render. Both processes run one at a time. `nvidia-smi` samples the whole card every 100 ms (WDDM has no per-process value).
+
+#### The criteria, measured
+
+Medians of five warm runs. GPU: RTX 3050 Ti Laptop, 4 GB, driver 621.14.
+
+| Criterion | Limit | s1 | s2 | s3 | State |
+|---|---|---|---|---|---|
+| 2, end to end, warm | 3.0 s | **2.19 s** | 2.13 s | 2.14 s | **PASS** |
+| 2, the token stage | - | 2.02 s | 2.00 s | 1.99 s | |
+| 2, the decoder and the post-process | - | 0.17 s | 0.13 s | 0.15 s | |
+| 2, the frame count against `target_len` | equal | 214 / 214 | 193 / 193 | 196 / 196 | PASS |
+| 3, video memory above idle | 2200 MiB | **1896 MiB** | | | **PASS** |
+| 4, the duration | 2 % | -3.76 % | +4.49 % | +1.77 % | **FAIL** |
+| 4, the RMS | 1 dB | -1.17 dB | -1.36 dB | -0.90 dB | **FAIL** |
+
+The engine side, for reference: 5.92 / 5.46 / 5.46 s of render, token stage 4.22 / 4.06 / 4.04 s, decoder 1.68 / 1.48 / 1.43 s, 8.52 / 7.58 / 7.90 s of audio, and 2034 MiB above idle. The card peaked at 2469 MiB in the Rust process (idle 573 MiB).
+
+The silence at the ends, Rust against the engine, in seconds:
+
+| Script | Lead | Trail |
+|---|---|---|
+| s1 | 0.103 / 0.104 | 0.197 / 0.197 |
+| s2 | 0.102 / 0.102 | 0.120 / 0.202 |
+| s3 | 0.101 / 0.102 | 0.192 / 0.200 |
+
+Criterion 4 fails on s1 and s2. The two sides draw different random streams (the Rust seeded Gumbel against the engine's Philox), so the token streams differ and the same script pauses in different places. The post-process removes a middle silence over 500 ms, so a pause near that limit can survive on one side and be cut on the other. On s1 the two waves have the same lead and trail, and the body is 0.32 s shorter. The level follows the content. A decoder gain error is unlikely: the Phase 3 test compares the Rust decoder with the engine fp32 decoder on the same tokens (maximum error 0.0037 against a peak of 0.96). The WAV pairs stay in `target\compare\voice\` for the ear check.
+
+#### R1: the token stage, cold against warm
+
+The P5 entry above records 3.39 s for the token stage and 0.52 s for the decoder from one cold run. The same process measured again, stage by stage:
+
+| Measurement | Value |
+|---|---|
+| The service example, s1, warm median of 5 | **2.19 s** (token 2.02 + decoder 0.17) |
+| `examples/render_tokens.rs`, product mode, warm | 2.10 s for the decode alone (66 ms per step) |
+| The first render of s1 in a process | **3.71 s** (token 3.18 + decoder 0.53) |
+| The first render of s2 / s3 in the same process | 2.42 / 2.42 s (token 2.12 / 2.15, decoder 0.30 / 0.27) |
+| The arena of the product top-k plan, one allocation | 0.49 to 0.57 ms (1.4 MB for s1) |
+| The host Gumbel sampling, temperature 5.0 against 0.0 | +3 ms, inside the run-to-run noise of ±30 ms |
+
+The 1.1 s of R1 is the first call in a process, not a cost of a warm render. It splits in two:
+
+1. **The token stage pays 1.16 s on its first decode of a shape** (3.18 s against 2.02 s). The first decode of each forward shape warms up and captures a CUDA graph (`decode.rs:304-324`). A new pair of shapes costs 0.12 to 0.16 s, as s2 and s3 show on the same process. The rest, about 1 s, is the kernel module load and the first cuBLAS heuristics.
+2. **The decoder pays 0.36 s on its first call** (0.53 s against 0.17 s). Its convolutions are new shapes too, and its first call adds 0.12 to 0.17 s per script.
+
+The other two candidates of R1 do not apply. The top-k arena at `decode.rs:286` is allocated only when `class_temperature > 0`, so the app's settings never run it, and it would cost 0.5 ms per decode. The product mode at `class_temperature = 0` uses the GPU guided peak, not the two-plane download, and the position Gumbel costs about 3 ms.
+
+The Phase 2 tool times the decode after the layout is built, so its number is about 0.08 s below the service's token stage (2.02 s against 2.10 s). The two agree once the layout and the estimate are counted.
+
+**For WP-1, a suggestion and no model change:** the first part of a session carries about 1.5 s of first-call cost. A `Voice::warm_up()` that runs one render of the first part while the load spinner is visible moves that cost into the load, and the first audible part then takes the warm 2.19 s.
+
+#### The machine state
+
+Per run, `clocks.sm` in MHz and `temperature.gpu` in C:
+
+| Side | s1 | s2 | s3 |
+|---|---|---|---|
+| Rust | 1905/61.2, 1867/62.5, 1867/63.5, 1867/64.5, 1867/65.0 | 1950/66.4, 1950/65.6, 1950/66.4, 1950/65.3, 1950/66.8 | 1852/68.6, 1942/68.9, 1935/67.4, 1950/68.0, 1950/66.8 |
+| engine | 1920/67.4, 1912/69.1, 1920/69.8, 1920/69.9, 1905/70.5 | 1890/70.6, 1882/70.8, 1882/71.3, 1882/71.5, 1867/71.7 | 1882/72.0, 1860/71.6, 1860/72.0, 1935/71.8, 1935/71.7 |
+
+Power stayed between 64 and 75 W. The peak temperature was 69 C in the Rust process and 73 C in the engine process. The model load took 11.05 s in the Rust process and 13.6 s in the engine process.
+
+#### What is open
+
+1. **Criterion 4** fails on two of the three scripts. The next step is a seed sweep, or a rule that compares the median of several seeds on both sides, because one draw per side is noisy.
+2. **The first-call cost** of about 1.5 s per process is measured but not moved. WP-1 owns the suggestion above.
+3. **Digits** are still not normalized (P3), so a script with numbers will sound different from the engine for that reason too.
