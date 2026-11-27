@@ -1,4 +1,4 @@
-﻿//! The engine's training data preparation, and the comparison with the engine's own output.
+//! The engine's training data preparation, and the comparison with the engine's own output.
 //!
 //! The plain tests make their own clips, so they run on a machine without the reference
 //! files. The `reference_*` tests need `target/reference/omnivoice/train`, which
