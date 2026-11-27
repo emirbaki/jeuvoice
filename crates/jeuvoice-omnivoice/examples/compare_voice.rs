@@ -140,6 +140,7 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
             text,
             language,
             prompt: Some(&prompt),
+            instruct: None,
             params: app_params(5.0),
             speed,
         };
@@ -149,7 +150,7 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
         // graph capture of this sequence length. The timed runs then show the warm cost. The two
         // stages are timed apart, so the first-call cost can be attributed.
         let started = Instant::now();
-        let tokens = voice.render_tokens(&req, &mut |_, _| {})?;
+        let tokens = voice.render_tokens(&req, &mut |_, _| {}, None)?;
         let warm_token_s = started.elapsed().as_secs_f64();
         let started = Instant::now();
         let mut wave = voice.wave_from_tokens(&tokens, Some(prompt.rms))?;
@@ -165,7 +166,7 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
         let mut clocks = Vec::new();
         for run in 1..=runs {
             let started = Instant::now();
-            let tokens = voice.render_tokens(&req, &mut |_, _| {})?;
+            let tokens = voice.render_tokens(&req, &mut |_, _| {}, None)?;
             let token_s = started.elapsed().as_secs_f64();
             let started = Instant::now();
             wave = voice.wave_from_tokens(&tokens, Some(prompt.rms))?;
@@ -269,14 +270,15 @@ fn probe(runs: usize) -> Result<(), Box<dyn std::error::Error>> {
             text,
             language,
             prompt: Some(&prompt),
+            instruct: None,
             params: app_params(temperature),
             speed,
         };
-        voice.render(&req, &mut |_, _| {})?;
+        voice.render(&req, &mut |_, _| {}, None)?;
         let mut times = Vec::new();
         for _ in 0..runs {
             let started = Instant::now();
-            voice.render(&req, &mut |_, _| {})?;
+            voice.render(&req, &mut |_, _| {}, None)?;
             times.push(started.elapsed().as_secs_f64());
         }
         Ok(median(&times))
