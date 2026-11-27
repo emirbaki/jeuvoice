@@ -109,3 +109,26 @@ engine\.venv\Scripts\python.exe -I tools\reference\audio_encoder_reference.py
 ```
 
 The tool reads `target\reference\omnivoice\prompt8.wav` and follows `create_voice_clone_prompt`: 24 kHz load, RMS check, silence trim and crop to whole 960-sample frames. It writes `target\reference\omnivoice\audio\s1.encoder.f32.safetensors` with `wave` `[1,178560]`, `semantic_features` `[1,186,768]`, `encoder_semantic` `[1,768,186]`, `acoustic_encoder` `[1,256,186]`, `fc` `[1,186,1024]` and `codes` `[8,186]`. The `codes` tensor equals the `prompt_tokens` of the Phase 2 npz files. There is no fp16 encoder fixture: HuBERT keeps F32 weights in this build.
+
+## Make the training data prep reference (Phase 5, P6)
+
+```powershell
+engine\.venv\Scripts\python.exe -I tools\reference\train_prep_reference.py
+```
+
+It makes a seven-clip set in `target\reference\omnivoice\train\clips\` (a voice-like clip, a clip with a burst, a stereo clip, a silent clip, a 0.4 s clip, a clipped clip and a text file with a `.wav` name), runs the engine's `make_clean_run` on it, then `make_hf_run` on a small dataset folder that needs no download, then `make_manifest_run`. It writes into `target\reference\omnivoice\train\`:
+
+| Path | Content |
+|---|---|
+| `clips.json` | the clip list: `id`, `path`, `text`, `source` |
+| `engine\<id>.wav`, `engine\results.json` | the engine's cleaned WAVs and clip dicts |
+| `engine\float\<id>.in.f32`, `.hp.f32`, `.rms.f32`, `.gain.f32`, `.f32` | the engine's loaded clip and the steps inside `limit_bursts`, raw float32 |
+| `hf\<n:05>.f32`, `hf\rows.json` | the samples, rate and text of each dataset row |
+| `hf\<id>.wav`, `hf\results.json` | the engine's `make_hf_run` output |
+| `manifest\input.json`, `manifest\train.jsonl`, `manifest\dev.jsonl` | the manifest call and its two files |
+
+`crates\jeuvoice-core\tests\train_prep.rs` reads these files. Run the comparison with:
+
+```powershell
+scripts\cargo.cmd test -p jeuvoice-core --test train_prep -- --include-ignored
+```

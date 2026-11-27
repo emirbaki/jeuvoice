@@ -221,6 +221,38 @@ that folder.
 | A sample-exact resample for a rate other than 24 kHz | `librosa` resamples with `soxr_hq`. The port uses `jeuvoice_core::audio::resample` (rubato FFT), a different filter. | Both keep the band under 12 kHz. A 48 kHz clip differs in the samples, not in the duration |
 | The `sources` weight path in the app | The app's `PrepClip` has no `source` field, so every app row has weight 1. The port keeps the field for the engine's rule. | — |
 
+#### P6 result
+
+**Where the code lives.** `crates/jeuvoice-core/src/train_prep/` (about 1100 lines with
+tests): `mod.rs` (the clip path), `sos.rs` (the 70 Hz filter), `band.rs` (the band, with a
+radix-2 FFT), `manifest.rs`, `rng.rs` (Python's `random.Random(0)`) and `adapter.rs`. The
+manifests are project data: `kaggle_bundle` (also in `jeuvoice-core`) reads them for the
+bundle, and the resampler and the audio decoder are in `jeuvoice-core::audio` already.
+`jeuvoice-omnivoice` owns `audio_prep`, but that module is the encoder's silence trim, not
+this path, and an omnivoice dependency would be a cycle. The silence trim and the 960-sample
+crop of `audio_prep` do not belong to `dataprep.clean_clip`: the engine removes no silence
+here.
+
+**The app wiring.** `crates/jeuvoice-app/src/train/local_prep.rs` has four calls (`clean`,
+`manifest`, `hf`, `fetch_adapter`) that answer the app's own `PrepClip` shape and plain error
+strings. No tab changes: the trait and its default bodies stay. **P5's follow-up must** make
+the Rust `EngineApi` implementation answer `prep_clean`, `prep_hf`, `prep_manifest` and
+`fetch_adapter` with a job that runs these calls, or the Train tab keeps saying "This engine
+cannot prepare training data."
+
+**Evidence.** `tools/reference/train_prep_reference.py` runs the engine's own `make_clean_run`,
+`make_hf_run` and `make_manifest_run` on seven clips (a voice-like clip, a clip with a burst,
+a stereo clip, a silent clip, a 0.4 s clip, a clipped clip and a file that is not audio) and
+one dataset folder. `tests/train_prep.rs` compares, on this machine: the cleaned float arrays
+and the three steps inside the limiter to 1e-6, the WAV samples exactly, the two manifest
+files byte for byte (CRLF included, because the engine opens them in text mode) and the
+Hugging Face clip rows exactly. The plain suite makes its own clips, so it runs without the
+reference files.
+
+**A measured gap.** A clip that is not 24 kHz cannot match the engine sample for sample:
+`librosa.resample` uses `soxr_hq` and the port uses the rubato FFT of `jeuvoice_core::audio`.
+The reference clips are 24 kHz, where the two paths are identical.
+
 ### P7. Setup and packaging
 
 `setup/steps.rs` installs Python, a venv and the locked packages on the first start, 10 to 15
