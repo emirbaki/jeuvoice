@@ -167,12 +167,139 @@ the prompt, then release it. `services::clone_prompt::release` already does that
 
 ### P6. Training helpers
 
-`prep_clean`, `prep_hf` and `prep_manifest` cut the training clips, remove silence, resample
-and write the manifests. `audio_prep` has the silence and the resample already. The remainder
-is file handling and the manifest JSON, plus tests against the engine's manifests.
+`prep_clean`, `prep_hf` and `prep_manifest` clean the training clips, resample them and write
+the manifests. `fetch_adapter` downloads the LoRA adapter from Hugging Face.
 
-`fetch_adapter` downloads the LoRA adapter from Hugging Face. A small HTTP client is enough, or
-the Kaggle path can fetch it.
+#### P6 contract (read from the engine)
+
+Source: `engine/jeuvoice_engine/dataprep.py`, `server.py` (routes), `fetch.py`, `jobs.py`.
+The engine is the standard. Any place where the Rust port differs is listed in "P6 gaps".
+
+**Routes.** Every `/prep/*` route answers `{"job": id}` at once and runs on the engine job
+worker. The job status then carries the payload in `result`:
+
+| Route | Request body | Job payload |
+|---|---|---|
+| `POST /prep/clean` | `{"clips": [{"id", "audio"}], "out_dir"}` | `{"clips": [clip, ...]}` |
+| `POST /prep/hf` | `{"repo", "config", "split", "audio_col", "text_col", "limit", "token", "out_dir"}` | `{"clips": [clip, ...]}` |
+| `POST /prep/manifest` | `{"clips", "sources": [{"name", "weight"}], "dev_ratio", "out_dir"}` | `{"train": n, "dev": n}` |
+| `POST /fetch_adapter` | `{"repo", "subfolder", "token"}` | none: `{"ok": true, "path"}` or `{"ok": false, "error"}`, always HTTP 200 |
+
+Defaults of the routes: `config` null, `split` `"train"`, `audio_col` `"audio"`,
+`text_col` null, `limit` null, `token` null, `subfolder` null, `dev_ratio` 0.02.
+
+**Output files.**
+
+| Step | File |
+|---|---|
+| `clean` | `<out_dir>/<id>.wav`, named by the clip id, never by the source name |
+| `hf` | `<out_dir>/<repo-leaf>-<n:05>.wav`, where `repo-leaf` is the repo id with `/` as `__`, so `org/name` gives `org__name-00001.wav` |
+| `manifest` | `<out_dir>/train.jsonl`, `<out_dir>/dev.jsonl` |
+| `fetch_adapter` | `<data>/models/<repo with "/" as "__">/<subfolder>/…`, the repo files keep their paths |
+
+**Clip object.** `clean` writes `id, audio, duration_s, band_khz, excluded` and no `text`.
+`hf` writes `id, audio, duration_s, band_khz, text, excluded`. Two values when a clip is left
+out: `audio` `""`, `duration_s` `0.0`, `band_khz` `0.0`, `excluded` the reason.
+
+**Manifest row.** One JSON object per line, in this order:
+
+```json
+{"id": "clip-1", "audio_path": "C:\\run\\manifests\\clip-1.wav", "text": "merhaba", "language_id": "tr"}
+```
+
+Python's `json.dumps` separators (`", "` and `": "`), `ensure_ascii=False`, UTF-8, `\n` per
+row, no trailing blank line. `language_id` is always `tr`. `audio_path` is the clip's `audio`
+string as the caller sent it. The app sends absolute Windows paths and rewrites them for the
+bundle in `kaggle_bundle::bundle_manifests`.
+
+**Manifest rows and split.** A clip with a plain `excluded` reason is dropped. A clip whose
+`source` matches a name in `sources` repeats `weight` times, with the ids `<id>`, `<id>-x2`,
+`<id>-x3`, … in that order. The rows are then shuffled with `random.Random(0)`, and
+`dev_n = int(round(dev_ratio * len(rows)))`. `dev` is the first `dev_n` rows and `train` the
+rest.
+
+**Audio steps of `clean_clip`, in order.**
+
+1. Read with `soundfile` as float32, any channel count, then the mean over the channels.
+2. If the rate is not 24000, resample with `librosa.resample` (`res_type` `soxr_hq`).
+3. Clip test: `mean(|y| > 0.99) > 0.0005` → excluded, reason `The clip is clipped.`
+4. High-pass filter: `scipy.signal.butter(4, 70, "hp", fs=24000, output="sos")` and
+   `sosfiltfilt`, so a forward and a backward pass, zero phase.
+5. RMS envelope: `rms = sqrt(uniform_filter1d(y*y, 0.05*24000)) + 1e-12` in float32, so a
+   box window of 1200 samples.
+6. Speech level: the median of the RMS frames over 0.02, or the maximum RMS when no frame is
+   over 0.02.
+7. Gain ceiling: 2.5 of the speech level, but 1.6 for the first 0.6 s, then a straight line
+   to 2.5 over the next 0.2 s.
+8. Gain: `min(1, ceiling * level / max(rms, 1e-12))`, then the maximum over 30 ms, then
+   `1 - that`, then the mean over 20 ms, then `1 - that` again.
+9. `out = y * gain`, then scale so the peak is 0.72 (the scale divisor has a floor of 1e-6),
+   then cast to float32.
+10. Write `<out_dir>/<id>.wav` as 16-bit PCM. The float to integer step is
+    `floor(x * 32768)` clamped to `[-32768, 32767]`.
+11. `duration_s = round(len(out) / 24000, 2)`.
+12. `band_khz = round(median of the 99 % spectral roll-off per frame, 1)`, with `n_fft` 2048,
+    hop 1024 and a Hann window, in kHz. It is `0.0` when the clip is shorter than 2048
+    samples. It is a report only, never an exclusion reason.
+
+**Audio steps of `hf`, in order.** The same row test as `clean` steps 1 and 2 (a row that
+carries an array takes the mean over the channels and resamples when the rate is not 24000),
+then `duration_s` and `band_khz` as above, then the WAV write. There is no burst limiter, no
+peak normalization and no clip test on this path.
+
+**Length limits and the band limit.** The engine has no length limit: a 0.4 s clip and a
+silent clip both pass, with `band_khz` `0.0` for the short one. The engine has no minimum
+band. The app shows the band but does not exclude on it. The engine removes no silence on
+this path: the silence trim of `audio_prep` belongs to the encoder, not to training data.
+
+**Exclusion reasons.** Exactly two: `The clip is clipped.` and
+`The clip could not be read.` (a read error of any kind, including a file that is not audio).
+
+**Adapter folder.** `fetch.py`: `root = data_dir / "models" / repo.replace("/", "__")`,
+`allow_patterns = [f"{subfolder}/*"]` or all files, `local_dir = root`. The attempt order is
+the subfolder first, then the repo root, so a repo that keeps the adapter at the root also
+works. Success is `<root>/<subfolder>/adapter_config.json` on disk, and the route then returns
+that folder.
+
+#### P6 gaps (what the Rust port does not do)
+
+| Gap | Reason | Where |
+|---|---|---|
+| A Hugging Face dataset download (`repo` on the Hub) | It needs the `datasets` library and the Arrow and Parquet readers. The Rust port cleans rows, not the dataset stream. | P5 follow-up: a reader, or the Kaggle path |
+| A sample-exact resample for a rate other than 24 kHz | `librosa` resamples with `soxr_hq`. The port uses `jeuvoice_core::audio::resample` (rubato FFT), a different filter. | Both keep the band under 12 kHz. A 48 kHz clip differs in the samples, not in the duration |
+| The `sources` weight path in the app | The app's `PrepClip` has no `source` field, so every app row has weight 1. The port keeps the field for the engine's rule. | — |
+
+#### P6 result
+
+**Where the code lives.** `crates/jeuvoice-core/src/train_prep/` (about 1100 lines with
+tests): `mod.rs` (the clip path), `sos.rs` (the 70 Hz filter), `band.rs` (the band, with a
+radix-2 FFT), `manifest.rs`, `rng.rs` (Python's `random.Random(0)`) and `adapter.rs`. The
+manifests are project data: `kaggle_bundle` (also in `jeuvoice-core`) reads them for the
+bundle, and the resampler and the audio decoder are in `jeuvoice-core::audio` already.
+`jeuvoice-omnivoice` owns `audio_prep`, but that module is the encoder's silence trim, not
+this path, and an omnivoice dependency would be a cycle. The silence trim and the 960-sample
+crop of `audio_prep` do not belong to `dataprep.clean_clip`: the engine removes no silence
+here.
+
+**The app wiring.** `crates/jeuvoice-app/src/train/local_prep.rs` has four calls (`clean`,
+`manifest`, `hf`, `fetch_adapter`) that answer the app's own `PrepClip` shape and plain error
+strings. No tab changes: the trait and its default bodies stay. **P5's follow-up must** make
+the Rust `EngineApi` implementation answer `prep_clean`, `prep_hf`, `prep_manifest` and
+`fetch_adapter` with a job that runs these calls, or the Train tab keeps saying "This engine
+cannot prepare training data."
+
+**Evidence.** `tools/reference/train_prep_reference.py` runs the engine's own `make_clean_run`,
+`make_hf_run` and `make_manifest_run` on seven clips (a voice-like clip, a clip with a burst,
+a stereo clip, a silent clip, a 0.4 s clip, a clipped clip and a file that is not audio) and
+one dataset folder. `tests/train_prep.rs` compares, on this machine: the cleaned float arrays
+and the three steps inside the limiter to 1e-6, the WAV samples exactly, the two manifest
+files byte for byte (CRLF included, because the engine opens them in text mode) and the
+Hugging Face clip rows exactly. The plain suite makes its own clips, so it runs without the
+reference files.
+
+**A measured gap.** A clip that is not 24 kHz cannot match the engine sample for sample:
+`librosa.resample` uses `soxr_hq` and the port uses the rubato FFT of `jeuvoice_core::audio`.
+The reference clips are 24 kHz, where the two paths are identical.
 
 ### P7. Setup and packaging
 

@@ -7,6 +7,7 @@ pub mod board;
 pub mod bundle;
 pub mod checkpoints;
 pub mod data_step;
+pub mod local_prep;
 pub mod model_step;
 pub mod recipe_page;
 pub mod run;

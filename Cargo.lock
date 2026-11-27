@@ -2052,6 +2052,7 @@ dependencies = [
  "symphonia",
  "tar",
  "tempfile",
+ "ureq",
  "zip",
 ]
 
