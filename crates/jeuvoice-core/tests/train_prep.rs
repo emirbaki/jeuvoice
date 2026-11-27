@@ -333,6 +333,74 @@ fn a_clip_spec_is_just_an_id_and_a_path() {
     assert_eq!(spec.id, "x");
 }
 
+// -- the same download over a loopback HTTP server, so the real client is covered --
+
+/// A tiny server for `(path, status, body)` routes. It answers in the given order.
+fn local_hub(routes: Vec<(&'static str, u16, &'static str)>) -> String {
+    use std::io::{Read, Write};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    std::thread::spawn(move || {
+        for _ in 0..routes.len() {
+            let Ok((mut sock, _)) = listener.accept() else { return };
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 1024];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                match sock.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => request.extend_from_slice(&chunk[..n]),
+                }
+            }
+            let text = String::from_utf8_lossy(&request);
+            let path = text.split_whitespace().nth(1).unwrap_or("");
+            let (status, body) = routes
+                .iter()
+                .find(|(p, _, _)| *p == path)
+                .map(|(_, s, b)| (*s, *b))
+                .unwrap_or((404, "{}"));
+            let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = sock.write_all(head.as_bytes());
+            let _ = sock.write_all(body.as_bytes());
+            let _ = sock.flush();
+        }
+    });
+    format!("http://127.0.0.1:{port}")
+}
+
+#[test]
+fn the_http_client_maps_the_status_codes_and_writes_the_files() {
+    let endpoint = local_hub(vec![
+        (
+            "/api/models/org/demo",
+            200,
+            r#"{"siblings":[{"rfilename":"lora/adapter_config.json"},{"rfilename":"lora/adapter_model.safetensors"},{"rfilename":"README.md"}]}"#,
+        ),
+        ("/org/demo/resolve/main/lora/adapter_config.json", 200, "{}"),
+        ("/org/demo/resolve/main/lora/adapter_model.safetensors", 200, "weights"),
+    ]);
+    let hub = jeuvoice_core::train_prep::HttpHub { endpoint };
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = fetch_adapter_with(&hub, tmp.path(), "org/demo", Some("lora"), Some("tok")).expect("fetch");
+    assert_eq!(dir, tmp.path().join("models/org__demo/lora"));
+    assert_eq!(std::fs::read_to_string(dir.join("adapter_model.safetensors")).unwrap(), "weights");
+    assert!(!tmp.path().join("models/org__demo/README.md").exists());
+}
+
+#[test]
+fn the_http_client_tells_a_bad_token_from_a_missing_repo() {
+    let endpoint = local_hub(vec![("/api/models/org/locked", 401, "{}")]);
+    let hub = jeuvoice_core::train_prep::HttpHub { endpoint };
+    let tmp = tempfile::tempdir().unwrap();
+    let err = fetch_adapter_with(&hub, tmp.path(), "org/locked", None, Some("bad")).unwrap_err();
+    assert_eq!(err.to_string(), "Add your Hugging Face token in Settings.");
+
+    let endpoint = local_hub(vec![("/api/models/org/yok", 404, "{}")]);
+    let hub = jeuvoice_core::train_prep::HttpHub { endpoint };
+    let err = fetch_adapter_with(&hub, tmp.path(), "org/yok", None, None).unwrap_err();
+    assert_eq!(err.to_string(), "The model repository org/yok was not found. Check the name.");
+}
+
 // -- the comparison with the engine, when the reference files are there --
 
 #[test]
