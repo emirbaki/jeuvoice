@@ -10,5 +10,6 @@ pub mod splice;
 pub mod subtitles;
 pub mod terms;
 pub mod train;
+pub mod train_prep;
 pub mod transcript;
 pub mod turkish;
