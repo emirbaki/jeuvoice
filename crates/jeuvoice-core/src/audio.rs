@@ -232,6 +232,67 @@ pub fn to_whisper(a: &Audio) -> Vec<f32> {
     resample(a, WHISPER_RATE).samples
 }
 
+/// Resample with the windowed-sinc kernel that torchaudio uses by default
+/// (`sinc_interp_hann`, width 6, rolloff 0.99).
+///
+/// The audio tokenizer of the voice engine resamples with torchaudio, and a different filter
+/// moves RVQ ids: on the encoder fixture the rubato path above changes 5.5% of them. Use this
+/// one on the audio encoder path and `resample` everywhere else.
+pub fn resample_sinc(a: &Audio, rate: u32) -> Audio {
+    const WIDTH: f64 = 6.0;
+    const ROLLOFF: f64 = 0.99;
+    if a.rate == rate || a.samples.is_empty() {
+        return Audio { samples: a.samples.clone(), rate };
+    }
+    let g = gcd(a.rate as usize, rate as usize);
+    let orig = a.rate as usize / g;
+    let new = rate as usize / g;
+    let base = orig.min(new) as f64 * ROLLOFF;
+    // How many taps on each side of the centre, in input samples.
+    let width = (WIDTH * orig as f64 / base).ceil() as usize;
+    let taps = 2 * width + orig;
+
+    // One phase per output position in the reduced-rate period. Phase `p` sits `-p/new`
+    // input samples from the centre, exactly as `_get_sinc_resample_kernel` builds it.
+    let mut kernel = vec![0.0f32; new * taps];
+    for p in 0..new {
+        for tap in 0..taps {
+            let idx = (tap as f64 - width as f64) / orig as f64;
+            let mut t = (-(p as f64) / new as f64 + idx) * base;
+            t = t.clamp(-WIDTH, WIDTH);
+            let window = (t * std::f64::consts::PI / WIDTH / 2.0).cos().powi(2);
+            let x = t * std::f64::consts::PI;
+            let sinc = if x == 0.0 { 1.0 } else { x.sin() / x };
+            kernel[p * taps + tap] = (sinc * window * (base / orig as f64)) as f32;
+        }
+    }
+
+    // The engine pads `width` samples on the left and `width + orig` on the right, then runs a
+    // stride-`orig` convolution. Outputs come out phase-major, then the length is cut.
+    let length = a.samples.len();
+    let steps = length / orig + 1;
+    let mut out = Vec::with_capacity(steps * new);
+    for k in 0..steps {
+        for p in 0..new {
+            let mut sum = 0.0f32;
+            for tap in 0..taps {
+                let i = (k * orig + tap) as isize - width as isize;
+                if i >= 0 && (i as usize) < length {
+                    sum += kernel[p * taps + tap] * a.samples[i as usize];
+                }
+            }
+            out.push(sum);
+        }
+    }
+    let target = (new * length).div_ceil(orig);
+    out.truncate(target.min(out.len()));
+    Audio { samples: out, rate }
+}
+
+fn gcd(a: usize, b: usize) -> usize {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
 const OPUS_RATE: u32 = 48_000;
 
 /// Ogg Opus packets to mono samples, with the pre-skip and output gain of RFC 7845.

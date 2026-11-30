@@ -8,6 +8,7 @@ use jeuvoice_gpu::blas::{Blas, Op};
 use jeuvoice_gpu::ops::{
     AttnKind, ConvKind, DecodeAttnKind, ProbsOut, attention_decode_with, decode_split_scratch, GemmKind, LayerNormKind, SoftmaxKind, Width, attention, bias_gelu_with, conv1d, embed_one, embed_with, gemm_lesson, layernorm_with, rmsnorm, rmsnorm_naive,
     BidirScratch, RopeKind, SwigluKind, attention_bidir_grouped, attention_flash128, embed_audio_sum, product_topk, rmsnorm_rows, rmsnorm_rows_naive, rmsnorm_rows_warp, rope_with, softmax_rows_with, swiglu_strided, swiglu_with,
+    bias_add_rows, conv1d_im2col, conv1d_im2col_gen, conv_transpose_scatter, copy_f16, fill_f16, groupnorm_gelu, posconv_depthwise, rvq_gather, snake,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, GpuError};
 
@@ -198,6 +199,50 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The 8-codebook audio embedding of one pass: [8, 486] ids into [8200, 1024].
     if "embed_audio_sum_f16".contains(&filter) {
         rows.push(bench_embed_audio(&gpu, "embed_audio_sum_f16", 486, 1024)?);
+    }
+    // Higgs RVQ gather and row bias at one decode pass of 214 frames.
+    if "rvq_gather_f16".contains(&filter) {
+        rows.push(bench_rvq_gather(&gpu, "rvq_gather_f16", 214)?);
+    }
+    if "bias_add_rows_f16".contains(&filter) {
+        rows.push(bench_bias_add_rows(&gpu, "bias_add_rows_f16", 1024, 214)?);
+    }
+    // Decoder convolution helpers at the first upsampling block: 1024 channels, 214 frames.
+    if "conv1d_im2col_f16".contains(&filter) {
+        rows.push(bench_conv1d_im2col(&gpu, "conv1d_im2col_f16", 1024, 214, 1)?);
+    }
+    if "conv_transpose_scatter_f16".contains(&filter) {
+        rows.push(bench_conv_transpose_scatter(&gpu, "conv_transpose_scatter_f16", 1024, 214, 8)?);
+    }
+    // HuBERT position convolution: 768 channels, 372 steps, kernel 128, 16 groups.
+    if "posconv_depthwise_f16".contains(&filter) {
+        rows.push(bench_posconv(&gpu, "posconv_depthwise_f16", 768, 372)?);
+    }
+    // HuBERT feature extractor kernels at the first layer: 512 channels of 23871 steps.
+    if "conv1d_im2col_gen_f16".contains(&filter) {
+        rows.push(bench_conv1d_im2col_gen(&gpu, "conv1d_im2col_gen_f16", 1, 119360, 23871, 10, 5, 0, 1)?);
+    }
+    // The F32 DAC encoder's first conv: one channel, kernel 7, 178560 samples.
+    if "conv1d_im2col_gen_f32".contains(&filter) {
+        rows.push(bench_conv1d_im2col_gen_f32(&gpu, "conv1d_im2col_gen_f32", 1, 178560, 178554, 7, 1, 3, 1)?);
+    }
+    if "groupnorm_gelu_f16".contains(&filter) {
+        rows.push(bench_groupnorm_gelu(&gpu, "groupnorm_gelu_f16", 512, 23871)?);
+    }
+    // Snake on the largest decoder buffer: 32 channels of 205440 samples.
+    if "snake_f16".contains(&filter) {
+        rows.push(bench_snake(&gpu, "snake_f16", 32, 205440)?);
+    }
+    // The F32 DAC encoder's elementwise kernels at the first block: 64 channels, 178560 steps.
+    if "snake_f32".contains(&filter) {
+        rows.push(bench_snake_f32(&gpu, "snake_f32", 64, 178560)?);
+    }
+    if "bias_add_rows_f32".contains(&filter) {
+        rows.push(bench_bias_add_rows_f32(&gpu, "bias_add_rows_f32", 64, 178560)?);
+    }
+    // RVQ nearest code: 1488 frames of 64 dims against 1024 codes.
+    if "nearest_code_f16".contains(&filter) {
+        rows.push(bench_nearest_code(&gpu, "nearest_code_f16", 1488, 64, 1024)?);
     }
     // SwiGLU on the MLP buffer of one pass: [486, 3072], read gate and up, write out.
     for (name, kind) in [("swiglu_f16", SwigluKind::Two), ("swiglu_f16_x1", SwigluKind::One)] {
@@ -666,6 +711,275 @@ fn bench_attention_p5(gpu: &Gpu, name: &str, t_len: usize, flash: bool) -> Resul
 }
 
 /// The audio embedding reads eight table rows per frame and writes one row.
+/// im2col of a k7 conv over `[cin, t]`.
+fn bench_conv1d_im2col(gpu: &Gpu, name: &str, cin: usize, t: usize, dilation: usize) -> Result<Row, GpuError> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[cin, t]);
+    let cols = plan.add(DType::F16, &[cin * 7, t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.5); cin * t])?;
+    let time = time_on_stream(gpu, 3, 20, || conv1d_im2col(gpu, &arena, &x, &cols, t, cin, dilation))?;
+    let bytes = (cin * 7 * t * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{cin}x{t}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// Scatter of a transposed conv over `[cin, t]` into `[cin·2s, t·s]`.
+fn bench_conv_transpose_scatter(gpu: &Gpu, name: &str, cin: usize, t: usize, stride: usize) -> Result<Row, GpuError> {
+    let (pad, lout) = ((stride + 1) / 2, t * stride);
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[cin, t]);
+    let up = plan.add(DType::F16, &[cin * 2 * stride, lout]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.5); cin * t])?;
+    let time = time_on_stream(gpu, 3, 20, || {
+        fill_f16(gpu, &arena, &up, 0.0)?;
+        conv_transpose_scatter(gpu, &arena, &x, &up, t, cin, stride, pad, lout)
+    })?;
+    let bytes = (cin * 2 * stride * lout * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{cin}x{t} s{stride}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// HuBERT grouped position convolution with 16 groups of 48 channels.
+fn bench_posconv(gpu: &Gpu, name: &str, channels: usize, time: usize) -> Result<Row, GpuError> {
+    let (per_group, kernel, pad) = (48usize, 128usize, 64usize);
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[channels, time]);
+    let w = plan.add(DType::F16, &[channels, per_group, kernel]);
+    let bias = plan.add(DType::F16, &[channels]);
+    let out = plan.add(DType::F16, &[channels, time]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.01); channels * time])?;
+    arena.upload(gpu, &w, &vec![f16::from_f32(0.001); channels * per_group * kernel])?;
+    arena.upload(gpu, &bias, &vec![f16::from_f32(0.0); channels])?;
+    let t = time_on_stream(gpu, 3, 20, || posconv_depthwise(gpu, &arena, &x, &w, &bias, &out, channels, time, per_group, kernel, pad))?;
+    let flops = 2.0 * (channels * per_group * kernel * time) as f64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{channels}x{time} k{kernel}"),
+        t,
+        rate: (flops / (t.us * 1e-6) / 1e12, "TF/s"),
+        pct: pct_of_tensor_limit(flops as u64, &t, gpu.info()),
+    })
+}
+
+/// Generic k10 stride-5 im2col on the first HuBERT layer.
+#[allow(clippy::too_many_arguments)]
+fn bench_conv1d_im2col_gen(
+    gpu: &Gpu,
+    name: &str,
+    cin: usize,
+    t: usize,
+    tout: usize,
+    k: usize,
+    stride: usize,
+    pad: usize,
+    dilation: usize,
+) -> Result<Row, GpuError> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[cin, t]);
+    let cols = plan.add(DType::F16, &[cin * k, tout]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.01); cin * t])?;
+    let time = time_on_stream(gpu, 3, 20, || {
+        conv1d_im2col_gen(gpu, &arena, &x, &cols, t, tout, k, stride, pad, dilation)
+    })?;
+    let bytes = (cin * k * tout * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{cin}x{t} k{k} s{stride}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+fn bench_conv1d_im2col_gen_f32(
+    gpu: &Gpu,
+    name: &str,
+    cin: usize,
+    t: usize,
+    tout: usize,
+    k: usize,
+    stride: usize,
+    pad: usize,
+    dilation: usize,
+) -> Result<Row, GpuError> {
+    use jeuvoice_gpu::ops::conv1d_im2col_gen_f32;
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F32, &[cin, t]);
+    let cols = plan.add(DType::F32, &[cin * k, tout]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![0.01f32; cin * t])?;
+    let time = time_on_stream(gpu, 3, 20, || {
+        conv1d_im2col_gen_f32(gpu, &arena, &x, &cols, t, tout, k, stride, pad, dilation)
+    })?;
+    // Read `x` once (the L1 cache serves the k repeats) and write `cols`.
+    let bytes = ((cin * t + cin * k * tout) * 4) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{cin}x{t} k{k} s{stride}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// Per-channel GroupNorm and GELU on the first HuBERT layer output.
+fn bench_groupnorm_gelu(gpu: &Gpu, name: &str, channels: usize, time: usize) -> Result<Row, GpuError> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[channels, time]);
+    let w = plan.add(DType::F32, &[channels]);
+    let b = plan.add(DType::F32, &[channels]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.1); channels * time])?;
+    arena.upload(gpu, &w, &vec![1.0f32; channels])?;
+    arena.upload(gpu, &b, &vec![0.0f32; channels])?;
+    let t = time_on_stream(gpu, 3, 20, || groupnorm_gelu(gpu, &arena, &x, &w, &b, channels, time, 1e-5))?;
+    let bytes = (channels * time * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{channels}x{time}"),
+        t,
+        rate: (bytes as f64 / (t.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &t, gpu.info()),
+    })
+}
+
+/// In-place Snake activation on a channels-first `[channels, samples]` tensor.
+fn bench_snake(gpu: &Gpu, name: &str, channels: usize, samples: usize) -> Result<Row, GpuError> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[channels, samples]);
+    let alpha = plan.add(DType::F32, &[channels]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(0.5); channels * samples])?;
+    arena.upload(gpu, &alpha, &vec![0.5f32; channels])?;
+    let time = time_on_stream(gpu, 3, 20, || snake(gpu, &arena, &x, &arena, &alpha))?;
+    let bytes = (channels * samples * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{channels}x{samples}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// Eight codebooks of 64 values gathered into `[512, t]`.
+fn bench_rvq_gather(gpu: &Gpu, name: &str, t: usize) -> Result<Row, GpuError> {
+    let (codebooks, codes, dim) = (8usize, 1024usize, 64usize);
+    let mut plan = ArenaPlan::new();
+    let ids = plan.add(DType::I32, &[codebooks, t]);
+    let table = plan.add(DType::F16, &[codebooks * codes, dim]);
+    let out = plan.add(DType::F16, &[codebooks * dim, t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &ids, &vec![7i32; codebooks * t])?;
+    arena.upload(gpu, &table, &vec![f16::from_f32(0.01); codebooks * codes * dim])?;
+    let time = time_on_stream(gpu, 3, 50, || rvq_gather(gpu, &arena, &ids, &arena, &table, &arena, &out, t, codebooks, codes, dim))?;
+    let bytes = (codebooks * dim * t * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("8x64x{t}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// One F16 bias per channel across a channels-first `[1024, t]` tensor.
+fn bench_bias_add_rows(gpu: &Gpu, name: &str, rows: usize, cols: usize) -> Result<Row, GpuError> {
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F16, &[rows, cols]);
+    let bias = plan.add(DType::F16, &[rows]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![f16::from_f32(1.0); rows * cols])?;
+    arena.upload(gpu, &bias, &vec![f16::from_f32(0.5); rows])?;
+    let time = time_on_stream(gpu, 3, 50, || bias_add_rows(gpu, &arena, &x, &arena, &bias))?;
+    let bytes = (rows * cols * 2 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{rows}x{cols}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// One F32 bias per channel across a channels-first `[rows, cols]` tensor.
+fn bench_bias_add_rows_f32(gpu: &Gpu, name: &str, rows: usize, cols: usize) -> Result<Row, GpuError> {
+    use jeuvoice_gpu::ops::bias_add_rows_f32;
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F32, &[rows, cols]);
+    let bias = plan.add(DType::F32, &[rows]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![1.0f32; rows * cols])?;
+    arena.upload(gpu, &bias, &vec![0.5f32; rows])?;
+    let time = time_on_stream(gpu, 3, 50, || bias_add_rows_f32(gpu, &arena, &x, &arena, &bias))?;
+    let bytes = (rows * cols * 4 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{rows}x{cols}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// Snake on the largest F32 DAC buffer: 64 channels of 178560 samples.
+fn bench_snake_f32(gpu: &Gpu, name: &str, rows: usize, cols: usize) -> Result<Row, GpuError> {
+    use jeuvoice_gpu::ops::snake_f32;
+    let mut plan = ArenaPlan::new();
+    let x = plan.add(DType::F32, &[rows, cols]);
+    let alpha = plan.add(DType::F32, &[rows]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &x, &vec![0.1f32; rows * cols])?;
+    arena.upload(gpu, &alpha, &vec![0.7f32; rows])?;
+    let time = time_on_stream(gpu, 3, 30, || snake_f32(gpu, &arena, &x, &arena, &alpha))?;
+    let bytes = (rows * cols * 4 * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{rows}x{cols}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
+/// The RVQ nearest-code search: each frame reads the whole codebook.
+fn bench_nearest_code(gpu: &Gpu, name: &str, t: usize, dim: usize, n_codes: usize) -> Result<Row, GpuError> {
+    use jeuvoice_gpu::ops::nearest_code;
+    let mut plan = ArenaPlan::new();
+    let h = plan.add(DType::F16, &[dim, t]);
+    let codes = plan.add(DType::F16, &[n_codes, dim]);
+    let norms = plan.add(DType::F32, &[n_codes]);
+    let out = plan.add(DType::I32, &[t]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &h, &vec![f16::from_f32(0.01); dim * t])?;
+    arena.upload(gpu, &codes, &vec![f16::from_f32(0.02); n_codes * dim])?;
+    arena.upload(gpu, &norms, &vec![0.5f32; n_codes])?;
+    let time = time_on_stream(gpu, 3, 30, || nearest_code(gpu, &arena, &h, &arena, &codes, &arena, &norms, &arena, &out))?;
+    // Every frame reads every code vector, so the traffic follows the frame count.
+    let bytes = (t * n_codes * dim * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{t} frames, {n_codes} codes of {dim}"),
+        t: time,
+        rate: (bytes as f64 / (time.us * 1e-6) / 1e9, "GB/s"),
+        pct: pct_of_memory_limit(bytes, &time, gpu.info()),
+    })
+}
+
 fn bench_embed_audio(gpu: &Gpu, name: &str, rows: usize, d: usize) -> Result<Row, GpuError> {
     let mut plan = ArenaPlan::new();
     let ids = plan.add(DType::I32, &[8, rows]);

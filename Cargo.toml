@@ -15,11 +15,16 @@ license = "Apache-2.0"
 # 40+ GB debug/ bloat: DWARF in deps/ plus debuginfo-heavy incremental caches).
 [profile.dev]
 debug = 1
+# The incremental cache reached 13 GB on its own. A clean rebuild costs time, the cache
+# costs the disk, and this machine has 4 GB of cards but one small SSD.
+incremental = false
 
 [profile.dev.package."*"]
 debug = false
 
 [profile.dev.package.jeuvoice-core]
+debug = 1
+[profile.dev.package.jeuvoice-omnivoice]
 debug = 1
 [profile.dev.package.jeuvoice-whisper]
 debug = 1
@@ -38,6 +43,8 @@ debug = false
 
 [profile.test.package.jeuvoice-core]
 debug = 1
+[profile.test.package.jeuvoice-omnivoice]
+debug = 1
 [profile.test.package.jeuvoice-whisper]
 debug = 1
 [profile.test.package.jeuvoice-app]
@@ -53,6 +60,7 @@ debug = 1
 rune = { git = "https://github.com/anomalyco/rune", rev = "b3a33a0f3a5c35d78f188046a040696193cfb6bf" }
 symphonia = { version = "0.5", default-features = false, features = ["mp3", "aac", "isomp4", "mkv", "ogg", "vorbis", "flac", "wav", "pcm"] }
 rubato = "0.16"
+realfft = "3.5"
 hound = "3.5"
 tempfile = "3"
 serde = { version = "1", features = ["derive"] }

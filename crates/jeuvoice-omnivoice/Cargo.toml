@@ -11,6 +11,9 @@ fancy-regex = "0.14"
 unicode-normalization = "0.1"
 unicode-general-category = "1"
 half.workspace = true
+hound.workspace = true
+realfft.workspace = true
+jeuvoice-core = { path = "../jeuvoice-core" }
 jeuvoice-gpu = { path = "../jeuvoice-gpu", optional = true }
 
 [features]
@@ -21,7 +24,20 @@ cuda-kernels = ["dep:jeuvoice-gpu"]
 [dev-dependencies]
 tempfile.workspace = true
 safetensors.workspace = true
+hound.workspace = true
 
 [[example]]
 name = "render_tokens"
+required-features = ["cuda-kernels"]
+
+[[example]]
+name = "render_wav"
+required-features = ["cuda-kernels"]
+
+[[example]]
+name = "encode_prompt"
+required-features = ["cuda-kernels"]
+
+[[example]]
+name = "compare_voice"
 required-features = ["cuda-kernels"]

@@ -22,6 +22,9 @@ Kernel'ler Rust ile yazılır ve NVIDIA'nın **cuda-oxide** derleyicisi onları 
 | 11 | [SwiGLU](11-swiglu.md) | hazır |
 | 12 | [Maskeli yinelemeli çözme (OmniVoice)](12-masked-decoding.md) | hazır |
 | 13 | [128 genişliğinde kafa için flash attention](13-flash-d128.md) | hazır |
+| 14 | [Snake aktivasyonu (Higgs ses kodeçi)](14-snake.md) | hazır |
+| 15 | [HuBERT özellik çıkarıcı (position conv, GroupNorm, GELU)](15-hubert-ozellik.md) | hazır |
+| 16 | [ELU, tam GELU ve en yakın kod](16-elu-gelu-kod.md) | hazır |
 
 ## Çalıştırma
 

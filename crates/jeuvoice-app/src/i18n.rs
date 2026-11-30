@@ -174,12 +174,12 @@ mod tests {
         assert_eq!(text(&rt, "engine-status"), "Ses motoru: kapalı");
         assert_eq!(text(&rt, "use-gpu"), "GPU kullan");
         rt.state.setup.set_state_for_tests(crate::setup::SetupState::Running {
-            step: crate::setup::SetupStep::Verify,
-            progress: 0.95,
+            step: crate::setup::SetupStep::CheckGpu,
+            progress: 0.6,
             detail: String::new(),
         });
         show(&mut rt, "tab-voice");
-        assert_eq!(text(&rt, "setup-step-Verify"), "Motor denetimi");
+        assert_eq!(text(&rt, "setup-step-CheckGpu"), "Ekran kartı");
     }
 
     #[test]

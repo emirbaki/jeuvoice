@@ -12,6 +12,7 @@ fn clone_preset() -> Preset {
         kind: PresetKind::Clone,
         ref_audio: Some("ref.wav".into()),
         ref_text: Some("Bugün size kısa bir hikâye anlatacağım.".into()),
+        ref_prompt: None,
         seed: 1,
         instruct: None,
         model: ModelRef {

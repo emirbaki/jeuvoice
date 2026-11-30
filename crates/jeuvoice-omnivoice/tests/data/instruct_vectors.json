@@ -1,0 +1,207 @@
+{
+  "cases": [
+    {
+      "instruct": null,
+      "text": "merhaba",
+      "use_zh": false,
+      "ok": true,
+      "out": null
+    },
+    {
+      "instruct": "",
+      "text": "merhaba",
+      "use_zh": false,
+      "ok": true,
+      "out": null
+    },
+    {
+      "instruct": "   ",
+      "text": "merhaba",
+      "use_zh": false,
+      "ok": true,
+      "out": null
+    },
+    {
+      "instruct": "male",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "male"
+    },
+    {
+      "instruct": "Male",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "male"
+    },
+    {
+      "instruct": "  female  ",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "female"
+    },
+    {
+      "instruct": "male,young adult,high pitch",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "male, young adult, high pitch"
+    },
+    {
+      "instruct": "male，young adult",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "male, young adult"
+    },
+    {
+      "instruct": "male,  young adult ,  high pitch",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "male, young adult, high pitch"
+    },
+    {
+      "instruct": "MALE, YOUNG ADULT",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "male, young adult"
+    },
+    {
+      "instruct": "male, young adult, high pitch",
+      "text": "merhaba",
+      "use_zh": false,
+      "ok": true,
+      "out": "male, young adult, high pitch"
+    },
+    {
+      "instruct": "female, indian accent",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "female, indian accent"
+    },
+    {
+      "instruct": "elderly, very low pitch, whisper",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "elderly, very low pitch, whisper"
+    },
+    {
+      "instruct": "child, moderate pitch",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "child, moderate pitch"
+    },
+    {
+      "instruct": "male, young adult",
+      "text": "你好",
+      "use_zh": true,
+      "ok": true,
+      "out": "男，青年"
+    },
+    {
+      "instruct": "female, british accent",
+      "text": "你好",
+      "use_zh": true,
+      "ok": true,
+      "out": "female, british accent"
+    },
+    {
+      "instruct": "男，青年",
+      "text": "你好",
+      "use_zh": true,
+      "ok": true,
+      "out": "男，青年"
+    },
+    {
+      "instruct": "男，青年",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "male, young adult"
+    },
+    {
+      "instruct": "耳语",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "whisper"
+    },
+    {
+      "instruct": "男，河南话",
+      "text": "hello",
+      "use_zh": false,
+      "ok": true,
+      "out": "男，河南话"
+    },
+    {
+      "instruct": "male, british accent",
+      "text": "你好",
+      "use_zh": true,
+      "ok": true,
+      "out": "male, british accent"
+    },
+    {
+      "instruct": "女，四川话",
+      "text": "你好",
+      "use_zh": true,
+      "ok": true,
+      "out": "女，四川话"
+    },
+    {
+      "instruct": "male, femal",
+      "text": "hello",
+      "use_zh": false,
+      "ok": false,
+      "error": "ValueError"
+    },
+    {
+      "instruct": "male, female",
+      "text": "hello",
+      "use_zh": false,
+      "ok": false,
+      "error": "ValueError"
+    },
+    {
+      "instruct": "男，male",
+      "text": "hello",
+      "use_zh": false,
+      "ok": false,
+      "error": "ValueError"
+    },
+    {
+      "instruct": "女，河南话, american accent",
+      "text": "hello",
+      "use_zh": false,
+      "ok": false,
+      "error": "ValueError"
+    },
+    {
+      "instruct": "foo",
+      "text": "hello",
+      "use_zh": false,
+      "ok": false,
+      "error": "ValueError"
+    },
+    {
+      "instruct": "male, male",
+      "text": "hello",
+      "use_zh": false,
+      "ok": false,
+      "error": "ValueError"
+    },
+    {
+      "instruct": "young adult, child",
+      "text": "hello",
+      "use_zh": false,
+      "ok": false,
+      "error": "ValueError"
+    }
+  ]
+}

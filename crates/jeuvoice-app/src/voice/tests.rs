@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use jeuvoice_core::preset::{AdapterRef, ModelRef, Preset, PresetKind, save_preset};
 use jeuvoice_core::transcript::{Transcript, Word};
-use jeuvoice_engine_client::{EngineApi, FakeEngineApi, JobId, JobStatus, RenderRequest};
+use jeuvoice_engine_client::{EngineApi, FakeEngineApi, JobId, JobState, JobStatus, RenderRequest};
 use jeuvoice_whisper::{FakeTranscriber, TranscribeOptions, Transcriber, WhisperError};
 use rune::{Env, FileDialogKind, Runtime};
 
@@ -100,6 +100,7 @@ fn test_preset(presets: &Path) -> Preset {
         kind: PresetKind::Seed,
         ref_audio: None,
         ref_text: None,
+        ref_prompt: None,
         seed: 1,
         instruct: None,
         model: ModelRef { base: "k2-fsa/OmniVoice".into(), adapter: AdapterRef::None },
@@ -147,6 +148,45 @@ impl EngineApi for FailingEngine {
     }
     fn fetch_adapter(&self, _: &str, _: Option<&str>, _: Option<&str>) -> Result<PathBuf, jeuvoice_engine_client::EngineError> {
         Err(jeuvoice_engine_client::EngineError::Stopped)
+    }
+}
+
+/// The fake engine, with render jobs that end as cancelled by the user.
+struct Stopping {
+    inner: FakeEngineApi,
+}
+
+impl EngineApi for Stopping {
+    fn health(&self) -> Result<jeuvoice_engine_client::Health, jeuvoice_engine_client::EngineError> {
+        self.inner.health()
+    }
+    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, jeuvoice_engine_client::EngineError> {
+        self.inner.load(m, a, d)
+    }
+    fn unload(&self) -> Result<(), jeuvoice_engine_client::EngineError> {
+        self.inner.unload()
+    }
+    fn render(&self, req: &RenderRequest) -> Result<JobId, jeuvoice_engine_client::EngineError> {
+        self.inner.render(req)?;
+        Ok("stop-render".into())
+    }
+    fn job(&self, id: &JobId) -> Result<JobStatus, jeuvoice_engine_client::EngineError> {
+        if id == "stop-render" {
+            return Ok(JobStatus {
+                state: JobState::Cancelled,
+                progress: 0.5,
+                message: "Stopped.".into(),
+                result: None,
+                error: None,
+            });
+        }
+        self.inner.job(id)
+    }
+    fn cancel(&self, id: &JobId) -> Result<(), jeuvoice_engine_client::EngineError> {
+        self.inner.cancel(id)
+    }
+    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, jeuvoice_engine_client::EngineError> {
+        self.inner.fetch_adapter(r, s, t)
     }
 }
 
@@ -267,6 +307,19 @@ fn a_long_script_scrolls_inside_its_panel_instead_of_covering_the_status() {
     assert!(field.target[3] > viewport.target[3], "the whole script lays out in the scroll content: {:?}", field.target);
     assert!(field.visible[3] <= viewport.target[3] + 0.5, "the panel clips the field: {:?} in {:?}", field.visible, viewport.target);
     assert!(status.target[1] >= viewport.target[1] + viewport.target[3] - 0.5, "the status stays below the panel");
+}
+
+#[test]
+fn a_stopped_render_is_a_message_not_a_failure() {
+    let mut rig = Rig::with_engine(Arc::new(Stopping { inner: FakeEngineApi::new() }));
+    rig.paste_script("Bir cümle.");
+    rig.tap("voice-generate");
+    rig.until("the stop message", |s| s.voice.notice.is_some());
+    assert_eq!(rig.rt.state.voice.status, VoiceStatus::Ready, "a stop is not a failure");
+    assert_eq!(
+        rig.rt.state.voice.notice.as_deref(),
+        Some("The render stopped. The finished parts are kept.")
+    );
 }
 
 #[test]

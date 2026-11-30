@@ -244,6 +244,8 @@ fn tokenize_with_nonverbal(bpe: &Bpe, text: &str) -> Result<Vec<i32>> {
 
 /// The style block of the prompt: `<|denoise|><|lang_start|>{lang}<|lang_end|>` and the
 /// instruction block. `denoise` is present only when there is a prompt to clean the audio with.
+/// `instruct` must already be normalized by [`crate::instruct::resolve_instruct`]; `build_layout`
+/// does that for the render.
 pub fn style_ids(bpe: &Bpe, lang: Option<&str>, instruct: Option<&str>, has_prompt: bool) -> Result<Vec<i32>> {
     let mut text = String::new();
     if has_prompt {
@@ -305,7 +307,8 @@ pub fn build_layout(
     target_len: usize,
 ) -> Result<Layout> {
     let lang = resolve_language(lang)?;
-    let style = style_ids(bpe, lang, instruct, prompt_len > 0)?;
+    let instruct = crate::instruct::resolve_instruct(instruct, text).map_err(TtsError::Render)?;
+    let style = style_ids(bpe, lang, instruct.as_deref(), prompt_len > 0)?;
     let full = combine_text(ref_text, text);
     let wrapped = format!("<|text_start|>{full}<|text_end|>");
     let text_ids = tokenize_with_nonverbal(bpe, &wrapped)?;

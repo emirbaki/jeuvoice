@@ -7,66 +7,54 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::mpsc::{Receiver, Sender};
 
+use jeuvoice_core::train_prep::{Hub, HttpHub};
 use rune::Waker;
 
 use crate::runtime_paths::{RuntimeMode, RuntimePaths};
 
 /// What setup is doing. The order is the order the steps run in.
+///
+/// The voice runs in the app since Phase 5, so setup installs nothing. It checks the
+/// machine, downloads the base voice model, and writes a marker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SetupStep {
     CheckDisk,
     CheckGpu,
-    UnpackPython,
-    MakeEnvironment,
-    InstallPackages,
-    Verify,
+    DownloadModels,
 }
 
-/// Where the run is. `NotNeeded` means the env is ready and up to date;
+/// Where the run is. `NotNeeded` means the check is done and up to date;
 /// `Checking` is the moment before the worker reports its first step.
+/// `Unavailable` is a build with no voice models, which setup cannot fix.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SetupState {
     NotNeeded,
     Checking,
     Running { step: SetupStep, progress: f32, detail: String },
     Failed { message: String },
+    Unavailable { message: String },
     Done,
 }
 
-/// One command's result: `status` true on success, stdout and stderr bytes.
+/// One command's result: `status` true on success, and the stdout bytes.
+///
+/// Setup reads no error text: a missing `nvidia-smi` is not a failure.
 #[derive(Clone, Debug)]
 pub struct RunResult {
     pub status: bool,
     pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
 }
 
 impl RunResult {
     #[cfg(test)]
     pub fn ok() -> Self {
-        Self { status: true, stdout: b"ok\n".to_vec(), stderr: Vec::new() }
+        Self { status: true, stdout: b"ok\n".to_vec() }
     }
 }
 
-/// Runs the external commands (uv, python, nvidia-smi). Tests fake this.
+/// Runs the external commands (nvidia-smi). Tests fake this.
 pub trait CommandRunner: Send + Sync {
     fn run(&self, cmd: &str, args: &[String], envs: &[(String, String)]) -> Result<RunResult, String>;
-
-    /// Run the command and hand each stderr line to `on_line` as it arrives.
-    /// The default replays them at the end; [`OsRunner`] streams them.
-    fn run_streaming(
-        &self,
-        cmd: &str,
-        args: &[String],
-        envs: &[(String, String)],
-        on_line: &mut dyn FnMut(&str),
-    ) -> Result<RunResult, String> {
-        let out = self.run(cmd, args, envs)?;
-        for line in String::from_utf8_lossy(&out.stderr).lines() {
-            on_line(line);
-        }
-        Ok(out)
-    }
 }
 
 /// The real runner over `std::process::Command`.
@@ -75,39 +63,7 @@ pub struct OsRunner;
 impl CommandRunner for OsRunner {
     fn run(&self, cmd: &str, args: &[String], envs: &[(String, String)]) -> Result<RunResult, String> {
         let out = self.command(cmd, args, envs).output().map_err(|e| e.to_string())?;
-        Ok(RunResult { status: out.status.success(), stdout: out.stdout, stderr: out.stderr })
-    }
-
-    fn run_streaming(
-        &self,
-        cmd: &str,
-        args: &[String],
-        envs: &[(String, String)],
-        on_line: &mut dyn FnMut(&str),
-    ) -> Result<RunResult, String> {
-        use std::io::{BufRead, BufReader};
-        use std::process::Stdio;
-
-        let mut child = self
-            .command(cmd, args, envs)
-            // Only stderr is read line by line; a full stdout pipe would block uv.
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .map_err(|e| e.to_string())?;
-        let mut stderr_lines = Vec::new();
-        if let Some(stderr) = child.stderr.take() {
-            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                on_line(&line);
-                stderr_lines.push(line);
-            }
-        }
-        let out = child.wait_with_output().map_err(|e| e.to_string())?;
-        Ok(RunResult {
-            status: out.status.success(),
-            stdout: out.stdout,
-            stderr: stderr_lines.join("\n").into_bytes(),
-        })
+        Ok(RunResult { status: out.status.success(), stdout: out.stdout })
     }
 }
 
@@ -131,31 +87,52 @@ impl OsRunner {
 /// What setup needs to know before it starts.
 pub struct SetupRequest {
     pub paths: RuntimePaths,
-    /// The bundled Python archive, when the installer shipped one. `None` uses
-    /// the system Python 3.12 through `uv` (dev and early builds).
-    pub python_archive: Option<PathBuf>,
+    /// True when this build can read text aloud with the Rust voice models. A build
+    /// without the GPU kernels does not install Python; it says what is missing.
+    pub voice_available: bool,
+    /// Where the base voice model goes, and where its bytes come from. Tests give a fake
+    /// hub, so no test uses the network.
+    pub model: ModelSetup,
 }
 
-/// `<resources>/python-3.12-*.tar.gz`, when the installer shipped it.
-pub(crate) fn bundled_archive(paths: &RuntimePaths) -> Option<PathBuf> {
-    let entries = std::fs::read_dir(&paths.resources).ok()?;
-    entries.filter_map(Result::ok).map(|e| e.path()).find(|p| {
-        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-        name.starts_with("python-3.12") && (name.ends_with(".tar.gz") || name.ends_with(".tgz"))
-    })
+/// The base voice model download for setup.
+pub struct ModelSetup {
+    /// The Hugging Face cache root. The snapshot lands under it.
+    pub cache_root: PathBuf,
+    /// The folder of `JEUVOICE_OMNIVOICE_MODEL`, when the user set one. That folder wins.
+    pub env_override: Option<String>,
+    /// The Hugging Face token. The base repo is public, so it stays `None` today.
+    pub token: Option<String>,
+    /// The bytes over HTTPS. A test passes a fake.
+    pub hub: Box<dyn Hub + Send + Sync>,
 }
 
-/// Whether setup must run: the env is missing, never marked ok, or the lock
-/// hash differs from the one the env was made with.
-pub fn needs_setup(paths: &RuntimePaths) -> bool {
-    if !paths.python.is_file() {
-        return true;
+impl ModelSetup {
+    /// The download over HTTPS, into the Hugging Face cache of this user.
+    pub fn http() -> Self {
+        Self {
+            cache_root: jeuvoice_core::model_download::cache_root(),
+            env_override: std::env::var(jeuvoice_core::model_download::ENV_MODEL).ok(),
+            token: None,
+            hub: Box::new(HttpHub::default()),
+        }
     }
+}
+
+/// The value of the setup marker: the version of this app.
+pub(crate) fn setup_marker() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+/// Whether setup must run: this version never checked this machine, or the last
+/// check was from another version.
+///
+/// The marker holds the app version, so a fresh install runs the quick check once.
+pub fn needs_setup(paths: &RuntimePaths) -> bool {
     let Ok(ok) = std::fs::read_to_string(paths.engine_env.join(".jeuvoice-ok")) else {
         return true;
     };
-    let current = paths.lock_hash();
-    !current.is_empty() && ok.trim() != current
+    ok.trim() != setup_marker()
 }
 
 /// The setup run as the app sees it: a state, a worker and a channel.
@@ -227,11 +204,14 @@ impl SetupDriver {
         };
         self.running = true;
         self.state = SetupState::Checking;
-        let archive = bundled_archive(&paths);
         let (tx1, wake1) = (self.tx.clone(), waker.clone());
         let (tx2, wake2) = (self.tx.clone(), waker);
         std::thread::spawn(move || {
-            let req = SetupRequest { paths, python_archive: archive };
+            let req = SetupRequest {
+                paths,
+                voice_available: crate::services::engine::rust_voice_built(),
+                model: ModelSetup::http(),
+            };
             crate::setup::steps::run(
                 req,
                 &OsRunner,
@@ -255,7 +235,7 @@ impl SetupDriver {
     pub fn poll(&mut self) -> bool {
         let mut changed = false;
         while let Ok(s) = self.rx.try_recv() {
-            self.running = !matches!(s, SetupState::Done | SetupState::Failed { .. });
+            self.running = !matches!(s, SetupState::Done | SetupState::Failed { .. } | SetupState::Unavailable { .. });
             self.state = s;
             changed = true;
         }

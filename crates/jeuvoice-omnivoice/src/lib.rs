@@ -7,17 +7,34 @@
 //! `scripts\cargo.cmd test` tests them with no GPU. Everything that calls `jeuvoice-gpu` sits
 //! behind the `cuda-kernels` feature.
 
+pub mod audio_prep;
+pub mod chunk;
+pub mod compare;
 pub mod config;
 pub mod decode;
-pub mod duration;
-mod duration_table;
+pub mod duration;mod duration_table;
 pub mod index;
 pub mod inputs;
+pub mod instruct;
 mod lang;
 pub mod lora;
+pub mod parts;
+pub mod pitch;
+pub mod prompt_file;
 pub mod text;
+pub mod trnorm;
+#[cfg(feature = "cuda-kernels")]
+pub mod audio_decode;
+#[cfg(feature = "cuda-kernels")]
+pub mod audio_encode;
+#[cfg(feature = "cuda-kernels")]
+pub mod audio_encode_weights;
+#[cfg(feature = "cuda-kernels")]
+pub mod audio_weights;
 #[cfg(feature = "cuda-kernels")]
 pub mod forward;
+#[cfg(feature = "cuda-kernels")]
+pub mod service;
 #[cfg(feature = "cuda-kernels")]
 pub mod weights;
 pub mod paths;
@@ -34,6 +51,8 @@ pub enum TtsError {
     ModelLoad(String),
     /// The model ran but the request or the data is wrong.
     Render(String),
+    /// The user stopped the render. The parts finished before the stop stay on disk.
+    Cancelled,
     /// A GPU call failed.
     #[cfg(feature = "cuda-kernels")]
     Gpu(jeuvoice_gpu::GpuError),
@@ -44,6 +63,7 @@ impl fmt::Display for TtsError {
         match self {
             TtsError::ModelLoad(m) => write!(f, "the model could not load: {m}"),
             TtsError::Render(m) => write!(f, "the voice could not be rendered: {m}"),
+            TtsError::Cancelled => write!(f, "the render stopped at your request"),
             #[cfg(feature = "cuda-kernels")]
             TtsError::Gpu(e) => write!(f, "the GPU failed: {e}"),
         }

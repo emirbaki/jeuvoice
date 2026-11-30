@@ -41,6 +41,26 @@ fn resamples_to_16k() {
 }
 
 #[test]
+fn sinc_resample_keeps_a_constant_and_the_length() {
+    use jeuvoice_core::audio::resample_sinc;
+    // 48 kHz to 16 kHz, a ratio of 3. A constant 0.25 must stay 0.25 away from the edges,
+    // and the length must be ceil(new * len / orig).
+    let a = jeuvoice_core::audio::Audio { samples: vec![0.25; 4800], rate: 48_000 };
+    let out = resample_sinc(&a, 16_000).samples;
+    assert_eq!(out.len(), 1600, "length");
+    for (i, v) in out.iter().enumerate().skip(10).take(1580) {
+        assert!((v - 0.25).abs() < 5e-4, "value {i}: {v}");
+    }
+    // A rate that the gcd leaves at odd ratios, 24 kHz to 16 kHz.
+    let b = jeuvoice_core::audio::Audio { samples: vec![0.1; 2400], rate: 24_000 };
+    let out = resample_sinc(&b, 16_000).samples;
+    assert_eq!(out.len(), 1600, "length at 24 to 16 kHz");
+    for (i, v) in out.iter().enumerate().skip(10).take(1580) {
+        assert!((v - 0.1).abs() < 5e-4, "value {i}: {v}");
+    }
+}
+
+#[test]
 fn reads_paths_with_turkish_letters() {
     let dir = tempfile::tempdir().unwrap();
     let sub = dir.path().join("Masaüstü");

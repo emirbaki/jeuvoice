@@ -14,6 +14,9 @@ similar.workspace = true
 directories.workspace = true
 zip = "2"
 tar = "0.4"
+# The training data prep writes 16-bit WAVs and downloads the adapter.
+hound.workspace = true
+ureq.workspace = true
 
 [dev-dependencies]
 hound.workspace = true

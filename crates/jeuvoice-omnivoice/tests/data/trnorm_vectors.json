@@ -1,0 +1,6357 @@
+[
+ {
+  "category": "cardinal",
+  "input": "0",
+  "output": "sıfır"
+ },
+ {
+  "category": "cardinal",
+  "input": "1",
+  "output": "bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "2",
+  "output": "iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "3",
+  "output": "üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "4",
+  "output": "dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "5",
+  "output": "beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "6",
+  "output": "altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "7",
+  "output": "yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "8",
+  "output": "sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "9",
+  "output": "dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "10",
+  "output": "on"
+ },
+ {
+  "category": "cardinal",
+  "input": "11",
+  "output": "on bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "12",
+  "output": "on iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "13",
+  "output": "on üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "14",
+  "output": "on dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "15",
+  "output": "on beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "16",
+  "output": "on altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "17",
+  "output": "on yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "18",
+  "output": "on sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "19",
+  "output": "on dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "20",
+  "output": "yirmi"
+ },
+ {
+  "category": "cardinal",
+  "input": "21",
+  "output": "yirmi bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "22",
+  "output": "yirmi iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "23",
+  "output": "yirmi üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "24",
+  "output": "yirmi dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "25",
+  "output": "yirmi beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "26",
+  "output": "yirmi altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "27",
+  "output": "yirmi yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "28",
+  "output": "yirmi sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "29",
+  "output": "yirmi dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "30",
+  "output": "otuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "31",
+  "output": "otuz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "32",
+  "output": "otuz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "33",
+  "output": "otuz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "34",
+  "output": "otuz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "35",
+  "output": "otuz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "36",
+  "output": "otuz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "37",
+  "output": "otuz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "38",
+  "output": "otuz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "39",
+  "output": "otuz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "40",
+  "output": "kırk"
+ },
+ {
+  "category": "cardinal",
+  "input": "41",
+  "output": "kırk bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "42",
+  "output": "kırk iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "43",
+  "output": "kırk üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "44",
+  "output": "kırk dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "45",
+  "output": "kırk beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "46",
+  "output": "kırk altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "47",
+  "output": "kırk yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "48",
+  "output": "kırk sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "49",
+  "output": "kırk dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "50",
+  "output": "elli"
+ },
+ {
+  "category": "cardinal",
+  "input": "51",
+  "output": "elli bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "52",
+  "output": "elli iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "53",
+  "output": "elli üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "54",
+  "output": "elli dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "55",
+  "output": "elli beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "56",
+  "output": "elli altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "57",
+  "output": "elli yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "58",
+  "output": "elli sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "59",
+  "output": "elli dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "60",
+  "output": "altmış"
+ },
+ {
+  "category": "cardinal",
+  "input": "61",
+  "output": "altmış bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "62",
+  "output": "altmış iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "63",
+  "output": "altmış üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "64",
+  "output": "altmış dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "65",
+  "output": "altmış beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "66",
+  "output": "altmış altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "67",
+  "output": "altmış yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "68",
+  "output": "altmış sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "69",
+  "output": "altmış dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "70",
+  "output": "yetmiş"
+ },
+ {
+  "category": "cardinal",
+  "input": "71",
+  "output": "yetmiş bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "72",
+  "output": "yetmiş iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "73",
+  "output": "yetmiş üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "74",
+  "output": "yetmiş dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "75",
+  "output": "yetmiş beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "76",
+  "output": "yetmiş altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "77",
+  "output": "yetmiş yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "78",
+  "output": "yetmiş sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "79",
+  "output": "yetmiş dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "80",
+  "output": "seksen"
+ },
+ {
+  "category": "cardinal",
+  "input": "81",
+  "output": "seksen bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "82",
+  "output": "seksen iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "83",
+  "output": "seksen üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "84",
+  "output": "seksen dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "85",
+  "output": "seksen beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "86",
+  "output": "seksen altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "87",
+  "output": "seksen yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "88",
+  "output": "seksen sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "89",
+  "output": "seksen dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "90",
+  "output": "doksan"
+ },
+ {
+  "category": "cardinal",
+  "input": "91",
+  "output": "doksan bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "92",
+  "output": "doksan iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "93",
+  "output": "doksan üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "94",
+  "output": "doksan dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "95",
+  "output": "doksan beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "96",
+  "output": "doksan altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "97",
+  "output": "doksan yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "98",
+  "output": "doksan sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "99",
+  "output": "doksan dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "100",
+  "output": "yüz"
+ },
+ {
+  "category": "cardinal",
+  "input": "101",
+  "output": "yüz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "102",
+  "output": "yüz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "103",
+  "output": "yüz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "104",
+  "output": "yüz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "105",
+  "output": "yüz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "106",
+  "output": "yüz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "107",
+  "output": "yüz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "108",
+  "output": "yüz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "109",
+  "output": "yüz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "110",
+  "output": "yüz on"
+ },
+ {
+  "category": "cardinal",
+  "input": "111",
+  "output": "yüz on bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "112",
+  "output": "yüz on iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "113",
+  "output": "yüz on üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "114",
+  "output": "yüz on dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "115",
+  "output": "yüz on beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "116",
+  "output": "yüz on altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "117",
+  "output": "yüz on yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "118",
+  "output": "yüz on sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "119",
+  "output": "yüz on dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "120",
+  "output": "yüz yirmi"
+ },
+ {
+  "category": "cardinal",
+  "input": "121",
+  "output": "yüz yirmi bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "122",
+  "output": "yüz yirmi iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "123",
+  "output": "yüz yirmi üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "124",
+  "output": "yüz yirmi dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "125",
+  "output": "yüz yirmi beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "126",
+  "output": "yüz yirmi altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "127",
+  "output": "yüz yirmi yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "128",
+  "output": "yüz yirmi sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "129",
+  "output": "yüz yirmi dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "130",
+  "output": "yüz otuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "131",
+  "output": "yüz otuz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "132",
+  "output": "yüz otuz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "133",
+  "output": "yüz otuz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "134",
+  "output": "yüz otuz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "135",
+  "output": "yüz otuz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "136",
+  "output": "yüz otuz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "137",
+  "output": "yüz otuz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "138",
+  "output": "yüz otuz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "139",
+  "output": "yüz otuz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "140",
+  "output": "yüz kırk"
+ },
+ {
+  "category": "cardinal",
+  "input": "141",
+  "output": "yüz kırk bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "142",
+  "output": "yüz kırk iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "143",
+  "output": "yüz kırk üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "144",
+  "output": "yüz kırk dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "145",
+  "output": "yüz kırk beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "146",
+  "output": "yüz kırk altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "147",
+  "output": "yüz kırk yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "148",
+  "output": "yüz kırk sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "149",
+  "output": "yüz kırk dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "150",
+  "output": "yüz elli"
+ },
+ {
+  "category": "cardinal",
+  "input": "151",
+  "output": "yüz elli bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "152",
+  "output": "yüz elli iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "153",
+  "output": "yüz elli üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "154",
+  "output": "yüz elli dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "155",
+  "output": "yüz elli beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "156",
+  "output": "yüz elli altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "157",
+  "output": "yüz elli yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "158",
+  "output": "yüz elli sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "159",
+  "output": "yüz elli dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "160",
+  "output": "yüz altmış"
+ },
+ {
+  "category": "cardinal",
+  "input": "161",
+  "output": "yüz altmış bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "162",
+  "output": "yüz altmış iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "163",
+  "output": "yüz altmış üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "164",
+  "output": "yüz altmış dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "165",
+  "output": "yüz altmış beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "166",
+  "output": "yüz altmış altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "167",
+  "output": "yüz altmış yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "168",
+  "output": "yüz altmış sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "169",
+  "output": "yüz altmış dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "170",
+  "output": "yüz yetmiş"
+ },
+ {
+  "category": "cardinal",
+  "input": "171",
+  "output": "yüz yetmiş bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "172",
+  "output": "yüz yetmiş iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "173",
+  "output": "yüz yetmiş üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "174",
+  "output": "yüz yetmiş dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "175",
+  "output": "yüz yetmiş beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "176",
+  "output": "yüz yetmiş altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "177",
+  "output": "yüz yetmiş yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "178",
+  "output": "yüz yetmiş sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "179",
+  "output": "yüz yetmiş dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "180",
+  "output": "yüz seksen"
+ },
+ {
+  "category": "cardinal",
+  "input": "181",
+  "output": "yüz seksen bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "182",
+  "output": "yüz seksen iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "183",
+  "output": "yüz seksen üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "184",
+  "output": "yüz seksen dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "185",
+  "output": "yüz seksen beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "186",
+  "output": "yüz seksen altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "187",
+  "output": "yüz seksen yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "188",
+  "output": "yüz seksen sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "189",
+  "output": "yüz seksen dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "190",
+  "output": "yüz doksan"
+ },
+ {
+  "category": "cardinal",
+  "input": "191",
+  "output": "yüz doksan bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "192",
+  "output": "yüz doksan iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "193",
+  "output": "yüz doksan üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "194",
+  "output": "yüz doksan dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "195",
+  "output": "yüz doksan beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "196",
+  "output": "yüz doksan altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "197",
+  "output": "yüz doksan yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "198",
+  "output": "yüz doksan sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "199",
+  "output": "yüz doksan dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "200",
+  "output": "iki yüz"
+ },
+ {
+  "category": "cardinal",
+  "input": "201",
+  "output": "iki yüz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "202",
+  "output": "iki yüz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "203",
+  "output": "iki yüz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "204",
+  "output": "iki yüz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "205",
+  "output": "iki yüz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "206",
+  "output": "iki yüz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "207",
+  "output": "iki yüz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "208",
+  "output": "iki yüz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "209",
+  "output": "iki yüz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "210",
+  "output": "iki yüz on"
+ },
+ {
+  "category": "cardinal",
+  "input": "211",
+  "output": "iki yüz on bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "212",
+  "output": "iki yüz on iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "213",
+  "output": "iki yüz on üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "214",
+  "output": "iki yüz on dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "215",
+  "output": "iki yüz on beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "216",
+  "output": "iki yüz on altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "217",
+  "output": "iki yüz on yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "218",
+  "output": "iki yüz on sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "219",
+  "output": "iki yüz on dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "220",
+  "output": "iki yüz yirmi"
+ },
+ {
+  "category": "cardinal",
+  "input": "221",
+  "output": "iki yüz yirmi bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "222",
+  "output": "iki yüz yirmi iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "223",
+  "output": "iki yüz yirmi üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "224",
+  "output": "iki yüz yirmi dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "225",
+  "output": "iki yüz yirmi beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "226",
+  "output": "iki yüz yirmi altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "227",
+  "output": "iki yüz yirmi yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "228",
+  "output": "iki yüz yirmi sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "229",
+  "output": "iki yüz yirmi dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "230",
+  "output": "iki yüz otuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "231",
+  "output": "iki yüz otuz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "232",
+  "output": "iki yüz otuz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "233",
+  "output": "iki yüz otuz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "234",
+  "output": "iki yüz otuz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "235",
+  "output": "iki yüz otuz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "236",
+  "output": "iki yüz otuz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "237",
+  "output": "iki yüz otuz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "238",
+  "output": "iki yüz otuz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "239",
+  "output": "iki yüz otuz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "240",
+  "output": "iki yüz kırk"
+ },
+ {
+  "category": "cardinal",
+  "input": "241",
+  "output": "iki yüz kırk bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "242",
+  "output": "iki yüz kırk iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "243",
+  "output": "iki yüz kırk üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "244",
+  "output": "iki yüz kırk dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "245",
+  "output": "iki yüz kırk beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "246",
+  "output": "iki yüz kırk altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "247",
+  "output": "iki yüz kırk yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "248",
+  "output": "iki yüz kırk sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "249",
+  "output": "iki yüz kırk dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "250",
+  "output": "iki yüz elli"
+ },
+ {
+  "category": "cardinal",
+  "input": "251",
+  "output": "iki yüz elli bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "252",
+  "output": "iki yüz elli iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "253",
+  "output": "iki yüz elli üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "254",
+  "output": "iki yüz elli dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "255",
+  "output": "iki yüz elli beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "256",
+  "output": "iki yüz elli altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "257",
+  "output": "iki yüz elli yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "258",
+  "output": "iki yüz elli sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "259",
+  "output": "iki yüz elli dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "260",
+  "output": "iki yüz altmış"
+ },
+ {
+  "category": "cardinal",
+  "input": "261",
+  "output": "iki yüz altmış bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "262",
+  "output": "iki yüz altmış iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "263",
+  "output": "iki yüz altmış üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "264",
+  "output": "iki yüz altmış dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "265",
+  "output": "iki yüz altmış beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "266",
+  "output": "iki yüz altmış altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "267",
+  "output": "iki yüz altmış yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "268",
+  "output": "iki yüz altmış sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "269",
+  "output": "iki yüz altmış dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "270",
+  "output": "iki yüz yetmiş"
+ },
+ {
+  "category": "cardinal",
+  "input": "271",
+  "output": "iki yüz yetmiş bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "272",
+  "output": "iki yüz yetmiş iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "273",
+  "output": "iki yüz yetmiş üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "274",
+  "output": "iki yüz yetmiş dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "275",
+  "output": "iki yüz yetmiş beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "276",
+  "output": "iki yüz yetmiş altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "277",
+  "output": "iki yüz yetmiş yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "278",
+  "output": "iki yüz yetmiş sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "279",
+  "output": "iki yüz yetmiş dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "280",
+  "output": "iki yüz seksen"
+ },
+ {
+  "category": "cardinal",
+  "input": "281",
+  "output": "iki yüz seksen bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "282",
+  "output": "iki yüz seksen iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "283",
+  "output": "iki yüz seksen üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "284",
+  "output": "iki yüz seksen dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "285",
+  "output": "iki yüz seksen beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "286",
+  "output": "iki yüz seksen altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "287",
+  "output": "iki yüz seksen yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "288",
+  "output": "iki yüz seksen sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "289",
+  "output": "iki yüz seksen dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "290",
+  "output": "iki yüz doksan"
+ },
+ {
+  "category": "cardinal",
+  "input": "291",
+  "output": "iki yüz doksan bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "292",
+  "output": "iki yüz doksan iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "293",
+  "output": "iki yüz doksan üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "294",
+  "output": "iki yüz doksan dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "295",
+  "output": "iki yüz doksan beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "296",
+  "output": "iki yüz doksan altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "297",
+  "output": "iki yüz doksan yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "298",
+  "output": "iki yüz doksan sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "299",
+  "output": "iki yüz doksan dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "300",
+  "output": "üç yüz"
+ },
+ {
+  "category": "cardinal",
+  "input": "301",
+  "output": "üç yüz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "302",
+  "output": "üç yüz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "303",
+  "output": "üç yüz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "304",
+  "output": "üç yüz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "305",
+  "output": "üç yüz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "306",
+  "output": "üç yüz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "307",
+  "output": "üç yüz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "308",
+  "output": "üç yüz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "309",
+  "output": "üç yüz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "310",
+  "output": "üç yüz on"
+ },
+ {
+  "category": "cardinal",
+  "input": "311",
+  "output": "üç yüz on bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "312",
+  "output": "üç yüz on iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "313",
+  "output": "üç yüz on üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "314",
+  "output": "üç yüz on dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "315",
+  "output": "üç yüz on beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "316",
+  "output": "üç yüz on altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "317",
+  "output": "üç yüz on yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "318",
+  "output": "üç yüz on sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "319",
+  "output": "üç yüz on dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "320",
+  "output": "üç yüz yirmi"
+ },
+ {
+  "category": "cardinal",
+  "input": "321",
+  "output": "üç yüz yirmi bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "322",
+  "output": "üç yüz yirmi iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "323",
+  "output": "üç yüz yirmi üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "324",
+  "output": "üç yüz yirmi dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "325",
+  "output": "üç yüz yirmi beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "326",
+  "output": "üç yüz yirmi altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "327",
+  "output": "üç yüz yirmi yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "328",
+  "output": "üç yüz yirmi sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "329",
+  "output": "üç yüz yirmi dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "330",
+  "output": "üç yüz otuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "331",
+  "output": "üç yüz otuz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "332",
+  "output": "üç yüz otuz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "333",
+  "output": "üç yüz otuz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "334",
+  "output": "üç yüz otuz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "335",
+  "output": "üç yüz otuz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "336",
+  "output": "üç yüz otuz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "337",
+  "output": "üç yüz otuz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "338",
+  "output": "üç yüz otuz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "339",
+  "output": "üç yüz otuz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "340",
+  "output": "üç yüz kırk"
+ },
+ {
+  "category": "cardinal",
+  "input": "341",
+  "output": "üç yüz kırk bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "342",
+  "output": "üç yüz kırk iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "343",
+  "output": "üç yüz kırk üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "344",
+  "output": "üç yüz kırk dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "345",
+  "output": "üç yüz kırk beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "346",
+  "output": "üç yüz kırk altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "347",
+  "output": "üç yüz kırk yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "348",
+  "output": "üç yüz kırk sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "349",
+  "output": "üç yüz kırk dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "350",
+  "output": "üç yüz elli"
+ },
+ {
+  "category": "cardinal",
+  "input": "351",
+  "output": "üç yüz elli bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "352",
+  "output": "üç yüz elli iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "353",
+  "output": "üç yüz elli üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "354",
+  "output": "üç yüz elli dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "355",
+  "output": "üç yüz elli beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "356",
+  "output": "üç yüz elli altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "357",
+  "output": "üç yüz elli yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "358",
+  "output": "üç yüz elli sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "359",
+  "output": "üç yüz elli dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "360",
+  "output": "üç yüz altmış"
+ },
+ {
+  "category": "cardinal",
+  "input": "361",
+  "output": "üç yüz altmış bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "362",
+  "output": "üç yüz altmış iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "363",
+  "output": "üç yüz altmış üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "364",
+  "output": "üç yüz altmış dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "365",
+  "output": "üç yüz altmış beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "366",
+  "output": "üç yüz altmış altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "367",
+  "output": "üç yüz altmış yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "368",
+  "output": "üç yüz altmış sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "369",
+  "output": "üç yüz altmış dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "370",
+  "output": "üç yüz yetmiş"
+ },
+ {
+  "category": "cardinal",
+  "input": "371",
+  "output": "üç yüz yetmiş bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "372",
+  "output": "üç yüz yetmiş iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "373",
+  "output": "üç yüz yetmiş üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "374",
+  "output": "üç yüz yetmiş dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "375",
+  "output": "üç yüz yetmiş beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "376",
+  "output": "üç yüz yetmiş altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "377",
+  "output": "üç yüz yetmiş yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "378",
+  "output": "üç yüz yetmiş sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "379",
+  "output": "üç yüz yetmiş dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "380",
+  "output": "üç yüz seksen"
+ },
+ {
+  "category": "cardinal",
+  "input": "381",
+  "output": "üç yüz seksen bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "382",
+  "output": "üç yüz seksen iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "383",
+  "output": "üç yüz seksen üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "384",
+  "output": "üç yüz seksen dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "385",
+  "output": "üç yüz seksen beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "386",
+  "output": "üç yüz seksen altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "387",
+  "output": "üç yüz seksen yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "388",
+  "output": "üç yüz seksen sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "389",
+  "output": "üç yüz seksen dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "390",
+  "output": "üç yüz doksan"
+ },
+ {
+  "category": "cardinal",
+  "input": "391",
+  "output": "üç yüz doksan bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "392",
+  "output": "üç yüz doksan iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "393",
+  "output": "üç yüz doksan üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "394",
+  "output": "üç yüz doksan dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "395",
+  "output": "üç yüz doksan beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "396",
+  "output": "üç yüz doksan altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "397",
+  "output": "üç yüz doksan yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "398",
+  "output": "üç yüz doksan sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "399",
+  "output": "üç yüz doksan dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "400",
+  "output": "dört yüz"
+ },
+ {
+  "category": "cardinal",
+  "input": "401",
+  "output": "dört yüz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "402",
+  "output": "dört yüz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "403",
+  "output": "dört yüz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "404",
+  "output": "dört yüz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "405",
+  "output": "dört yüz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "406",
+  "output": "dört yüz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "407",
+  "output": "dört yüz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "408",
+  "output": "dört yüz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "409",
+  "output": "dört yüz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "410",
+  "output": "dört yüz on"
+ },
+ {
+  "category": "cardinal",
+  "input": "411",
+  "output": "dört yüz on bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "412",
+  "output": "dört yüz on iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "413",
+  "output": "dört yüz on üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "414",
+  "output": "dört yüz on dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "415",
+  "output": "dört yüz on beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "416",
+  "output": "dört yüz on altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "417",
+  "output": "dört yüz on yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "418",
+  "output": "dört yüz on sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "419",
+  "output": "dört yüz on dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "420",
+  "output": "dört yüz yirmi"
+ },
+ {
+  "category": "cardinal",
+  "input": "421",
+  "output": "dört yüz yirmi bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "422",
+  "output": "dört yüz yirmi iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "423",
+  "output": "dört yüz yirmi üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "424",
+  "output": "dört yüz yirmi dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "425",
+  "output": "dört yüz yirmi beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "426",
+  "output": "dört yüz yirmi altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "427",
+  "output": "dört yüz yirmi yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "428",
+  "output": "dört yüz yirmi sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "429",
+  "output": "dört yüz yirmi dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "430",
+  "output": "dört yüz otuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "431",
+  "output": "dört yüz otuz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "432",
+  "output": "dört yüz otuz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "433",
+  "output": "dört yüz otuz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "434",
+  "output": "dört yüz otuz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "435",
+  "output": "dört yüz otuz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "436",
+  "output": "dört yüz otuz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "437",
+  "output": "dört yüz otuz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "438",
+  "output": "dört yüz otuz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "439",
+  "output": "dört yüz otuz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "440",
+  "output": "dört yüz kırk"
+ },
+ {
+  "category": "cardinal",
+  "input": "441",
+  "output": "dört yüz kırk bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "442",
+  "output": "dört yüz kırk iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "443",
+  "output": "dört yüz kırk üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "444",
+  "output": "dört yüz kırk dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "445",
+  "output": "dört yüz kırk beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "446",
+  "output": "dört yüz kırk altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "447",
+  "output": "dört yüz kırk yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "448",
+  "output": "dört yüz kırk sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "449",
+  "output": "dört yüz kırk dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "450",
+  "output": "dört yüz elli"
+ },
+ {
+  "category": "cardinal",
+  "input": "451",
+  "output": "dört yüz elli bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "452",
+  "output": "dört yüz elli iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "453",
+  "output": "dört yüz elli üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "454",
+  "output": "dört yüz elli dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "455",
+  "output": "dört yüz elli beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "456",
+  "output": "dört yüz elli altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "457",
+  "output": "dört yüz elli yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "458",
+  "output": "dört yüz elli sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "459",
+  "output": "dört yüz elli dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "460",
+  "output": "dört yüz altmış"
+ },
+ {
+  "category": "cardinal",
+  "input": "461",
+  "output": "dört yüz altmış bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "462",
+  "output": "dört yüz altmış iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "463",
+  "output": "dört yüz altmış üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "464",
+  "output": "dört yüz altmış dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "465",
+  "output": "dört yüz altmış beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "466",
+  "output": "dört yüz altmış altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "467",
+  "output": "dört yüz altmış yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "468",
+  "output": "dört yüz altmış sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "469",
+  "output": "dört yüz altmış dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "470",
+  "output": "dört yüz yetmiş"
+ },
+ {
+  "category": "cardinal",
+  "input": "471",
+  "output": "dört yüz yetmiş bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "472",
+  "output": "dört yüz yetmiş iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "473",
+  "output": "dört yüz yetmiş üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "474",
+  "output": "dört yüz yetmiş dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "475",
+  "output": "dört yüz yetmiş beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "476",
+  "output": "dört yüz yetmiş altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "477",
+  "output": "dört yüz yetmiş yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "478",
+  "output": "dört yüz yetmiş sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "479",
+  "output": "dört yüz yetmiş dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "480",
+  "output": "dört yüz seksen"
+ },
+ {
+  "category": "cardinal",
+  "input": "481",
+  "output": "dört yüz seksen bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "482",
+  "output": "dört yüz seksen iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "483",
+  "output": "dört yüz seksen üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "484",
+  "output": "dört yüz seksen dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "485",
+  "output": "dört yüz seksen beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "486",
+  "output": "dört yüz seksen altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "487",
+  "output": "dört yüz seksen yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "488",
+  "output": "dört yüz seksen sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "489",
+  "output": "dört yüz seksen dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "490",
+  "output": "dört yüz doksan"
+ },
+ {
+  "category": "cardinal",
+  "input": "491",
+  "output": "dört yüz doksan bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "492",
+  "output": "dört yüz doksan iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "493",
+  "output": "dört yüz doksan üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "494",
+  "output": "dört yüz doksan dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "495",
+  "output": "dört yüz doksan beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "496",
+  "output": "dört yüz doksan altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "497",
+  "output": "dört yüz doksan yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "498",
+  "output": "dört yüz doksan sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "499",
+  "output": "dört yüz doksan dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "500",
+  "output": "beş yüz"
+ },
+ {
+  "category": "cardinal",
+  "input": "501",
+  "output": "beş yüz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "502",
+  "output": "beş yüz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "503",
+  "output": "beş yüz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "504",
+  "output": "beş yüz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "505",
+  "output": "beş yüz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "506",
+  "output": "beş yüz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "507",
+  "output": "beş yüz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "508",
+  "output": "beş yüz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "509",
+  "output": "beş yüz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "510",
+  "output": "beş yüz on"
+ },
+ {
+  "category": "cardinal",
+  "input": "511",
+  "output": "beş yüz on bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "512",
+  "output": "beş yüz on iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "513",
+  "output": "beş yüz on üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "514",
+  "output": "beş yüz on dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "515",
+  "output": "beş yüz on beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "516",
+  "output": "beş yüz on altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "517",
+  "output": "beş yüz on yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "518",
+  "output": "beş yüz on sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "519",
+  "output": "beş yüz on dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "520",
+  "output": "beş yüz yirmi"
+ },
+ {
+  "category": "cardinal",
+  "input": "521",
+  "output": "beş yüz yirmi bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "522",
+  "output": "beş yüz yirmi iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "523",
+  "output": "beş yüz yirmi üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "524",
+  "output": "beş yüz yirmi dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "525",
+  "output": "beş yüz yirmi beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "526",
+  "output": "beş yüz yirmi altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "527",
+  "output": "beş yüz yirmi yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "528",
+  "output": "beş yüz yirmi sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "529",
+  "output": "beş yüz yirmi dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "530",
+  "output": "beş yüz otuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "531",
+  "output": "beş yüz otuz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "532",
+  "output": "beş yüz otuz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "533",
+  "output": "beş yüz otuz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "534",
+  "output": "beş yüz otuz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "535",
+  "output": "beş yüz otuz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "536",
+  "output": "beş yüz otuz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "537",
+  "output": "beş yüz otuz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "538",
+  "output": "beş yüz otuz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "539",
+  "output": "beş yüz otuz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "540",
+  "output": "beş yüz kırk"
+ },
+ {
+  "category": "cardinal",
+  "input": "541",
+  "output": "beş yüz kırk bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "542",
+  "output": "beş yüz kırk iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "543",
+  "output": "beş yüz kırk üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "544",
+  "output": "beş yüz kırk dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "545",
+  "output": "beş yüz kırk beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "546",
+  "output": "beş yüz kırk altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "547",
+  "output": "beş yüz kırk yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "548",
+  "output": "beş yüz kırk sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "549",
+  "output": "beş yüz kırk dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "550",
+  "output": "beş yüz elli"
+ },
+ {
+  "category": "cardinal",
+  "input": "551",
+  "output": "beş yüz elli bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "552",
+  "output": "beş yüz elli iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "553",
+  "output": "beş yüz elli üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "554",
+  "output": "beş yüz elli dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "555",
+  "output": "beş yüz elli beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "556",
+  "output": "beş yüz elli altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "557",
+  "output": "beş yüz elli yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "558",
+  "output": "beş yüz elli sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "559",
+  "output": "beş yüz elli dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "560",
+  "output": "beş yüz altmış"
+ },
+ {
+  "category": "cardinal",
+  "input": "561",
+  "output": "beş yüz altmış bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "562",
+  "output": "beş yüz altmış iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "563",
+  "output": "beş yüz altmış üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "564",
+  "output": "beş yüz altmış dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "565",
+  "output": "beş yüz altmış beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "566",
+  "output": "beş yüz altmış altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "567",
+  "output": "beş yüz altmış yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "568",
+  "output": "beş yüz altmış sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "569",
+  "output": "beş yüz altmış dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "570",
+  "output": "beş yüz yetmiş"
+ },
+ {
+  "category": "cardinal",
+  "input": "571",
+  "output": "beş yüz yetmiş bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "572",
+  "output": "beş yüz yetmiş iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "573",
+  "output": "beş yüz yetmiş üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "574",
+  "output": "beş yüz yetmiş dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "575",
+  "output": "beş yüz yetmiş beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "576",
+  "output": "beş yüz yetmiş altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "577",
+  "output": "beş yüz yetmiş yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "578",
+  "output": "beş yüz yetmiş sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "579",
+  "output": "beş yüz yetmiş dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "580",
+  "output": "beş yüz seksen"
+ },
+ {
+  "category": "cardinal",
+  "input": "581",
+  "output": "beş yüz seksen bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "582",
+  "output": "beş yüz seksen iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "583",
+  "output": "beş yüz seksen üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "584",
+  "output": "beş yüz seksen dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "585",
+  "output": "beş yüz seksen beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "586",
+  "output": "beş yüz seksen altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "587",
+  "output": "beş yüz seksen yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "588",
+  "output": "beş yüz seksen sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "589",
+  "output": "beş yüz seksen dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "590",
+  "output": "beş yüz doksan"
+ },
+ {
+  "category": "cardinal",
+  "input": "591",
+  "output": "beş yüz doksan bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "592",
+  "output": "beş yüz doksan iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "593",
+  "output": "beş yüz doksan üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "594",
+  "output": "beş yüz doksan dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "595",
+  "output": "beş yüz doksan beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "596",
+  "output": "beş yüz doksan altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "597",
+  "output": "beş yüz doksan yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "598",
+  "output": "beş yüz doksan sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "599",
+  "output": "beş yüz doksan dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "600",
+  "output": "altı yüz"
+ },
+ {
+  "category": "cardinal",
+  "input": "601",
+  "output": "altı yüz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "602",
+  "output": "altı yüz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "603",
+  "output": "altı yüz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "604",
+  "output": "altı yüz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "605",
+  "output": "altı yüz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "606",
+  "output": "altı yüz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "607",
+  "output": "altı yüz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "608",
+  "output": "altı yüz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "609",
+  "output": "altı yüz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "610",
+  "output": "altı yüz on"
+ },
+ {
+  "category": "cardinal",
+  "input": "611",
+  "output": "altı yüz on bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "612",
+  "output": "altı yüz on iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "613",
+  "output": "altı yüz on üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "614",
+  "output": "altı yüz on dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "615",
+  "output": "altı yüz on beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "616",
+  "output": "altı yüz on altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "617",
+  "output": "altı yüz on yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "618",
+  "output": "altı yüz on sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "619",
+  "output": "altı yüz on dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "620",
+  "output": "altı yüz yirmi"
+ },
+ {
+  "category": "cardinal",
+  "input": "621",
+  "output": "altı yüz yirmi bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "622",
+  "output": "altı yüz yirmi iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "623",
+  "output": "altı yüz yirmi üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "624",
+  "output": "altı yüz yirmi dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "625",
+  "output": "altı yüz yirmi beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "626",
+  "output": "altı yüz yirmi altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "627",
+  "output": "altı yüz yirmi yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "628",
+  "output": "altı yüz yirmi sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "629",
+  "output": "altı yüz yirmi dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "630",
+  "output": "altı yüz otuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "631",
+  "output": "altı yüz otuz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "632",
+  "output": "altı yüz otuz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "633",
+  "output": "altı yüz otuz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "634",
+  "output": "altı yüz otuz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "635",
+  "output": "altı yüz otuz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "636",
+  "output": "altı yüz otuz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "637",
+  "output": "altı yüz otuz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "638",
+  "output": "altı yüz otuz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "639",
+  "output": "altı yüz otuz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "640",
+  "output": "altı yüz kırk"
+ },
+ {
+  "category": "cardinal",
+  "input": "641",
+  "output": "altı yüz kırk bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "642",
+  "output": "altı yüz kırk iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "643",
+  "output": "altı yüz kırk üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "644",
+  "output": "altı yüz kırk dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "645",
+  "output": "altı yüz kırk beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "646",
+  "output": "altı yüz kırk altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "647",
+  "output": "altı yüz kırk yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "648",
+  "output": "altı yüz kırk sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "649",
+  "output": "altı yüz kırk dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "650",
+  "output": "altı yüz elli"
+ },
+ {
+  "category": "cardinal",
+  "input": "651",
+  "output": "altı yüz elli bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "652",
+  "output": "altı yüz elli iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "653",
+  "output": "altı yüz elli üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "654",
+  "output": "altı yüz elli dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "655",
+  "output": "altı yüz elli beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "656",
+  "output": "altı yüz elli altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "657",
+  "output": "altı yüz elli yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "658",
+  "output": "altı yüz elli sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "659",
+  "output": "altı yüz elli dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "660",
+  "output": "altı yüz altmış"
+ },
+ {
+  "category": "cardinal",
+  "input": "661",
+  "output": "altı yüz altmış bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "662",
+  "output": "altı yüz altmış iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "663",
+  "output": "altı yüz altmış üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "664",
+  "output": "altı yüz altmış dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "665",
+  "output": "altı yüz altmış beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "666",
+  "output": "altı yüz altmış altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "667",
+  "output": "altı yüz altmış yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "668",
+  "output": "altı yüz altmış sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "669",
+  "output": "altı yüz altmış dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "670",
+  "output": "altı yüz yetmiş"
+ },
+ {
+  "category": "cardinal",
+  "input": "671",
+  "output": "altı yüz yetmiş bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "672",
+  "output": "altı yüz yetmiş iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "673",
+  "output": "altı yüz yetmiş üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "674",
+  "output": "altı yüz yetmiş dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "675",
+  "output": "altı yüz yetmiş beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "676",
+  "output": "altı yüz yetmiş altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "677",
+  "output": "altı yüz yetmiş yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "678",
+  "output": "altı yüz yetmiş sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "679",
+  "output": "altı yüz yetmiş dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "680",
+  "output": "altı yüz seksen"
+ },
+ {
+  "category": "cardinal",
+  "input": "681",
+  "output": "altı yüz seksen bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "682",
+  "output": "altı yüz seksen iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "683",
+  "output": "altı yüz seksen üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "684",
+  "output": "altı yüz seksen dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "685",
+  "output": "altı yüz seksen beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "686",
+  "output": "altı yüz seksen altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "687",
+  "output": "altı yüz seksen yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "688",
+  "output": "altı yüz seksen sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "689",
+  "output": "altı yüz seksen dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "690",
+  "output": "altı yüz doksan"
+ },
+ {
+  "category": "cardinal",
+  "input": "691",
+  "output": "altı yüz doksan bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "692",
+  "output": "altı yüz doksan iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "693",
+  "output": "altı yüz doksan üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "694",
+  "output": "altı yüz doksan dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "695",
+  "output": "altı yüz doksan beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "696",
+  "output": "altı yüz doksan altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "697",
+  "output": "altı yüz doksan yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "698",
+  "output": "altı yüz doksan sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "699",
+  "output": "altı yüz doksan dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "700",
+  "output": "yedi yüz"
+ },
+ {
+  "category": "cardinal",
+  "input": "701",
+  "output": "yedi yüz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "702",
+  "output": "yedi yüz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "703",
+  "output": "yedi yüz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "704",
+  "output": "yedi yüz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "705",
+  "output": "yedi yüz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "706",
+  "output": "yedi yüz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "707",
+  "output": "yedi yüz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "708",
+  "output": "yedi yüz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "709",
+  "output": "yedi yüz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "710",
+  "output": "yedi yüz on"
+ },
+ {
+  "category": "cardinal",
+  "input": "711",
+  "output": "yedi yüz on bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "712",
+  "output": "yedi yüz on iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "713",
+  "output": "yedi yüz on üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "714",
+  "output": "yedi yüz on dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "715",
+  "output": "yedi yüz on beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "716",
+  "output": "yedi yüz on altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "717",
+  "output": "yedi yüz on yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "718",
+  "output": "yedi yüz on sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "719",
+  "output": "yedi yüz on dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "720",
+  "output": "yedi yüz yirmi"
+ },
+ {
+  "category": "cardinal",
+  "input": "721",
+  "output": "yedi yüz yirmi bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "722",
+  "output": "yedi yüz yirmi iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "723",
+  "output": "yedi yüz yirmi üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "724",
+  "output": "yedi yüz yirmi dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "725",
+  "output": "yedi yüz yirmi beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "726",
+  "output": "yedi yüz yirmi altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "727",
+  "output": "yedi yüz yirmi yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "728",
+  "output": "yedi yüz yirmi sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "729",
+  "output": "yedi yüz yirmi dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "730",
+  "output": "yedi yüz otuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "731",
+  "output": "yedi yüz otuz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "732",
+  "output": "yedi yüz otuz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "733",
+  "output": "yedi yüz otuz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "734",
+  "output": "yedi yüz otuz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "735",
+  "output": "yedi yüz otuz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "736",
+  "output": "yedi yüz otuz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "737",
+  "output": "yedi yüz otuz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "738",
+  "output": "yedi yüz otuz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "739",
+  "output": "yedi yüz otuz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "740",
+  "output": "yedi yüz kırk"
+ },
+ {
+  "category": "cardinal",
+  "input": "741",
+  "output": "yedi yüz kırk bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "742",
+  "output": "yedi yüz kırk iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "743",
+  "output": "yedi yüz kırk üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "744",
+  "output": "yedi yüz kırk dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "745",
+  "output": "yedi yüz kırk beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "746",
+  "output": "yedi yüz kırk altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "747",
+  "output": "yedi yüz kırk yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "748",
+  "output": "yedi yüz kırk sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "749",
+  "output": "yedi yüz kırk dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "750",
+  "output": "yedi yüz elli"
+ },
+ {
+  "category": "cardinal",
+  "input": "751",
+  "output": "yedi yüz elli bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "752",
+  "output": "yedi yüz elli iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "753",
+  "output": "yedi yüz elli üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "754",
+  "output": "yedi yüz elli dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "755",
+  "output": "yedi yüz elli beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "756",
+  "output": "yedi yüz elli altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "757",
+  "output": "yedi yüz elli yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "758",
+  "output": "yedi yüz elli sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "759",
+  "output": "yedi yüz elli dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "760",
+  "output": "yedi yüz altmış"
+ },
+ {
+  "category": "cardinal",
+  "input": "761",
+  "output": "yedi yüz altmış bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "762",
+  "output": "yedi yüz altmış iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "763",
+  "output": "yedi yüz altmış üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "764",
+  "output": "yedi yüz altmış dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "765",
+  "output": "yedi yüz altmış beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "766",
+  "output": "yedi yüz altmış altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "767",
+  "output": "yedi yüz altmış yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "768",
+  "output": "yedi yüz altmış sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "769",
+  "output": "yedi yüz altmış dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "770",
+  "output": "yedi yüz yetmiş"
+ },
+ {
+  "category": "cardinal",
+  "input": "771",
+  "output": "yedi yüz yetmiş bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "772",
+  "output": "yedi yüz yetmiş iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "773",
+  "output": "yedi yüz yetmiş üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "774",
+  "output": "yedi yüz yetmiş dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "775",
+  "output": "yedi yüz yetmiş beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "776",
+  "output": "yedi yüz yetmiş altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "777",
+  "output": "yedi yüz yetmiş yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "778",
+  "output": "yedi yüz yetmiş sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "779",
+  "output": "yedi yüz yetmiş dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "780",
+  "output": "yedi yüz seksen"
+ },
+ {
+  "category": "cardinal",
+  "input": "781",
+  "output": "yedi yüz seksen bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "782",
+  "output": "yedi yüz seksen iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "783",
+  "output": "yedi yüz seksen üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "784",
+  "output": "yedi yüz seksen dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "785",
+  "output": "yedi yüz seksen beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "786",
+  "output": "yedi yüz seksen altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "787",
+  "output": "yedi yüz seksen yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "788",
+  "output": "yedi yüz seksen sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "789",
+  "output": "yedi yüz seksen dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "790",
+  "output": "yedi yüz doksan"
+ },
+ {
+  "category": "cardinal",
+  "input": "791",
+  "output": "yedi yüz doksan bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "792",
+  "output": "yedi yüz doksan iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "793",
+  "output": "yedi yüz doksan üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "794",
+  "output": "yedi yüz doksan dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "795",
+  "output": "yedi yüz doksan beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "796",
+  "output": "yedi yüz doksan altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "797",
+  "output": "yedi yüz doksan yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "798",
+  "output": "yedi yüz doksan sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "799",
+  "output": "yedi yüz doksan dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "800",
+  "output": "sekiz yüz"
+ },
+ {
+  "category": "cardinal",
+  "input": "801",
+  "output": "sekiz yüz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "802",
+  "output": "sekiz yüz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "803",
+  "output": "sekiz yüz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "804",
+  "output": "sekiz yüz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "805",
+  "output": "sekiz yüz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "806",
+  "output": "sekiz yüz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "807",
+  "output": "sekiz yüz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "808",
+  "output": "sekiz yüz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "809",
+  "output": "sekiz yüz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "810",
+  "output": "sekiz yüz on"
+ },
+ {
+  "category": "cardinal",
+  "input": "811",
+  "output": "sekiz yüz on bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "812",
+  "output": "sekiz yüz on iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "813",
+  "output": "sekiz yüz on üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "814",
+  "output": "sekiz yüz on dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "815",
+  "output": "sekiz yüz on beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "816",
+  "output": "sekiz yüz on altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "817",
+  "output": "sekiz yüz on yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "818",
+  "output": "sekiz yüz on sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "819",
+  "output": "sekiz yüz on dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "820",
+  "output": "sekiz yüz yirmi"
+ },
+ {
+  "category": "cardinal",
+  "input": "821",
+  "output": "sekiz yüz yirmi bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "822",
+  "output": "sekiz yüz yirmi iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "823",
+  "output": "sekiz yüz yirmi üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "824",
+  "output": "sekiz yüz yirmi dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "825",
+  "output": "sekiz yüz yirmi beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "826",
+  "output": "sekiz yüz yirmi altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "827",
+  "output": "sekiz yüz yirmi yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "828",
+  "output": "sekiz yüz yirmi sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "829",
+  "output": "sekiz yüz yirmi dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "830",
+  "output": "sekiz yüz otuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "831",
+  "output": "sekiz yüz otuz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "832",
+  "output": "sekiz yüz otuz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "833",
+  "output": "sekiz yüz otuz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "834",
+  "output": "sekiz yüz otuz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "835",
+  "output": "sekiz yüz otuz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "836",
+  "output": "sekiz yüz otuz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "837",
+  "output": "sekiz yüz otuz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "838",
+  "output": "sekiz yüz otuz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "839",
+  "output": "sekiz yüz otuz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "840",
+  "output": "sekiz yüz kırk"
+ },
+ {
+  "category": "cardinal",
+  "input": "841",
+  "output": "sekiz yüz kırk bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "842",
+  "output": "sekiz yüz kırk iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "843",
+  "output": "sekiz yüz kırk üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "844",
+  "output": "sekiz yüz kırk dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "845",
+  "output": "sekiz yüz kırk beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "846",
+  "output": "sekiz yüz kırk altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "847",
+  "output": "sekiz yüz kırk yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "848",
+  "output": "sekiz yüz kırk sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "849",
+  "output": "sekiz yüz kırk dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "850",
+  "output": "sekiz yüz elli"
+ },
+ {
+  "category": "cardinal",
+  "input": "851",
+  "output": "sekiz yüz elli bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "852",
+  "output": "sekiz yüz elli iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "853",
+  "output": "sekiz yüz elli üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "854",
+  "output": "sekiz yüz elli dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "855",
+  "output": "sekiz yüz elli beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "856",
+  "output": "sekiz yüz elli altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "857",
+  "output": "sekiz yüz elli yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "858",
+  "output": "sekiz yüz elli sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "859",
+  "output": "sekiz yüz elli dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "860",
+  "output": "sekiz yüz altmış"
+ },
+ {
+  "category": "cardinal",
+  "input": "861",
+  "output": "sekiz yüz altmış bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "862",
+  "output": "sekiz yüz altmış iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "863",
+  "output": "sekiz yüz altmış üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "864",
+  "output": "sekiz yüz altmış dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "865",
+  "output": "sekiz yüz altmış beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "866",
+  "output": "sekiz yüz altmış altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "867",
+  "output": "sekiz yüz altmış yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "868",
+  "output": "sekiz yüz altmış sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "869",
+  "output": "sekiz yüz altmış dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "870",
+  "output": "sekiz yüz yetmiş"
+ },
+ {
+  "category": "cardinal",
+  "input": "871",
+  "output": "sekiz yüz yetmiş bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "872",
+  "output": "sekiz yüz yetmiş iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "873",
+  "output": "sekiz yüz yetmiş üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "874",
+  "output": "sekiz yüz yetmiş dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "875",
+  "output": "sekiz yüz yetmiş beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "876",
+  "output": "sekiz yüz yetmiş altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "877",
+  "output": "sekiz yüz yetmiş yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "878",
+  "output": "sekiz yüz yetmiş sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "879",
+  "output": "sekiz yüz yetmiş dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "880",
+  "output": "sekiz yüz seksen"
+ },
+ {
+  "category": "cardinal",
+  "input": "881",
+  "output": "sekiz yüz seksen bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "882",
+  "output": "sekiz yüz seksen iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "883",
+  "output": "sekiz yüz seksen üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "884",
+  "output": "sekiz yüz seksen dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "885",
+  "output": "sekiz yüz seksen beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "886",
+  "output": "sekiz yüz seksen altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "887",
+  "output": "sekiz yüz seksen yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "888",
+  "output": "sekiz yüz seksen sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "889",
+  "output": "sekiz yüz seksen dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "890",
+  "output": "sekiz yüz doksan"
+ },
+ {
+  "category": "cardinal",
+  "input": "891",
+  "output": "sekiz yüz doksan bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "892",
+  "output": "sekiz yüz doksan iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "893",
+  "output": "sekiz yüz doksan üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "894",
+  "output": "sekiz yüz doksan dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "895",
+  "output": "sekiz yüz doksan beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "896",
+  "output": "sekiz yüz doksan altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "897",
+  "output": "sekiz yüz doksan yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "898",
+  "output": "sekiz yüz doksan sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "899",
+  "output": "sekiz yüz doksan dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "900",
+  "output": "dokuz yüz"
+ },
+ {
+  "category": "cardinal",
+  "input": "901",
+  "output": "dokuz yüz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "902",
+  "output": "dokuz yüz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "903",
+  "output": "dokuz yüz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "904",
+  "output": "dokuz yüz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "905",
+  "output": "dokuz yüz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "906",
+  "output": "dokuz yüz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "907",
+  "output": "dokuz yüz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "908",
+  "output": "dokuz yüz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "909",
+  "output": "dokuz yüz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "910",
+  "output": "dokuz yüz on"
+ },
+ {
+  "category": "cardinal",
+  "input": "911",
+  "output": "dokuz yüz on bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "912",
+  "output": "dokuz yüz on iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "913",
+  "output": "dokuz yüz on üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "914",
+  "output": "dokuz yüz on dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "915",
+  "output": "dokuz yüz on beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "916",
+  "output": "dokuz yüz on altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "917",
+  "output": "dokuz yüz on yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "918",
+  "output": "dokuz yüz on sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "919",
+  "output": "dokuz yüz on dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "920",
+  "output": "dokuz yüz yirmi"
+ },
+ {
+  "category": "cardinal",
+  "input": "921",
+  "output": "dokuz yüz yirmi bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "922",
+  "output": "dokuz yüz yirmi iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "923",
+  "output": "dokuz yüz yirmi üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "924",
+  "output": "dokuz yüz yirmi dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "925",
+  "output": "dokuz yüz yirmi beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "926",
+  "output": "dokuz yüz yirmi altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "927",
+  "output": "dokuz yüz yirmi yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "928",
+  "output": "dokuz yüz yirmi sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "929",
+  "output": "dokuz yüz yirmi dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "930",
+  "output": "dokuz yüz otuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "931",
+  "output": "dokuz yüz otuz bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "932",
+  "output": "dokuz yüz otuz iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "933",
+  "output": "dokuz yüz otuz üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "934",
+  "output": "dokuz yüz otuz dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "935",
+  "output": "dokuz yüz otuz beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "936",
+  "output": "dokuz yüz otuz altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "937",
+  "output": "dokuz yüz otuz yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "938",
+  "output": "dokuz yüz otuz sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "939",
+  "output": "dokuz yüz otuz dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "940",
+  "output": "dokuz yüz kırk"
+ },
+ {
+  "category": "cardinal",
+  "input": "941",
+  "output": "dokuz yüz kırk bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "942",
+  "output": "dokuz yüz kırk iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "943",
+  "output": "dokuz yüz kırk üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "944",
+  "output": "dokuz yüz kırk dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "945",
+  "output": "dokuz yüz kırk beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "946",
+  "output": "dokuz yüz kırk altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "947",
+  "output": "dokuz yüz kırk yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "948",
+  "output": "dokuz yüz kırk sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "949",
+  "output": "dokuz yüz kırk dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "950",
+  "output": "dokuz yüz elli"
+ },
+ {
+  "category": "cardinal",
+  "input": "951",
+  "output": "dokuz yüz elli bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "952",
+  "output": "dokuz yüz elli iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "953",
+  "output": "dokuz yüz elli üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "954",
+  "output": "dokuz yüz elli dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "955",
+  "output": "dokuz yüz elli beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "956",
+  "output": "dokuz yüz elli altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "957",
+  "output": "dokuz yüz elli yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "958",
+  "output": "dokuz yüz elli sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "959",
+  "output": "dokuz yüz elli dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "960",
+  "output": "dokuz yüz altmış"
+ },
+ {
+  "category": "cardinal",
+  "input": "961",
+  "output": "dokuz yüz altmış bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "962",
+  "output": "dokuz yüz altmış iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "963",
+  "output": "dokuz yüz altmış üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "964",
+  "output": "dokuz yüz altmış dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "965",
+  "output": "dokuz yüz altmış beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "966",
+  "output": "dokuz yüz altmış altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "967",
+  "output": "dokuz yüz altmış yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "968",
+  "output": "dokuz yüz altmış sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "969",
+  "output": "dokuz yüz altmış dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "970",
+  "output": "dokuz yüz yetmiş"
+ },
+ {
+  "category": "cardinal",
+  "input": "971",
+  "output": "dokuz yüz yetmiş bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "972",
+  "output": "dokuz yüz yetmiş iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "973",
+  "output": "dokuz yüz yetmiş üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "974",
+  "output": "dokuz yüz yetmiş dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "975",
+  "output": "dokuz yüz yetmiş beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "976",
+  "output": "dokuz yüz yetmiş altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "977",
+  "output": "dokuz yüz yetmiş yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "978",
+  "output": "dokuz yüz yetmiş sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "979",
+  "output": "dokuz yüz yetmiş dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "980",
+  "output": "dokuz yüz seksen"
+ },
+ {
+  "category": "cardinal",
+  "input": "981",
+  "output": "dokuz yüz seksen bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "982",
+  "output": "dokuz yüz seksen iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "983",
+  "output": "dokuz yüz seksen üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "984",
+  "output": "dokuz yüz seksen dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "985",
+  "output": "dokuz yüz seksen beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "986",
+  "output": "dokuz yüz seksen altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "987",
+  "output": "dokuz yüz seksen yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "988",
+  "output": "dokuz yüz seksen sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "989",
+  "output": "dokuz yüz seksen dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "990",
+  "output": "dokuz yüz doksan"
+ },
+ {
+  "category": "cardinal",
+  "input": "991",
+  "output": "dokuz yüz doksan bir"
+ },
+ {
+  "category": "cardinal",
+  "input": "992",
+  "output": "dokuz yüz doksan iki"
+ },
+ {
+  "category": "cardinal",
+  "input": "993",
+  "output": "dokuz yüz doksan üç"
+ },
+ {
+  "category": "cardinal",
+  "input": "994",
+  "output": "dokuz yüz doksan dört"
+ },
+ {
+  "category": "cardinal",
+  "input": "995",
+  "output": "dokuz yüz doksan beş"
+ },
+ {
+  "category": "cardinal",
+  "input": "996",
+  "output": "dokuz yüz doksan altı"
+ },
+ {
+  "category": "cardinal",
+  "input": "997",
+  "output": "dokuz yüz doksan yedi"
+ },
+ {
+  "category": "cardinal",
+  "input": "998",
+  "output": "dokuz yüz doksan sekiz"
+ },
+ {
+  "category": "cardinal",
+  "input": "999",
+  "output": "dokuz yüz doksan dokuz"
+ },
+ {
+  "category": "cardinal",
+  "input": "1000",
+  "output": "bin"
+ },
+ {
+  "category": "large",
+  "input": "1001",
+  "output": "bin bir"
+ },
+ {
+  "category": "large",
+  "input": "1234",
+  "output": "bin iki yüz otuz dört"
+ },
+ {
+  "category": "large",
+  "input": "1.500",
+  "output": "bin beş yüz"
+ },
+ {
+  "category": "large",
+  "input": "12.345",
+  "output": "on iki bin üç yüz kırk beş"
+ },
+ {
+  "category": "large",
+  "input": "123.456",
+  "output": "yüz yirmi üç bin dört yüz elli altı"
+ },
+ {
+  "category": "large",
+  "input": "1.000.000",
+  "output": "bir milyon"
+ },
+ {
+  "category": "large",
+  "input": "1.234.567",
+  "output": "bir milyon iki yüz otuz dört bin beş yüz altmış yedi"
+ },
+ {
+  "category": "large",
+  "input": "2.500.000.000",
+  "output": "iki milyar beş yüz milyon"
+ },
+ {
+  "category": "large",
+  "input": "1.000.000.000.000",
+  "output": "bir trilyon"
+ },
+ {
+  "category": "large",
+  "input": "9.999.999.999.999",
+  "output": "dokuz trilyon dokuz yüz doksan dokuz milyar dokuz yüz doksan dokuz milyon dokuz yüz doksan dokuz bin dokuz yüz doksan dokuz"
+ },
+ {
+  "category": "large",
+  "input": "999.999.999.999.999",
+  "output": "dokuz yüz doksan dokuz trilyon dokuz yüz doksan dokuz milyar dokuz yüz doksan dokuz milyon dokuz yüz doksan dokuz bin dokuz yüz doksan dokuz"
+ },
+ {
+  "category": "large",
+  "input": "1500000 kişi",
+  "output": "bir milyon beş yüz bin kişi"
+ },
+ {
+  "category": "large",
+  "input": "2.000.000 TL",
+  "output": "iki milyon lira"
+ },
+ {
+  "category": "large",
+  "input": "3 trilyon",
+  "output": "üç trilyon"
+ },
+ {
+  "category": "ordinal",
+  "input": "1. sınıf",
+  "output": "birinci sınıf"
+ },
+ {
+  "category": "ordinal",
+  "input": "2. sırada",
+  "output": "ikinci sırada"
+ },
+ {
+  "category": "ordinal",
+  "input": "3. Lig",
+  "output": "üçüncü Lig"
+ },
+ {
+  "category": "ordinal",
+  "input": "4. sıra",
+  "output": "dördüncü sıra"
+ },
+ {
+  "category": "ordinal",
+  "input": "5. kattayız",
+  "output": "beşinci kattayız"
+ },
+ {
+  "category": "ordinal",
+  "input": "10. yıl",
+  "output": "onuncu yıl"
+ },
+ {
+  "category": "ordinal",
+  "input": "21. yüzyıl",
+  "output": "yirmi birinci yüzyıl"
+ },
+ {
+  "category": "ordinal",
+  "input": "4'üncü",
+  "output": "dördüncü"
+ },
+ {
+  "category": "ordinal",
+  "input": "2'nci",
+  "output": "ikinci"
+ },
+ {
+  "category": "ordinal",
+  "input": "3'ncü",
+  "output": "üçüncü"
+ },
+ {
+  "category": "ordinal",
+  "input": "1'inci",
+  "output": "birinci"
+ },
+ {
+  "category": "ordinal",
+  "input": "10'uncu",
+  "output": "onuncu"
+ },
+ {
+  "category": "ordinal",
+  "input": "100'üncü",
+  "output": "yüzüncü"
+ },
+ {
+  "category": "ordinal",
+  "input": "5'inci sınıf",
+  "output": "beşinci sınıf"
+ },
+ {
+  "category": "ordinal",
+  "input": "1. oldu",
+  "output": "birinci oldu"
+ },
+ {
+  "category": "ordinal",
+  "input": "II. Dünya Savaşı",
+  "output": "ikinci Dünya Savaşı"
+ },
+ {
+  "category": "ordinal",
+  "input": "IV. Murat",
+  "output": "dördüncü Murat"
+ },
+ {
+  "category": "ordinal",
+  "input": "3. Ligde",
+  "output": "üçüncü Ligde"
+ },
+ {
+  "category": "ordinal",
+  "input": "2024. yılında",
+  "output": "iki bin yirmi dördüncü yılında"
+ },
+ {
+  "category": "decimal",
+  "input": "3,5",
+  "output": "üç buçuk"
+ },
+ {
+  "category": "decimal",
+  "input": "0,5",
+  "output": "sıfır virgül beş"
+ },
+ {
+  "category": "decimal",
+  "input": "1,5",
+  "output": "bir buçuk"
+ },
+ {
+  "category": "decimal",
+  "input": "12,75",
+  "output": "on iki virgül yetmiş beş"
+ },
+ {
+  "category": "decimal",
+  "input": "3,14",
+  "output": "üç virgül on dört"
+ },
+ {
+  "category": "decimal",
+  "input": "100,05",
+  "output": "yüz virgül sıfır beş"
+ },
+ {
+  "category": "decimal",
+  "input": "2,50",
+  "output": "iki virgül elli"
+ },
+ {
+  "category": "decimal",
+  "input": "1.250,75",
+  "output": "bin iki yüz elli virgül yetmiş beş"
+ },
+ {
+  "category": "decimal",
+  "input": "5,5 kg",
+  "output": "beş buçuk kilogram"
+ },
+ {
+  "category": "decimal",
+  "input": "1,5 litre",
+  "output": "bir buçuk litre"
+ },
+ {
+  "category": "decimal",
+  "input": "0,25 oran",
+  "output": "sıfır virgül yirmi beş oran"
+ },
+ {
+  "category": "decimal",
+  "input": "3,5 milyon",
+  "output": "üç buçuk milyon"
+ },
+ {
+  "category": "decimal",
+  "input": "10,40 metre",
+  "output": "on virgül kırk metre"
+ },
+ {
+  "category": "percent",
+  "input": "%15",
+  "output": "yüzde on beş"
+ },
+ {
+  "category": "percent",
+  "input": "% 15",
+  "output": "yüzde on beş"
+ },
+ {
+  "category": "percent",
+  "input": "%15'lik",
+  "output": "yüzde on beşlik"
+ },
+ {
+  "category": "percent",
+  "input": "%15,5",
+  "output": "yüzde on beş buçuk"
+ },
+ {
+  "category": "percent",
+  "input": "%5-10",
+  "output": "yüzde beş ila on"
+ },
+ {
+  "category": "percent",
+  "input": "15%",
+  "output": "yüzde on beş"
+ },
+ {
+  "category": "percent",
+  "input": "15%'lik",
+  "output": "yüzde on beşlik"
+ },
+ {
+  "category": "percent",
+  "input": "‰5",
+  "output": "binde beş"
+ },
+ {
+  "category": "percent",
+  "input": "%50 indirim",
+  "output": "yüzde elli indirim"
+ },
+ {
+  "category": "percent",
+  "input": "%100",
+  "output": "yüzde yüz"
+ },
+ {
+  "category": "percent",
+  "input": "%0,5",
+  "output": "yüzde sıfır virgül beş"
+ },
+ {
+  "category": "percent",
+  "input": "12,5%",
+  "output": "yüzde on iki buçuk"
+ },
+ {
+  "category": "thousands",
+  "input": "1.500",
+  "output": "bin beş yüz"
+ },
+ {
+  "category": "thousands",
+  "input": "25.000",
+  "output": "yirmi beş bin"
+ },
+ {
+  "category": "thousands",
+  "input": "1.250,75",
+  "output": "bin iki yüz elli virgül yetmiş beş"
+ },
+ {
+  "category": "thousands",
+  "input": "1.000.000",
+  "output": "bir milyon"
+ },
+ {
+  "category": "thousands",
+  "input": "12.500 TL",
+  "output": "on iki bin beş yüz lira"
+ },
+ {
+  "category": "thousands",
+  "input": "1.500 kişi",
+  "output": "bin beş yüz kişi"
+ },
+ {
+  "category": "thousands",
+  "input": "50.000",
+  "output": "elli bin"
+ },
+ {
+  "category": "thousands",
+  "input": "25000",
+  "output": "yirmi beş bin"
+ },
+ {
+  "category": "thousands",
+  "input": "25000 kişi",
+  "output": "yirmi beş bin kişi"
+ },
+ {
+  "category": "thousands",
+  "input": "2.500.000,50",
+  "output": "iki milyon beş yüz bin virgül elli"
+ },
+ {
+  "category": "date",
+  "input": "21.11.2025",
+  "output": "yirmi bir Kasım iki bin yirmi beş"
+ },
+ {
+  "category": "date",
+  "input": "21/11/2025",
+  "output": "yirmi bir Kasım iki bin yirmi beş"
+ },
+ {
+  "category": "date",
+  "input": "21-11-2025",
+  "output": "yirmi bir Kasım iki bin yirmi beş"
+ },
+ {
+  "category": "date",
+  "input": "1.5.2025",
+  "output": "bir Mayıs iki bin yirmi beş"
+ },
+ {
+  "category": "date",
+  "input": "2025-11-21",
+  "output": "yirmi bir Kasım iki bin yirmi beş"
+ },
+ {
+  "category": "date",
+  "input": "2026/12/31",
+  "output": "otuz bir Aralık iki bin yirmi altı"
+ },
+ {
+  "category": "date",
+  "input": "2026.12.31",
+  "output": "otuz bir Aralık iki bin yirmi altı"
+ },
+ {
+  "category": "date",
+  "input": "11/2025",
+  "output": "Kasım iki bin yirmi beş"
+ },
+ {
+  "category": "date",
+  "input": "01/2026",
+  "output": "Ocak iki bin yirmi altı"
+ },
+ {
+  "category": "date",
+  "input": "21.11.2025'te",
+  "output": "yirmi bir Kasım iki bin yirmi beşte"
+ },
+ {
+  "category": "date",
+  "input": "2025-11-21'de",
+  "output": "yirmi bir Kasım iki bin yirmi beşte"
+ },
+ {
+  "category": "date",
+  "input": "3.11.2025 tarihinde",
+  "output": "üç Kasım iki bin yirmi beş tarihinde"
+ },
+ {
+  "category": "date",
+  "input": "21 Kasım 2025'te",
+  "output": "yirmi bir Kasım iki bin yirmi beşte"
+ },
+ {
+  "category": "date",
+  "input": "31.12.2025",
+  "output": "otuz bir Aralık iki bin yirmi beş"
+ },
+ {
+  "category": "date",
+  "input": "05.06.2024",
+  "output": "beş Haziran iki bin yirmi dört"
+ },
+ {
+  "category": "date",
+  "input": "2024-01-05'te",
+  "output": "beş Ocak iki bin yirmi dörtte"
+ },
+ {
+  "category": "time",
+  "input": "14:30",
+  "output": "on dört otuz"
+ },
+ {
+  "category": "time",
+  "input": "14.30",
+  "output": "on dört otuz"
+ },
+ {
+  "category": "time",
+  "input": "saat 14.30",
+  "output": "saat on dört otuz"
+ },
+ {
+  "category": "time",
+  "input": "saat 14.30'da",
+  "output": "saat on dört otuzda"
+ },
+ {
+  "category": "time",
+  "input": "09:05",
+  "output": "dokuz sıfır beş"
+ },
+ {
+  "category": "time",
+  "input": "14:30:15",
+  "output": "on dört otuz on beş"
+ },
+ {
+  "category": "time",
+  "input": "14:30-16:00",
+  "output": "on dört otuz ila on altı"
+ },
+ {
+  "category": "time",
+  "input": "16.00-18.00 arası",
+  "output": "on altı ile on sekiz arası"
+ },
+ {
+  "category": "time",
+  "input": "saat 3'te",
+  "output": "saat üçte"
+ },
+ {
+  "category": "time",
+  "input": "07:00",
+  "output": "yedi"
+ },
+ {
+  "category": "time",
+  "input": "23.59",
+  "output": "yirmi üç nokta elli dokuz"
+ },
+ {
+  "category": "time",
+  "input": "saat 09.15'te",
+  "output": "saat dokuz on beşte"
+ },
+ {
+  "category": "time",
+  "input": "10:30'da",
+  "output": "on otuzda"
+ },
+ {
+  "category": "money",
+  "input": "100 TL",
+  "output": "yüz lira"
+ },
+ {
+  "category": "money",
+  "input": "1.500,50 TL",
+  "output": "bin beş yüz lira elli kuruş"
+ },
+ {
+  "category": "money",
+  "input": "₺100",
+  "output": "yüz lira"
+ },
+ {
+  "category": "money",
+  "input": "$5",
+  "output": "beş dolar"
+ },
+ {
+  "category": "money",
+  "input": "€25",
+  "output": "yirmi beş avro"
+ },
+ {
+  "category": "money",
+  "input": "£10",
+  "output": "on sterlin"
+ },
+ {
+  "category": "money",
+  "input": "5-10 TL",
+  "output": "beş ila on lira"
+ },
+ {
+  "category": "money",
+  "input": "25,50 TL'ye",
+  "output": "yirmi beş lira elli kuruşa"
+ },
+ {
+  "category": "money",
+  "input": "1000 dolar",
+  "output": "bin dolar"
+ },
+ {
+  "category": "money",
+  "input": "1.500 $",
+  "output": "bin beş yüz dolar"
+ },
+ {
+  "category": "money",
+  "input": "100 TL'lik",
+  "output": "yüz liralık"
+ },
+ {
+  "category": "money",
+  "input": "50 kuruş",
+  "output": "elli kuruş"
+ },
+ {
+  "category": "money",
+  "input": "3,5 milyon TL",
+  "output": "üç buçuk milyon lira"
+ },
+ {
+  "category": "money",
+  "input": "₺1.250,75",
+  "output": "bin iki yüz elli lira yetmiş beş kuruş"
+ },
+ {
+  "category": "money",
+  "input": "250 €",
+  "output": "iki yüz elli avro"
+ },
+ {
+  "category": "money",
+  "input": "10.000 TL'ye",
+  "output": "on bin liraya"
+ },
+ {
+  "category": "money",
+  "input": "bin TL",
+  "output": "bin lira"
+ },
+ {
+  "category": "unit",
+  "input": "5 kg",
+  "output": "beş kilogram"
+ },
+ {
+  "category": "unit",
+  "input": "10 km",
+  "output": "on kilometre"
+ },
+ {
+  "category": "unit",
+  "input": "30 °C",
+  "output": "otuz derece"
+ },
+ {
+  "category": "unit",
+  "input": "20 m²",
+  "output": "yirmi metrekare"
+ },
+ {
+  "category": "unit",
+  "input": "5 GB",
+  "output": "beş gigabayt"
+ },
+ {
+  "category": "unit",
+  "input": "3 kWh",
+  "output": "üç kilovatsaat"
+ },
+ {
+  "category": "unit",
+  "input": "100 km/sa",
+  "output": "saatte yüz kilometre"
+ },
+ {
+  "category": "unit",
+  "input": "2,5 litre",
+  "output": "iki buçuk litre"
+ },
+ {
+  "category": "unit",
+  "input": "70 kg",
+  "output": "yetmiş kilogram"
+ },
+ {
+  "category": "unit",
+  "input": "-5 derece",
+  "output": "eksi beş derece"
+ },
+ {
+  "category": "unit",
+  "input": "12 cm",
+  "output": "on iki santimetre"
+ },
+ {
+  "category": "unit",
+  "input": "500 MB",
+  "output": "beş yüz megabayt"
+ },
+ {
+  "category": "unit",
+  "input": "3 m³",
+  "output": "üç metreküp"
+ },
+ {
+  "category": "unit",
+  "input": "20 °C'de",
+  "output": "yirmi derecede"
+ },
+ {
+  "category": "unit",
+  "input": "10 m/sn",
+  "output": "saniyede on metre"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Dr. Ahmet",
+  "output": "doktor Ahmet"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Prof. Dr. Ayşe",
+  "output": "profesör doktor Ayşe"
+ },
+ {
+  "category": "abbreviation",
+  "input": "vb. devam",
+  "output": "ve benzeri devam"
+ },
+ {
+  "category": "abbreviation",
+  "input": "No: 5",
+  "output": "numara: beş"
+ },
+ {
+  "category": "abbreviation",
+  "input": "No. 12",
+  "output": "numara on iki"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Kat: 3",
+  "output": "Kat üç"
+ },
+ {
+  "category": "abbreviation",
+  "input": "D: 4",
+  "output": "daire dört"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Tel: 0555 555 55 55",
+  "output": "telefon: sıfır beş yüz elli beş, beş yüz elli beş, elli beş, elli beş"
+ },
+ {
+  "category": "abbreviation",
+  "input": "s. 12",
+  "output": "sayfa on iki"
+ },
+ {
+  "category": "abbreviation",
+  "input": "c. 3",
+  "output": "cilt üç"
+ },
+ {
+  "category": "abbreviation",
+  "input": "T.C.",
+  "output": "te ce"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Sn. Müdür",
+  "output": "sayın Müdür"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Ltd. Şti.",
+  "output": "limitet şirketi"
+ },
+ {
+  "category": "abbreviation",
+  "input": "A.Ş.",
+  "output": "anonim şirketi."
+ },
+ {
+  "category": "abbreviation",
+  "input": "M.Ö. 500",
+  "output": "milattan önce beş yüz"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Mah. Cumhuriyet Cad. No: 5",
+  "output": "mahallesi Cumhuriyet caddesi numara: beş"
+ },
+ {
+  "category": "abbreviation",
+  "input": "yy. 20",
+  "output": "yüzyıl yirmi"
+ },
+ {
+  "category": "abbreviation",
+  "input": "bkz. sayfa 5",
+  "output": "bakınız sayfa beş"
+ },
+ {
+  "category": "abbreviation",
+  "input": "örn. bu",
+  "output": "örneğin bu"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Doç. Dr. Mehmet",
+  "output": "doçent doktor Mehmet"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Arş. Gör. Zeynep",
+  "output": "araştırma görevlisi Zeynep"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Uzm. Dr. Ali",
+  "output": "uzman doktor Ali"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Alb. Hasan",
+  "output": "albay Hasan"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Cad. 12",
+  "output": "caddesi on iki"
+ },
+ {
+  "category": "abbreviation",
+  "input": "Sok. 5",
+  "output": "sokak beş"
+ },
+ {
+  "category": "abbreviation",
+  "input": "faks: 0212",
+  "output": "faks: sıfır iki yüz on iki"
+ },
+ {
+  "category": "symbol",
+  "input": "A & B",
+  "output": "A ve B"
+ },
+ {
+  "category": "symbol",
+  "input": "3+5",
+  "output": "üç+beş"
+ },
+ {
+  "category": "symbol",
+  "input": "10-3",
+  "output": "on üç"
+ },
+ {
+  "category": "symbol",
+  "input": "x = 5",
+  "output": "x eşittir beş"
+ },
+ {
+  "category": "symbol",
+  "input": "±3",
+  "output": "artı eksi üç"
+ },
+ {
+  "category": "symbol",
+  "input": "~50 kişi",
+  "output": "yaklaşık elli kişi"
+ },
+ {
+  "category": "symbol",
+  "input": "#etiket",
+  "output": "etiket"
+ },
+ {
+  "category": "symbol",
+  "input": "@kullanici",
+  "output": "kullanici"
+ },
+ {
+  "category": "symbol",
+  "input": "§5",
+  "output": "paragraf beş"
+ },
+ {
+  "category": "symbol",
+  "input": "3x4",
+  "output": "üç çarpı dört"
+ },
+ {
+  "category": "symbol",
+  "input": "12×8",
+  "output": "on iki çarpı sekiz"
+ },
+ {
+  "category": "symbol",
+  "input": "12*3",
+  "output": "on iki çarpı üç"
+ },
+ {
+  "category": "symbol",
+  "input": "Kadıköy/İstanbul",
+  "output": "Kadıköy, İstanbul"
+ },
+ {
+  "category": "symbol",
+  "input": "ve/veya",
+  "output": "ve veya"
+ },
+ {
+  "category": "symbol",
+  "input": "!!",
+  "output": "!"
+ },
+ {
+  "category": "symbol",
+  "input": "?!",
+  "output": "?!"
+ },
+ {
+  "category": "symbol",
+  "input": "m²",
+  "output": "metrekare"
+ },
+ {
+  "category": "symbol",
+  "input": "10²",
+  "output": "on kare"
+ },
+ {
+  "category": "symbol",
+  "input": "a³",
+  "output": "a küp"
+ },
+ {
+  "category": "symbol",
+  "input": "(a+b)²",
+  "output": "(a+b) kare"
+ },
+ {
+  "category": "symbol",
+  "input": "5 ≠ 6",
+  "output": "beş ≠ altı"
+ },
+ {
+  "category": "symbol",
+  "input": "A4 kağıt",
+  "output": "a dört kağıt"
+ },
+ {
+  "category": "symbol",
+  "input": "5G",
+  "output": "beş ge"
+ },
+ {
+  "category": "symbol",
+  "input": "MP3",
+  "output": "me pe üç"
+ },
+ {
+  "category": "symbol",
+  "input": "H2O",
+  "output": "he iki o"
+ },
+ {
+  "category": "symbol",
+  "input": "COVID-19",
+  "output": "kovid on dokuz"
+ },
+ {
+  "category": "symbol",
+  "input": "F-16",
+  "output": "fe on altı"
+ },
+ {
+  "category": "symbol",
+  "input": "GPT-3.5",
+  "output": "ge pe te üç nokta beş"
+ },
+ {
+  "category": "symbol",
+  "input": "TR42648163",
+  "output": "te re dört iki altı dört sekiz bir altı üç"
+ },
+ {
+  "category": "range",
+  "input": "4-5",
+  "output": "dört ila beş"
+ },
+ {
+  "category": "range",
+  "input": "13-17 arasında",
+  "output": "on üç ile on yedi arasında"
+ },
+ {
+  "category": "range",
+  "input": "10-20 kg",
+  "output": "on ila yirmi kilogram"
+ },
+ {
+  "category": "range",
+  "input": "3-1",
+  "output": "üç bir"
+ },
+ {
+  "category": "range",
+  "input": "6-6",
+  "output": "altı altı"
+ },
+ {
+  "category": "range",
+  "input": "2023-24",
+  "output": "iki bin yirmi üç yirmi dört"
+ },
+ {
+  "category": "range",
+  "input": "-5 - -2",
+  "output": "eksi beş ila eksi iki"
+ },
+ {
+  "category": "range",
+  "input": "2-3 kişi",
+  "output": "iki ila üç kişi"
+ },
+ {
+  "category": "range",
+  "input": "1.000-2.000 TL",
+  "output": "bin ila iki bin lira"
+ },
+ {
+  "category": "range",
+  "input": "5-10 dakika",
+  "output": "beş ila on dakika"
+ },
+ {
+  "category": "range",
+  "input": "24-48 saat",
+  "output": "yirmi dört ila kırk sekiz saat"
+ },
+ {
+  "category": "range",
+  "input": "1-2",
+  "output": "bir ila iki"
+ },
+ {
+  "category": "range",
+  "input": "90-95",
+  "output": "doksan ila doksan beş"
+ },
+ {
+  "category": "web",
+  "input": "https://example.com",
+  "output": "example nokta kom"
+ },
+ {
+  "category": "web",
+  "input": "www.kaggle.com",
+  "output": "ve ve ve nokta kaggle nokta kom"
+ },
+ {
+  "category": "web",
+  "input": "ali@example.com",
+  "output": "ali et example nokta kom"
+ },
+ {
+  "category": "web",
+  "input": "youtube.com/watch",
+  "output": "youtube nokta kom eğik çizgi watch"
+ },
+ {
+  "category": "web",
+  "input": "https://github.com/user/repo",
+  "output": "github nokta kom eğik çizgi user eğik çizgi repo"
+ },
+ {
+  "category": "web",
+  "input": "HTTP://WWW.EXAMPLE.COM/",
+  "output": "ve ve ve nokta example nokta kom"
+ },
+ {
+  "category": "iban",
+  "input": "TR12 3456 7890 1234 5678 9012 34",
+  "output": "te re on iki, üç dört beş altı, yedi sekiz dokuz sıfır, bir iki üç dört, beş altı yedi sekiz, dokuz sıfır bir iki, otuz dört"
+ },
+ {
+  "category": "iban",
+  "input": "TR12 3456 7890 1234 5678 9012 34'e",
+  "output": "te re on iki, üç dört beş altı, yedi sekiz dokuz sıfır, bir iki üç dört, beş altı yedi sekiz, dokuz sıfır bir iki, otuz dört'e"
+ },
+ {
+  "category": "plate",
+  "input": "34 ABC 1234",
+  "output": "otuz dört a be ce on iki otuz dört"
+ },
+ {
+  "category": "plate",
+  "input": "06 AB 123",
+  "output": "sıfır altı a be yüz yirmi üç"
+ },
+ {
+  "category": "plate",
+  "input": "34 ABC 123 plaka",
+  "output": "otuz dört a be ce yüz yirmi üç plaka"
+ },
+ {
+  "category": "plate",
+  "input": "07 K 1234'te",
+  "output": "sıfır yedi ka on iki otuz dörtte"
+ },
+ {
+  "category": "phone",
+  "input": "0555 555 55 55",
+  "output": "sıfır beş yüz elli beş, beş yüz elli beş, elli beş, elli beş"
+ },
+ {
+  "category": "phone",
+  "input": "0532 123 45 67",
+  "output": "sıfır beş yüz otuz iki, yüz yirmi üç, kırk beş, altmış yedi"
+ },
+ {
+  "category": "phone",
+  "input": "+90 532 123 45 67",
+  "output": "artı doksan, beş yüz otuz iki, yüz yirmi üç, kırk beş, altmış yedi"
+ },
+ {
+  "category": "phone",
+  "input": "(0212) 555 12 34",
+  "output": "(sıfır iki yüz on iki, beş yüz elli beş, on iki, otuz dört"
+ },
+ {
+  "category": "phone",
+  "input": "0212 555 12 34",
+  "output": "sıfır iki yüz on iki, beş yüz elli beş, on iki, otuz dört"
+ },
+ {
+  "category": "phone",
+  "input": "444 1 555",
+  "output": "dört yüz kırk dört, bir, beş yüz elli beş"
+ },
+ {
+  "category": "phone",
+  "input": "0850 222 33 44",
+  "output": "sıfır sekiz yüz elli, iki yüz yirmi iki, otuz üç, kırk dört"
+ },
+ {
+  "category": "phone",
+  "input": "0212 555 12 34'ten",
+  "output": "sıfır iki yüz on iki, beş yüz elli beş, on iki, otuz dörtten"
+ },
+ {
+  "category": "phone",
+  "input": "numaranız 5551234567",
+  "output": "numaranız beş yüz elli beş, yüz yirmi üç, kırk beş, altmış yedi"
+ },
+ {
+  "category": "phone",
+  "input": "kod 4821",
+  "output": "kod dört sekiz iki bir"
+ },
+ {
+  "category": "phone",
+  "input": "PIN 1234",
+  "output": "pin bir iki üç dört"
+ },
+ {
+  "category": "phone",
+  "input": "sipariş numarası 2024001234",
+  "output": "sipariş numarası iki yüz iki, dört yüz, on iki, otuz dört"
+ },
+ {
+  "category": "phone",
+  "input": "TC 12345678901",
+  "output": "te ce yüz yirmi üç, dört yüz elli altı, yedi yüz seksen dokuz, sıfır bir"
+ },
+ {
+  "category": "name",
+  "input": "Google'da ara",
+  "output": "Gugılda ara"
+ },
+ {
+  "category": "name",
+  "input": "iPhone'umdan",
+  "output": "ayfonumdan"
+ },
+ {
+  "category": "name",
+  "input": "Instagram'da",
+  "output": "İnstagramda"
+ },
+ {
+  "category": "name",
+  "input": "YouTube'da",
+  "output": "Yutubda"
+ },
+ {
+  "category": "name",
+  "input": "WhatsApp'tan",
+  "output": "Vatsaptan"
+ },
+ {
+  "category": "name",
+  "input": "GitHub'da",
+  "output": "Githabda"
+ },
+ {
+  "category": "name",
+  "input": "Python 3.12",
+  "output": "Paytın üç nokta on iki"
+ },
+ {
+  "category": "name",
+  "input": "Excel'de",
+  "output": "Ekselde"
+ },
+ {
+  "category": "name",
+  "input": "Windows 11",
+  "output": "Vindovs on bir"
+ },
+ {
+  "category": "name",
+  "input": "Netflix'te",
+  "output": "Netflikste"
+ },
+ {
+  "category": "name",
+  "input": "ChatGPT'ye",
+  "output": "Çet ci pi tiye"
+ },
+ {
+  "category": "name",
+  "input": "Claude'a",
+  "output": "Kloda"
+ },
+ {
+  "category": "name",
+  "input": "Rust dili",
+  "output": "Rast dili"
+ },
+ {
+  "category": "name",
+  "input": "Visual Studio Code",
+  "output": "Vijuıl stüdyo kod"
+ },
+ {
+  "category": "clitic",
+  "input": "5 TL mi",
+  "output": "beş lira mı"
+ },
+ {
+  "category": "clitic",
+  "input": "3 kişi mi?",
+  "output": "üç kişi mi?"
+ },
+ {
+  "category": "clitic",
+  "input": "2 müdür",
+  "output": "iki müdür"
+ },
+ {
+  "category": "clitic",
+  "input": "2 müdür?",
+  "output": "iki müdür?"
+ },
+ {
+  "category": "clitic",
+  "input": "2024'te mi",
+  "output": "iki bin yirmi dörtte mi"
+ },
+ {
+  "category": "clitic",
+  "input": "5 lira de mi",
+  "output": "beş lira de mi"
+ },
+ {
+  "category": "clitic",
+  "input": "15.00'te mi",
+  "output": "on beşte mi"
+ },
+ {
+  "category": "clitic",
+  "input": "4'üncü mü",
+  "output": "dördüncü mü"
+ },
+ {
+  "category": "clitic",
+  "input": "%15'lik mi",
+  "output": "yüzde on beşlik mi"
+ },
+ {
+  "category": "caps",
+  "input": "İSTANBUL IŞIK altında parlıyordu.",
+  "output": "istanbul ışık altında parlıyordu."
+ },
+ {
+  "category": "caps",
+  "input": "BU BİR TEST CÜMLESİDİR.",
+  "output": "bu bir test cümlesidir."
+ },
+ {
+  "category": "caps",
+  "input": "SAAT 14:30'DA BAŞLAYACAK DÖRT ETKİNLİK",
+  "output": "saat on dört otuzda başlayacak dört etkinlik"
+ },
+ {
+  "category": "caps",
+  "input": "TBMM BUGÜN TOPLANDI.",
+  "output": "te be me me bugün toplandı."
+ },
+ {
+  "category": "control",
+  "input": "﻿Sabah erkenden uyandım. Kahvemi içip defterime bir şeyler yazdım.",
+  "output": "Sabah erkenden uyandım. Kahvemi içip defterime bir şeyler yazdım."
+ },
+ {
+  "category": "control",
+  "input": "﻿Joel sabah tünele giriyor. The Last of Us'ta bu sahne herkesin aklında kaldı.",
+  "output": "Joel sabah tünele giriyor. The Last of Us'ta bu sahne herkesin aklında kaldı."
+ },
+ {
+  "category": "control",
+  "input": "İSTANBUL IŞIK altında parlıyordu.\n\nİkinci paragrafta Ellie bekliyordu.",
+  "output": "istanbul ışık altında parlıyordu. İkinci paragrafta Ellie bekliyordu."
+ },
+ {
+  "category": "control",
+  "input": "Bugün hava çok güzel.",
+  "output": "Bugün hava çok güzel."
+ },
+ {
+  "category": "control",
+  "input": "Bir iki üç.",
+  "output": "Bir iki üç."
+ },
+ {
+  "category": "control",
+  "input": "Yarın sabah görüşürüz.",
+  "output": "Yarın sabah görüşürüz."
+ },
+ {
+  "category": "control",
+  "input": "The Last of Us harika bir oyun.",
+  "output": "The Last of Us harika bir oyun."
+ },
+ {
+  "category": "control",
+  "input": "Invincible'da oynadık. İki cümle daha.",
+  "output": "Invincible'da oynadık. İki cümle daha."
+ },
+ {
+  "category": "control",
+  "input": "Kahvemi içip defterime bir şeyler yazdım.",
+  "output": "Kahvemi içip defterime bir şeyler yazdım."
+ },
+ {
+  "category": "control",
+  "input": "Joel sabah tünele giriyor.",
+  "output": "Joel sabah tünele giriyor."
+ },
+ {
+  "category": "control",
+  "input": "İkinci paragrafta Ellie bekliyordu.",
+  "output": "İkinci paragrafta Ellie bekliyordu."
+ },
+ {
+  "category": "control",
+  "input": "Bugün 2024 yılındayız.",
+  "output": "Bugün iki bin yirmi dört yılındayız."
+ },
+ {
+  "category": "control",
+  "input": "Saat üçte buluşalım.",
+  "output": "Saat üçte buluşalım."
+ },
+ {
+  "category": "control",
+  "input": "Yüzde elli indirim var.",
+  "output": "Yüzde elli indirim var."
+ },
+ {
+  "category": "control",
+  "input": "Birinci sınıf öğrencisi.",
+  "output": "Birinci sınıf öğrencisi."
+ },
+ {
+  "category": "control",
+  "input": "Bu cümlede sayı yok.",
+  "output": "Bu cümlede sayı yok."
+ },
+ {
+  "category": "control",
+  "input": "Türkçe konuşuyoruz.",
+  "output": "Türkçe konuşuyoruz."
+ },
+ {
+  "category": "control",
+  "input": "Kedim kanepede uyuyor.",
+  "output": "Kedim kanepede uyuyor."
+ },
+ {
+  "category": "control",
+  "input": "Kitabı masaya bıraktım.",
+  "output": "Kitabı masaya bıraktım."
+ },
+ {
+  "category": "control",
+  "input": "Hava çok soğuk, ceketini giy.",
+  "output": "Hava çok soğuk, ceketini giy."
+ },
+ {
+  "category": "control",
+  "input": "Akşam yemeğinde balık var.",
+  "output": "Akşam yemeğinde balık var."
+ }
+]

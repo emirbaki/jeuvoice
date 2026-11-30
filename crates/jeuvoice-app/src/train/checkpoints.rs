@@ -9,7 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use jeuvoice_core::preset::{AdapterRef, Preset, save_preset};
+use jeuvoice_core::preset::{AdapterRef, Preset, save_preset_with_prompt};
 use jeuvoice_engine_client::{EngineApi, JobId};
 
 use crate::i18n::{tr, trf};
@@ -56,13 +56,19 @@ pub fn test_checkpoint(s: &mut App, ck: &str) {
         .map(|r| presets_dir.join(&preset.name).join(r))
         .filter(|p| p.is_file())
         .map(|p| p.to_string_lossy().into_owned());
+    let ref_prompt = preset
+        .ref_prompt
+        .as_ref()
+        .map(|r| presets_dir.join(&preset.name).join(r))
+        .filter(|p| p.is_file())
+        .map(|p| p.to_string_lossy().into_owned());
     let terms = s.settings.terms.clone();
     let out_dir = s.train.dir.join("runs").join(&run.name).join("tests");
     let ck = ck.to_string();
     let (events, waker) = (s.train.run_events_tx.clone(), s.train.waker.clone());
     s.train.ck_working = Some(ck.clone());
     std::thread::spawn(move || {
-        let event = match render_checkpoint(&api, &preset, &ck_dir, ref_audio, &terms, &out_dir) {
+        let event = match render_checkpoint(&api, &preset, &ck_dir, ref_audio, ref_prompt, &terms, &out_dir) {
             Ok(wav) => RunEvent::CkDone { checkpoint: ck, wav },
             Err(e) => RunEvent::CkFailed(e),
         };
@@ -116,7 +122,12 @@ pub fn use_as_preset(s: &mut App, ck: &str) {
         .as_ref()
         .map(|r| presets_dir.join(&base.name).join(r))
         .filter(|p| p.is_file());
-    match save_preset(&presets_dir, &preset, ref_wav.as_deref()) {
+    let ref_prompt = base
+        .ref_prompt
+        .as_ref()
+        .map(|r| presets_dir.join(&base.name).join(r))
+        .filter(|p| p.is_file());
+    match save_preset_with_prompt(&presets_dir, &preset, ref_wav.as_deref(), ref_prompt.as_deref()) {
         Ok(()) => {
             s.voice.refresh_presets();
             s.voice.preset_name = name;
@@ -132,15 +143,19 @@ fn render_checkpoint(
     preset: &Preset,
     ck_dir: &str,
     ref_audio: Option<String>,
+    ref_prompt: Option<String>,
     terms: &jeuvoice_core::terms::Terms,
     out_dir: &Path,
 ) -> Result<PathBuf, String> {
+    // The encoder and the main model share the card.
+    crate::services::clone_prompt::release()?;
     let load = api.load(&preset.model.base, Some(ck_dir), "auto").map_err(|e| e.to_string())?;
     wait_job(api, &load)?;
     let mut wire: jeuvoice_engine_client::Preset =
         serde_json::from_value(jeuvoice_core::preset::to_engine_json(preset, None, None))
             .map_err(|_| tr!("The preset is broken.", "Hazır ayar bozuk.").to_string())?;
     wire.ref_audio = ref_audio;
+    wire.ref_prompt = ref_prompt;
     wire.ref_text = preset.ref_text.clone();
     let req = jeuvoice_engine_client::RenderRequest {
         script: TEST_TEXT.into(),

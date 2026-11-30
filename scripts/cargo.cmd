@@ -13,11 +13,13 @@ if not exist "%VSINSTALLER%\vswhere.exe" (
 rem Find Visual Studio 2022 first, because the CMake generator below is "Visual Studio 17 2022".
 rem If it is missing, use the newest Visual Studio with the C++ tools.
 set "VSDIR="
+set "VSVER="
 pushd "%VSINSTALLER%"
 for /f "usebackq delims=" %%i in (`.\vswhere.exe -version "[17.0,18.0)" -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
 if not defined VSDIR (
     for /f "usebackq delims=" %%i in (`.\vswhere.exe -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSDIR=%%i"
 )
+for /f "usebackq delims=" %%i in (`.\vswhere.exe -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationVersion`) do set "VSVER=%%i"
 popd
 if not defined VSDIR (
     echo Visual Studio with the C++ tools was not found. Install the "Desktop development with C++" workload.
@@ -33,7 +35,15 @@ for %%p in ("%INCLUDE:;=";"%") do (
 )
 set "BINDGEN_EXTRA_CLANG_ARGS=!ARGS!"
 
+rem The CMake generator must match the installed Visual Studio. CMake 3.26 knows only
+rem "Visual Studio 17 2022". Visual Studio 18 is newer than that list, so it builds with
+rem Ninja (parallel, and the same vcvars compiler); NMake is the fallback when Ninja is absent.
 set "CMAKE_GENERATOR=Visual Studio 17 2022"
+if defined VSVER if not "!VSVER:~0,3!"=="17." (
+    set "CMAKE_GENERATOR=NMake Makefiles"
+    where ninja >nul 2>nul
+    if not errorlevel 1 set "CMAKE_GENERATOR=Ninja"
+)
 rem Turing (75), Ampere (86) and Ada (89) cards: the release bundle runs on all three.
 if not defined CMAKE_CUDA_ARCHITECTURES set "CMAKE_CUDA_ARCHITECTURES=75;86;89"
 

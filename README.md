@@ -7,7 +7,7 @@ JeuVoice is a desktop app for Turkish speech. It does four things in one window:
 - **Voices**: make new voices from a short clip or from a description, and save them.
 - **Train**: teach the voice model a new voice on Kaggle, without a terminal.
 
-The app is in Rust. The voice engine is a local Python process that runs [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice) with a Turkish LoRA adapter (tr2). The app shows English or Turkish text.
+The app is in Rust. The voice runs in the app on the graphics card with Rust CUDA kernels, through [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice) and a Turkish LoRA adapter (tr2). The app shows English or Turkish text.
 
 ![The Transcribe tab: files on the left, the colored wave with the words in the middle, the script check on the right](docs/images/transcribe.png)
 
@@ -17,7 +17,7 @@ The app is in Rust. The voice engine is a local Python process that runs [OmniVo
 
 JeuVoice is an early version (0.0.1). It is tested on Windows 11 with an NVIDIA graphics card.
 
-- The macOS build is not tested. The voice engine does not run on a Mac yet.
+- The macOS build is not tested. The voice needs CUDA, so it does not run on a Mac yet.
 - There is no download for the installer yet. Build it from the source (see [Make the installer](#make-the-installer)).
 - The tr2 adapter on Hugging Face (`emirbakid/jeuvoice-omnivoice-tr2`) is private at the moment. Without access, use one of these:
   - Type a local checkpoint folder in **Settings → Voice model files**.
@@ -28,9 +28,9 @@ JeuVoice is an early version (0.0.1). It is tested on Windows 11 with an NVIDIA 
 | Part | Need |
 |---|---|
 | System | Windows 10 or 11, 64-bit |
-| Graphics card | NVIDIA with CUDA for the voice engine. 4 GB of video memory works (tested on an RTX 3050 Ti Laptop GPU). Transcribe also runs on the CPU, but slower. |
-| Disk | 8 GB of free space for the voice engine and the models |
-| Network | An internet connection on the first start (the engine setup takes 10 to 15 minutes) |
+| Graphics card | NVIDIA with CUDA for the voice. 4 GB of video memory works (tested on an RTX 3050 Ti Laptop GPU). Transcribe also runs on the CPU, but slower. |
+| Disk | 8 GB of free space for the models |
+| Network | An internet connection for the model downloads. The first start downloads the voice model (3.27 GB), the first transcription the Whisper model (about 1.6 GB), and the first render the voice adapter. |
 | Training | A Kaggle account with free GPU time. The app sends the data and the notebook to Kaggle. |
 
 ## Features
@@ -38,7 +38,8 @@ JeuVoice is an early version (0.0.1). It is tested on Windows 11 with an NVIDIA 
 ### Transcribe
 
 - Drop many audio or video files (`.mp4`, `.ogg`, `.wav`, `.mp3` and more). The app needs no ffmpeg.
-- The app uses Whisper `large-v3-turbo` (about 1.6 GB, downloaded on the first use).
+- The app uses Whisper `large-v3-turbo` (about 1.6 GB, downloaded on the first use). It runs on
+  the graphics card with the Rust kernels, and on the CPU when no card works.
 - Each word has a start and end time. Click a word to play from it. Double-click a word to fix it.
 - Paste or open a script. The app marks the words that are missing, added or changed.
 - Export SRT, VTT or plain text.
@@ -91,7 +92,7 @@ Install these:
 
 ### Build and run
 
-Use `scripts\cargo.cmd` in place of `cargo`. The script sets the Visual Studio, CMake and CUDA settings that `whisper-rs` needs.
+Use `scripts\cargo.cmd` in place of `cargo`. The script sets the Visual Studio, CMake and CUDA settings that the build needs.
 
 ```
 scripts\cargo.cmd build --release -p jeuvoice-app
@@ -101,9 +102,9 @@ scripts\cargo.cmd build --release -p jeuvoice-app
 target\release\jeuvoice-app.exe
 ```
 
-The first release build takes about 11 minutes. The script builds CUDA code for Turing, Ampere and Ada cards (`CMAKE_CUDA_ARCHITECTURES=75;86;89`). Set `CMAKE_CUDA_ARCHITECTURES` first to change this.
+The first release build takes about 11 minutes. The script builds the kernel PTX for Turing cards (`sm_75`), the target of this project. whisper.cpp builds without CUDA.
 
-On the first start, the app installs the voice engine (Python and the locked packages) in `%APPDATA%\Jeu\JeuVoice`.
+On the first start, the app checks the free space and the graphics card, then it downloads the base voice model into the Hugging Face cache (`%USERPROFILE%\.cache\huggingface\hub\models--k2-fsa--OmniVoice`). The four files are 3.27 GB in total: `config.json` (2 KB), `tokenizer.json` (11.4 MB), `model.safetensors` (2.45 GB) and `audio_tokenizer/model.safetensors` (0.81 GB). A second start makes no download. There is no Python step and nothing is installed: the voice runs in the app. The app downloads the Whisper model (about 1.6 GB) on the first transcription and the voice adapter on the first render. Set `JEUVOICE_OMNIVOICE_MODEL` to a full OmniVoice folder to use a copy instead of the cache.
 
 ### Test
 
@@ -137,7 +138,7 @@ This makes `dist\windows\jeuvoice-app_<version>_x64-setup.exe`. The installer in
 |---|---|
 | `crates/jeuvoice-app` | The desktop app: the tabs, the state and the views |
 | `crates/jeuvoice-core` | Audio decode, transcripts, presets, projects and the Kaggle bundle |
-| `crates/jeuvoice-whisper` | Whisper speech-to-text (whisper.cpp with CUDA) |
+| `crates/jeuvoice-whisper` | Whisper speech-to-text (Rust CUDA kernels on the GPU, whisper.cpp on the CPU) |
 | `crates/jeuvoice-engine-client` | The HTTP client for the voice engine, and the engine process |
 | `crates/jeuvoice-kaggle` | The Kaggle API client (datasets, notebooks, outputs) |
 | `engine` | The Python voice engine: OmniVoice, the render jobs and the data preparation |

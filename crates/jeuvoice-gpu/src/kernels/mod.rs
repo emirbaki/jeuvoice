@@ -3283,6 +3283,458 @@ pub mod device {
         });
     }
 
+    // ---- The Higgs audio decoder (Phase 3) ----
+
+    /// Gather one 64-value codebook row per frame and quantizer into `[codebooks·dim, t]`.
+    /// The eight blocks of `table` hold one codebook each, in quantizer order. The output is
+    /// channels-first, so every GEMM that follows can use two plain `Op::N` operands.
+    ///
+    /// # Safety
+    /// `ids` has `codebooks·t` values, each in `0..codes`. `table` has `codebooks·codes·dim`
+    /// values and `out` has `t·codebooks·dim`. The three do not overlap.
+    #[kernel]
+    pub unsafe fn rvq_gather_f16(ids: *const i32, table: *const f16, out: *mut f16, t: usize, codebooks: usize, codes: usize, dim: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= t * codebooks * dim {
+            return;
+        }
+        let pos = i % t;
+        let d = i / t;
+        let k = d % dim;
+        let q = d / dim;
+        // SAFETY: the host checks every token id against `codes` before this launch.
+        let id = unsafe { *ids.add(q * t + pos) } as usize;
+        // SAFETY: q < codebooks, id < codes and k < dim, so the index is inside `table`.
+        unsafe { *out.add(i) = *table.add((q * codes + id) * dim + k) };
+    }
+
+    /// Copy one F16 tensor into another of the same element count.
+    ///
+    /// # Safety
+    /// `src` and `dst` each have `n` values and do not overlap.
+    #[kernel]
+    pub unsafe fn copy_f16(src: *const f16, dst: *mut f16, n: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= n {
+            return;
+        }
+        // SAFETY: i < n in both tensors, which do not overlap.
+        unsafe { *dst.add(i) = *src.add(i) };
+    }
+
+    /// Build the im2col matrix of a kernel-7 convolution with dilation `d` and padding `3d`.
+    ///
+    /// `x` is `[cin, t]` and `cols` is `[cin·7, t]`. The grid is `(cin, 7, ceil(t/256))`, so a
+    /// thread needs no integer division to find its channel and kernel offset.
+    ///
+    /// # Safety
+    /// `x` has `cin·t` values and `cols` has `cin·7·t`. They do not overlap.
+    #[kernel]
+    pub unsafe fn conv1d_im2col_k7_f16(x: *const f16, cols: *mut f16, t: usize, dilation: usize) {
+        let ci = thread::blockIdx_x() as usize;
+        let j = thread::blockIdx_y() as usize;
+        let pos = (thread::blockIdx_z() as usize) * 256 + thread::threadIdx_x() as usize;
+        if pos >= t {
+            return;
+        }
+        let centered = j as isize - 3;
+        let src = pos as isize + centered * dilation as isize;
+        // SAFETY: the destination index is inside `cols`. The source is read only when its
+        // index is inside row `ci` of `x`.
+        unsafe {
+            *cols.add((ci * 7 + j) * t + pos) = if src >= 0 && src < t as isize {
+                *x.add(ci * t + src as usize)
+            } else {
+                0.0 as f16
+            };
+        }
+    }
+
+    /// Depthwise position convolution of HuBERT: one output per channel and time step.
+    ///
+    /// `x` is `[channels, time]` F16, `w` is `[channels, channels/groups, kernel]` F16,
+    /// `bias` is `[channels]` F16, and `out` is `[channels, time]` F16. One output channel
+    /// sums the 48 input channels of its group over the kernel taps. The bias is added before
+    /// the exact GELU. The kernel width is even, so the model drops the last output.
+    ///
+    /// # Safety
+    /// `x` has `channels·time` values, `w` has `channels·(channels/groups)·kernel`, `bias`
+    /// has `channels`, and `out` has `channels·time`. They do not overlap.
+    #[kernel]
+    pub unsafe fn posconv_depthwise_f16(
+        x: *const f16,
+        w: *const f16,
+        bias: *const f16,
+        out: *mut f16,
+        channels: usize,
+        time: usize,
+        per_group: usize,
+        kernel: usize,
+        pad: usize,
+    ) {
+        let c = thread::blockIdx_x() as usize;
+        let p = (thread::blockIdx_y() as usize) * 256 + thread::threadIdx_x() as usize;
+        if c >= channels || p >= time {
+            return;
+        }
+        let group = c / per_group;
+        let mut acc = 0.0f32;
+        let mut wi = 0;
+        while wi < per_group {
+            let ic = group * per_group + wi;
+            let mut k = 0;
+            while k < kernel {
+                let src = p + k;
+                if src >= pad && src - pad < time {
+                    // SAFETY: source and weight indices are inside their tensors.
+                    let v = unsafe { *x.add(ic * time + src - pad) } as f32;
+                    let g = unsafe { *w.add((c * per_group + wi) * kernel + k) } as f32;
+                    acc += v * g;
+                }
+                k += 1;
+            }
+            wi += 1;
+        }
+        // The bias is added before the GELU. HuBERT uses the exact erf GELU.
+        // SAFETY: c < channels, so the bias exists.
+        let y = gelu(acc + unsafe { *bias.add(c) } as f32);
+        // SAFETY: p < time, so the output index is inside row `c`.
+        unsafe { *out.add(c * time + p) = y as f16 };
+    }
+
+    /// Generic Conv1d im2col: `cols[(ic·k + j)·tout + p] = x[ic, p·stride - pad + j·dilation]`.
+    ///
+    /// `x` is `[cin, t]`, `cols` is `[cin·k, tout]`. The grid is `(cin, k, ceil(tout/256))`, so a
+    /// thread needs no integer division. Out-of-range source positions read zero.
+    ///
+    /// # Safety
+    /// `x` has `cin·t` values and `cols` has `cin·k·tout`. They do not overlap.
+    #[kernel]
+    pub unsafe fn conv1d_im2col_gen_f16(
+        x: *const f16,
+        cols: *mut f16,
+        t: usize,
+        tout: usize,
+        k: usize,
+        stride: usize,
+        pad: usize,
+        dilation: usize,
+    ) {
+        let ic = thread::blockIdx_x() as usize;
+        let j = thread::blockIdx_y() as usize;
+        let p = (thread::blockIdx_z() as usize) * 256 + thread::threadIdx_x() as usize;
+        if p >= tout {
+            return;
+        }
+        let base = p * stride;
+        let src = base + j * dilation;
+        // SAFETY: the destination is inside `cols`. The source is read only when its index is
+        // inside row `ic` of `x`.
+        unsafe {
+            *cols.add((ic * k + j) * tout + p) = if src >= pad && src - pad < t {
+                *x.add(ic * t + src - pad)
+            } else {
+                0.0 as f16
+            };
+        }
+    }
+
+    /// F32 version of `conv1d_im2col_gen_f16`, for the F32 DAC acoustic encoder.
+    ///
+    /// # Safety
+    /// `x` has `cin·t` values and `cols` has `cin·k·tout`. They do not overlap.
+    #[kernel]
+    pub unsafe fn conv1d_im2col_gen_f32(
+        x: *const f32,
+        cols: *mut f32,
+        t: usize,
+        tout: usize,
+        k: usize,
+        stride: usize,
+        pad: usize,
+        dilation: usize,
+    ) {
+        let ic = thread::blockIdx_x() as usize;
+        let j = thread::blockIdx_y() as usize;
+        let p = (thread::blockIdx_z() as usize) * 256 + thread::threadIdx_x() as usize;
+        if p >= tout {
+            return;
+        }
+        let src = p * stride + j * dilation;
+        // SAFETY: the destination is inside `cols`. The source is read only when its index is
+        // inside row `ic` of `x`.
+        unsafe {
+            *cols.add((ic * k + j) * tout + p) = if src >= pad && src - pad < t {
+                *x.add(ic * t + src - pad)
+            } else {
+                0.0f32
+            };
+        }
+    }
+
+    /// Per-channel GroupNorm over time with one group per channel, then GELU.
+    ///
+    /// `x` is `[channels, time]` F16. `weight` and `bias` are F32 with one value per channel.
+    /// The block covers one channel and reduces the whole time axis in two passes.
+    ///
+    /// # Safety
+    /// `x` has `channels·time` values; `weight` and `bias` have `channels`. They do not overlap.
+    #[kernel]
+    pub unsafe fn groupnorm_gelu_f16(
+        x: *mut f16,
+        weight: *const f32,
+        bias: *const f32,
+        channels: usize,
+        time: usize,
+        eps: f32,
+    ) {
+        static mut SUMS: SharedArray<f32, 8> = SharedArray::UNINIT;
+        static mut SQS: SharedArray<f32, 8> = SharedArray::UNINIT;
+        let c = thread::blockIdx_x() as usize;
+        let tid = thread::threadIdx_x() as usize;
+        if c >= channels {
+            return;
+        }
+        let base = c * time;
+        let mut sum = 0.0f32;
+        let mut sq = 0.0f32;
+        let mut p = tid;
+        while p < time {
+            // SAFETY: p < time, so the index is inside row `c` of `x`.
+            let v = unsafe { *x.add(base + p) } as f32;
+            sum += v;
+            sq += v * v;
+            p += 256;
+        }
+        let wsum = warp::reduce_sum_f32(sum);
+        let wsq = warp::reduce_sum_f32(sq);
+        if warp::lane_id() == 0 {
+            // SAFETY: one warp per slot, and the block has exactly 256 threads.
+            unsafe {
+                SUMS[tid / 32] = wsum;
+                SQS[tid / 32] = wsq;
+            }
+        }
+        thread::sync_threads();
+        let mut total = 0.0f32;
+        let mut total_sq = 0.0f32;
+        let mut i = 0;
+        while i < 8 {
+            // SAFETY: the barrier above separates these reads from the writes.
+            unsafe {
+                total += SUMS[i];
+                total_sq += SQS[i];
+            }
+            i += 1;
+        }
+        let mean = total / time as f32;
+        let var = (total_sq / time as f32 - mean * mean).max(0.0);
+        let inv = 1.0 / (var + eps).sqrt();
+        // SAFETY: c < channels, so the affine values exist.
+        let (g, b) = unsafe { (*weight.add(c), *bias.add(c)) };
+        let mut p = tid;
+        while p < time {
+            // SAFETY: p < time, so the index is inside row `c` of `x`.
+            unsafe {
+                let v = (*x.add(base + p) as f32 - mean) * inv;
+                *x.add(base + p) = gelu(v * g + b) as f16;
+            }
+            p += 256;
+        }
+    }
+
+    /// Scatter the input of a transposed convolution into its im2col matrix.
+    ///
+    /// `x` is `[cin, t]`, `up` is `[cin·2·stride, lout]`, and output index `o = t·stride + k - pad`.
+    /// `up` must be zeroed before this kernel. The grid is `(cin, 2·stride, ceil(t/256))`.
+    ///
+    /// # Safety
+    /// `x` has `cin·t` values and `up` has `cin·2·stride·lout`. They do not overlap.
+    #[kernel]
+    pub unsafe fn conv_transpose_scatter_f16(
+        x: *const f16,
+        up: *mut f16,
+        t: usize,
+        stride: usize,
+        pad: usize,
+        lout: usize,
+    ) {
+        let ci = thread::blockIdx_x() as usize;
+        let k = thread::blockIdx_y() as usize;
+        let pos = (thread::blockIdx_z() as usize) * 256 + thread::threadIdx_x() as usize;
+        if pos >= t {
+            return;
+        }
+        let o = pos * stride + k;
+        // SAFETY: the source index is inside row `ci` of `x`. The destination is written only
+        // when `o >= pad` and `o - pad` is inside `lout`.
+        unsafe {
+            if o >= pad && o - pad < lout {
+                *up.add((ci * 2 * stride + k) * lout + o - pad) = *x.add(ci * t + pos);
+            }
+        }
+    }
+
+    /// In-place Snake activation: `x = x + (alpha + 1e-9)^-1 · sin(alpha·x)^2`.
+    ///
+    /// `x` is `[rows, cols]` F16 and `alpha` is one F32 value per column. The sine and the sum
+    /// run in F32; the result is rounded once on write.
+    ///
+    /// # Safety
+    /// `x` has `n` values and `alpha` has `cols`. They do not overlap.
+    #[kernel]
+    pub unsafe fn snake_f16(x: *mut f16, alpha: *const f32, n: u32, col_magic: u32, col_shift: u32) {
+        let i = thread::index_1d().get() as u32;
+        if i >= n {
+            return;
+        }
+        let row = fast_div(i, col_magic, col_shift) as usize;
+        // SAFETY: i < n, so the two reads stay inside `x` and `alpha`.
+        let (v, a) = unsafe { (*x.add(i as usize) as f32, *alpha.add(row)) };
+        let s = cuda_device::float::sin_approx_f32(a * v);
+        // SAFETY: this thread owns output element i.
+        unsafe { *x.add(i as usize) = (v + s * s / (a + 1.0e-9f32)) as f16 };
+    }
+
+    /// In-place Snake activation in F32: `x = x + (alpha + 1e-9)^-1 · sin(alpha·x)^2`.
+    ///
+    /// `x` is `[rows, cols]` F32 and `alpha` is one F32 value per row. This is the DAC encoder
+    /// path, which stays F32 because F16 rounding there changes the RVQ code.
+    ///
+    /// # Safety
+    /// `x` has `n` values and `alpha` has `cols`. They do not overlap.
+    #[kernel]
+    pub unsafe fn snake_f32(x: *mut f32, alpha: *const f32, n: u32, col_magic: u32, col_shift: u32) {
+        let i = thread::index_1d().get() as u32;
+        if i >= n {
+            return;
+        }
+        let row = fast_div(i, col_magic, col_shift) as usize;
+        // SAFETY: i < n, so the two reads stay inside `x` and `alpha`.
+        let (v, a) = unsafe { (*x.add(i as usize), *alpha.add(row)) };
+        let s = cuda_device::float::sin_approx_f32(a * v);
+        // SAFETY: this thread owns output element i.
+        unsafe { *x.add(i as usize) = v + s * s / (a + 1.0e-9f32) };
+    }
+
+    /// Add one F32 bias per row across all columns of a channels-first `[rows, cols]` tensor.
+    ///
+    /// # Safety
+    /// `x` has `rows·cols` values and `bias` has `rows`. They do not overlap.
+    #[kernel]
+    pub unsafe fn bias_add_rows_f32(x: *mut f32, bias: *const f32, rows: usize, cols: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= rows * cols {
+            return;
+        }
+        // SAFETY: i < rows·cols, so the row index is inside `bias` and the index is inside `x`.
+        unsafe { *x.add(i) = *x.add(i) + *bias.add(i / cols) }
+    }
+
+    /// Euclidean nearest code for each frame: `argmax(2·h·E - ||E||²)`, lowest index on a tie.
+    ///
+    /// `h` is `[dim, t]` F16 (one column per frame), `codes` is `[n_codes, dim]` F16, `norms`
+    /// is `[n_codes]` F32 with `||E||²`, and `out` is `[t]` I32. One thread per frame.
+    ///
+    /// # Safety
+    /// `h` has `dim·t`, `codes` has `n_codes·dim`, `norms` has `n_codes`, `out` has `t`.
+    #[kernel]
+    pub unsafe fn nearest_code_f16(h: *const f16, codes: *const f16, norms: *const f32, out: *mut i32, t: usize, dim: usize, n_codes: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= t {
+            return;
+        }
+        let mut best = 0usize;
+        let mut best_score = f32::NEG_INFINITY;
+        let mut c = 0;
+        while c < n_codes {
+            let mut dot = 0.0f32;
+            let mut d = 0;
+            while d < dim {
+                // SAFETY: d < dim and c < n_codes, so both indices are inside their tensors.
+                dot += unsafe { (*h.add(d * t + i) as f32) * (*codes.add(c * dim + d) as f32) };
+                d += 1;
+            }
+            // SAFETY: c < n_codes, so the norm exists.
+            let score = 2.0 * dot - unsafe { *norms.add(c) };
+            if score > best_score {
+                best_score = score;
+                best = c;
+            }
+            c += 1;
+        }
+        // SAFETY: i < t, so the output index is inside.
+        unsafe { *out.add(i) = best as i32 };
+    }
+
+    /// In-place exact GELU on an F16 tensor of any shape.
+    ///
+    /// # Safety
+    /// `x` has `n` values.
+    #[kernel]
+    pub unsafe fn gelu_f16(x: *mut f16, n: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= n {
+            return;
+        }
+        // SAFETY: i < n, so the read and the write stay inside `x`.
+        unsafe { *x.add(i) = gelu(*x.add(i) as f32) as f16 };
+    }
+
+    /// In-place ELU: `x` for `x > 0`, `exp(x) - 1` otherwise.
+    ///
+    /// # Safety
+    /// `x` has `n` values.
+    #[kernel]
+    pub unsafe fn elu_f16(x: *mut f16, n: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= n {
+            return;
+        }
+        // SAFETY: i < n, so the read and the write stay inside `x`.
+        unsafe {
+            let v = *x.add(i) as f32;
+            let y = if v > 0.0 { v } else { libm::expf(v) - 1.0 };
+            *x.add(i) = y as f16;
+        }
+    }
+
+    /// Add one F16 bias per column to a time-major `[rows, cols]` tensor in place.
+    ///
+    /// # Safety
+    /// `x` has `rows·cols` values and `bias` has `cols`. They do not overlap.
+    #[kernel]
+    pub unsafe fn bias_add_cols_f16(x: *mut f16, bias: *const f16, n: usize, cols: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= n {
+            return;
+        }
+        // SAFETY: i < n and i % cols < cols, so both indices are inside their tensors.
+        unsafe {
+            let b = *bias.add(i % cols) as f32;
+            let v = *x.add(i) as f32 + b;
+            *x.add(i) = v as f16;
+        }
+    }
+
+    /// Add one F16 bias per row across all columns of a channels-first `[rows, cols]` tensor.
+    ///
+    /// # Safety
+    /// `x` has `rows·cols` values and `bias` has `rows`. They do not overlap.
+    #[kernel]
+    pub unsafe fn bias_add_rows_f16(x: *mut f16, bias: *const f16, rows: usize, cols: usize) {
+        let i = thread::index_1d().get() as usize;
+        if i >= rows * cols {
+            return;
+        }
+        // SAFETY: i < rows·cols, so the row index is inside `bias` and the index is inside `x`.
+        unsafe {
+            let b = *bias.add(i / cols) as f32;
+            let v = *x.add(i) as f32 + b;
+            *x.add(i) = v as f16;
+        }
+    }
+
     // ---- The log-mel spectrogram (lesson 7: docs/cuda-lessons/07-mel.md) ----    // The steps: frames with a Hann window, the DFT as an f32 GEMM (cuBLAS), the power,
     // the mel projection as a second f32 GEMM (cuBLAS), then log10 and the max over the
     // whole file, then one 3000-frame window clamped, normalized and transposed to f16.

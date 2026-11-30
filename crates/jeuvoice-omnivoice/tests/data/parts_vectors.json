@@ -1,0 +1,169 @@
+[
+ {
+  "name": "turkish",
+  "script": "﻿Sabah erkenden uyandım. Kahvemi içip defterime bir şeyler yazdım.",
+  "en": [],
+  "quote": [],
+  "respell": [],
+  "parts": [
+   {
+    "index": 1,
+    "paragraph": 0,
+    "language": "tr",
+    "text": "sabah erkenden uyandım. kahvemi içip defterime bir şeyler yazdım."
+   }
+  ]
+ },
+ {
+  "name": "mixed",
+  "script": "﻿Joel sabah tünele giriyor. The Last of Us'ta bu sahne herkesin aklında kaldı.",
+  "en": [
+   "The Last of Us"
+  ],
+  "quote": [
+   "The Last of Us"
+  ],
+  "respell": [],
+  "parts": [
+   {
+    "index": 1,
+    "paragraph": 0,
+    "language": "tr",
+    "text": "joel sabah tünele giriyor."
+   },
+   {
+    "index": 2,
+    "paragraph": 0,
+    "language": "en",
+    "text": "\"The Last of Us\"'ta bu sahne herkesin aklında kaldı."
+   }
+  ]
+ },
+ {
+  "name": "two_paragraphs",
+  "script": "İSTANBUL IŞIK altında parlıyordu.\n\nİkinci paragrafta Ellie bekliyordu.",
+  "en": [],
+  "quote": [],
+  "respell": [],
+  "parts": [
+   {
+    "index": 1,
+    "paragraph": 0,
+    "language": "tr",
+    "text": "istanbul ışık altında parlıyordu."
+   },
+   {
+    "index": 2,
+    "paragraph": 1,
+    "language": "tr",
+    "text": "ikinci paragrafta ellie bekliyordu."
+   }
+  ]
+ },
+ {
+  "name": "apostrophe_and_respell",
+  "script": "Invincible'da oynadık. İki cümle daha.",
+  "en": [],
+  "quote": [],
+  "respell": [
+   [
+    "Invincible",
+    "İnvinsibl"
+   ]
+  ],
+  "parts": [
+   {
+    "index": 1,
+    "paragraph": 0,
+    "language": "tr",
+    "text": "ınvincibleda oynadık. iki cümle daha."
+   }
+  ]
+ },
+ {
+  "name": "english_in_the_middle",
+  "script": "Bu Türkçe. The Last of Us harika. Yine Türkçe.",
+  "en": [
+   "The Last of Us"
+  ],
+  "quote": [],
+  "respell": [],
+  "parts": [
+   {
+    "index": 1,
+    "paragraph": 0,
+    "language": "tr",
+    "text": "bu türkçe."
+   },
+   {
+    "index": 2,
+    "paragraph": 0,
+    "language": "en",
+    "text": "the last of us harika."
+   },
+   {
+    "index": 3,
+    "paragraph": 0,
+    "language": "tr",
+    "text": "yine türkçe."
+   }
+  ]
+ },
+ {
+  "name": "blanks_and_spaces",
+  "script": "  Bir   iki.  \n\n\n  Üç   dört.  \n\n  Beş.  ",
+  "en": [],
+  "quote": [],
+  "respell": [],
+  "parts": [
+   {
+    "index": 1,
+    "paragraph": 0,
+    "language": "tr",
+    "text": "bir iki."
+   },
+   {
+    "index": 2,
+    "paragraph": 1,
+    "language": "tr",
+    "text": "üç dört."
+   },
+   {
+    "index": 3,
+    "paragraph": 2,
+    "language": "tr",
+    "text": "beş."
+   }
+  ]
+ },
+ {
+  "name": "digits_in_text",
+  "script": "Bugün 2024 yılındayız. Saat 14.30'da görüşelim. %15 indirim var.",
+  "en": [],
+  "quote": [],
+  "respell": [],
+  "parts": [
+   {
+    "index": 1,
+    "paragraph": 0,
+    "language": "tr",
+    "text": "bugün iki bin yirmi dört yılındayız. saat on dört otuzda görüşelim. yüzde on beş indirim var."
+   }
+  ]
+ },
+ {
+  "name": "money_and_date",
+  "script": "21.11.2025'te 1.500,50 TL ödedim. 5 kg elma aldım.",
+  "en": [],
+  "quote": [],
+  "respell": [],
+  "parts": [
+   {
+    "index": 1,
+    "paragraph": 0,
+    "language": "tr",
+    "text": "yirmi bir kasım iki bin yirmi beşte bin beş yüz lira elli kuruş ödedim. beş kilogram elma aldım."
+   }
+  ]
+ }
+]

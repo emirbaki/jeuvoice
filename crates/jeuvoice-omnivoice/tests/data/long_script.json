@@ -1,0 +1,5 @@
+{
+  "id": "long",
+  "comment": "The long-script case of work package WP-6. The text is the cleaned form that `parts::plan_parts` hands over (lowercase, digits as words, no apostrophe), so the engine tool and the Rust test split the same bytes. The sentences come from the repo: the three voice fixtures and the Turkish test scripts. The estimate is 1005 frames, 40.2 s, and 3 chunks of 15 s.",
+  "text": "kitabın kapağını açtı ve ilk sayfayı okumaya başladı. odanın sessizliğinde yalnızca sayfaların hışırtısı duyuluyordu. sabah erkenden kalkıp sahile indi. dalgaların sesi bütün şehri uyandırıyor, martılar rüzgârda süzülüyordu. yıllarca biriktirdiği notları masaya yaydı. her birinin üstünde eski bir tarih, birkaç satır ve bir isim vardı. joel sabah tünele giriyor. ellie onu bekliyor. joel ve ellie şehirden çıkmak için eski bir tünele giriyor. ikinci paragrafta hava kararıyor ve yağmur başlıyor. kısa bir süre sonra yağmur dindi ve sokaklar yeniden sessizleşti."
+}

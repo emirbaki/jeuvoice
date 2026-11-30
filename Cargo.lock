@@ -2027,6 +2027,7 @@ dependencies = [
  "jeuvoice-core",
  "jeuvoice-engine-client",
  "jeuvoice-kaggle",
+ "jeuvoice-omnivoice",
  "jeuvoice-whisper",
  "keyring",
  "rune",
@@ -2051,6 +2052,7 @@ dependencies = [
  "symphonia",
  "tar",
  "tempfile",
+ "ureq",
  "zip",
 ]
 
@@ -2098,7 +2100,10 @@ version = "0.0.1"
 dependencies = [
  "fancy-regex",
  "half",
+ "hound",
+ "jeuvoice-core",
  "jeuvoice-gpu",
+ "realfft",
  "safetensors",
  "serde_json",
  "tempfile",

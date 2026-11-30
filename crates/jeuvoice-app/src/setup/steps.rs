@@ -1,12 +1,16 @@
-//! The setup steps: disk, GPU, Python, `uv venv`, `uv pip install`, verify.
+//! The setup steps: a disk check, a graphics card check and the base model download.
 //!
-//! Everything runs on a worker. Every failure becomes one plain sentence with
-//! "Close other programs and click Try again." where closing helps.
+//! The voice runs in the app since Phase 5, so setup installs nothing. It checks the
+//! machine, writes the voice model into the Hugging Face cache, and writes a marker with
+//! the app version. Everything runs on a worker. Every failure becomes one plain sentence
+//! with "Close other programs and click Try again." where closing helps.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+
+use jeuvoice_core::model_download::{ModelProgress, ensure_model_with};
 
 use crate::runtime_paths::RuntimePaths;
-use crate::setup::state::{CommandRunner, RunResult, SetupRequest, SetupState, SetupStep};
+use crate::setup::state::{CommandRunner, SetupRequest, SetupState, SetupStep};
 
 /// Run all steps; report each state and the final one. Blocks the caller.
 pub fn run<F, D>(req: SetupRequest, runner: &dyn CommandRunner, mut on_progress: F, on_done: D)
@@ -14,51 +18,98 @@ where
     F: FnMut(SetupState),
     D: FnOnce(SetupState),
 {
-    let paths = &req.paths;
-    // A failed or interrupted run leaves half an env; the next try starts clean.
-    let _ = std::fs::remove_dir_all(&paths.engine_env);
-    let final_state = match do_steps(paths, &req.python_archive, runner, &mut on_progress) {
-        Ok(()) => SetupState::Done,
-        Err(message) => SetupState::Failed { message },
+    let final_state = if req.voice_available {
+        match do_steps(&req, runner, &mut on_progress) {
+            Ok(()) => SetupState::Done,
+            Err(message) => SetupState::Failed { message },
+        }
+    } else {
+        SetupState::Unavailable { message: no_voice_message() }
     };
     on_done(final_state);
 }
 
-fn do_steps<F>(paths: &RuntimePaths, archive: &Option<PathBuf>, runner: &dyn CommandRunner, on_progress: &mut F) -> Result<(), String>
+/// A build without the GPU kernels cannot read text aloud. This is not a machine
+/// problem, so setup says so once and stops.
+fn no_voice_message() -> String {
+    crate::i18n::tr!(
+        "This build has no voice engine, so it cannot read text aloud. Install the release build.",
+        "Bu sürümde ses motoru yok, bu yüzden metni seslendiremez. Yayın sürümünü kurun."
+    )
+    .into()
+}
+
+fn do_steps<F>(req: &SetupRequest, runner: &dyn CommandRunner, on_progress: &mut F) -> Result<(), String>
 where
     F: FnMut(SetupState),
 {
+    let paths = &req.paths;
     let _ = std::fs::create_dir_all(&paths.data);
 
-    on_progress(SetupState::Running { step: SetupStep::CheckDisk, progress: 0.0, detail: crate::i18n::tr!("Checking free space…", "Boş alan denetleniyor…").into() });
+    on_progress(SetupState::Running { step: SetupStep::CheckDisk, progress: 0.05, detail: crate::i18n::tr!("Checking free space…", "Boş alan denetleniyor…").into() });
     check_disk(paths)?;
 
-    on_progress(SetupState::Running { step: SetupStep::CheckGpu, progress: 0.15, detail: crate::i18n::tr!("Checking the graphics card…", "Ekran kartı denetleniyor…").into() });
+    on_progress(SetupState::Running { step: SetupStep::CheckGpu, progress: 0.1, detail: crate::i18n::tr!("Checking the graphics card…", "Ekran kartı denetleniyor…").into() });
     check_gpu(runner)?;
 
-    if let Some(tar) = archive {
-        on_progress(SetupState::Running { step: SetupStep::UnpackPython, progress: 0.3, detail: crate::i18n::tr!("Unpacking Python…", "Python açılıyor…").into() });
-        unpack_python(paths, tar, runner)?;
-    }
+    download_models(req, on_progress)?;
 
-    on_progress(SetupState::Running { step: SetupStep::MakeEnvironment, progress: 0.4, detail: crate::i18n::tr!("Making the engine environment…", "Motor ortamı hazırlanıyor…").into() });
-    make_env(paths, runner)?;
-
-    on_progress(SetupState::Running { step: SetupStep::InstallPackages, progress: 0.5, detail: crate::i18n::tr!("Installing the engine…", "Motor kuruluyor…").into() });
-    install(paths, runner, on_progress)?;
-
-    on_progress(SetupState::Running { step: SetupStep::Verify, progress: 0.95, detail: crate::i18n::tr!("Checking the engine…", "Motor denetleniyor…").into() });
-    verify(paths, runner)?;
-
-    // uv makes the env in real runs; ensure the dir so the marker always lands.
+    // The marker says this version checked this machine. A repair removes it.
+    let marker = paths.engine_env.join(".jeuvoice-ok");
     std::fs::create_dir_all(&paths.engine_env)
-        .map_err(|e| crate::i18n::trf!("The engine setup could not be finished: {e}. Close other programs and click Try again.", "Motor kurulumu tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
-    std::fs::write(paths.engine_env.join(".jeuvoice-ok"), paths.lock_hash())
-        .map_err(|e| crate::i18n::trf!("The engine setup could not be finished: {e}. Close other programs and click Try again.", "Motor kurulumu tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
+        .map_err(|e| crate::i18n::trf!("The check could not be finished: {e}. Close other programs and click Try again.", "Denetim tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
+    std::fs::write(&marker, crate::setup::state::setup_marker())
+        .map_err(|e| crate::i18n::trf!("The check could not be finished: {e}. Close other programs and click Try again.", "Denetim tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
     Ok(())
 }
 
-/// Setup needs 8 GB free; the engine takes about 5 GB.
+/// The base voice model: the four files the Rust loaders open, about 3.3 GB.
+///
+/// The step runs after the disk check, and the download checks the free space again with
+/// its own 10% margin. A complete snapshot in the cache makes no request.
+fn download_models<F>(req: &SetupRequest, on_progress: &mut F) -> Result<(), String>
+where
+    F: FnMut(SetupState),
+{
+    let model = &req.model;
+    on_progress(SetupState::Running {
+        step: SetupStep::DownloadModels,
+        progress: 0.1,
+        detail: crate::i18n::tr!("Checking the voice model…", "Ses modeli denetleniyor…").into(),
+    });
+    let mut report = |p: ModelProgress| {
+        on_progress(SetupState::Running {
+            step: SetupStep::DownloadModels,
+            progress: 0.1 + 0.88 * p.fraction(),
+            detail: download_detail(&p),
+        });
+    };
+    ensure_model_with(model.hub.as_ref(), &model.cache_root, model.env_override.as_deref(), model.token.as_deref(), &mut report)
+        .map_err(|e| crate::core_text::message(&e.to_string()))?;
+    on_progress(SetupState::Running {
+        step: SetupStep::DownloadModels,
+        progress: 0.98,
+        detail: crate::i18n::tr!("The voice model is ready.", "Ses modeli hazır.").into(),
+    });
+    Ok(())
+}
+
+/// The per-file text under the bar: the file name and its place in the download.
+fn download_detail(p: &ModelProgress) -> String {
+    let mb = |bytes: u64| (bytes as f64 / 1e6).round() as u64;
+    let file = p.file.rsplit('/').next().unwrap_or(&p.file);
+    let done = mb(p.file_bytes);
+    let total = mb(p.file_total);
+    crate::i18n::tr!(
+        "Downloading the voice model: {file}, {done} of {total} MB",
+        "Ses modeli indiriliyor: {file}, {total} MB içinde {done} MB",
+        file = file,
+        done = done,
+        total = total
+    )
+}
+
+/// Setup needs 8 GB free; the models take about 5 GB.
 fn check_disk(paths: &RuntimePaths) -> Result<(), String> {
     let (_, avail) = fs_space(&paths.data);
     if disk_too_small(avail) {
@@ -81,8 +132,8 @@ fn disk_message(data: &Path) -> String {
     crate::i18n::trf!("JeuVoice needs 8 GB of free space on {drive}. Free some space and click Try again.", "JeuVoice için {drive} üzerinde 8 GB boş alan gerekli. Yer açıp Tekrar dene'ye tıklayın.")
 }
 
-/// No NVIDIA card is not a failure: the engine runs on the CPU. Settings shows
-/// that in plain words. An old driver fails later, with the engine's message.
+/// No NVIDIA card is not a failure: Transcribe runs on the CPU, and Settings shows the
+/// voice state in plain words. The voice needs a card, so the check only warns.
 fn check_gpu(runner: &dyn CommandRunner) -> Result<(), String> {
     if cfg!(windows) {
         let args = vec![
@@ -90,139 +141,6 @@ fn check_gpu(runner: &dyn CommandRunner) -> Result<(), String> {
             "--format=csv".into(),
         ];
         let _ = runner.run("nvidia-smi", &args, &[]);
-    }
-    Ok(())
-}
-
-fn unpack_python(paths: &RuntimePaths, tar: &Path, runner: &dyn CommandRunner) -> Result<(), String> {
-    let dest = paths.data.join("python");
-    std::fs::create_dir_all(&dest).map_err(|e| crate::i18n::trf!("The Python folder could not be made: {e}", "Python klasörü oluşturulamadı: {e}"))?;
-    let args = vec![
-        "-xzf".into(),
-        tar.display().to_string(),
-        // python-build-standalone archives wrap everything in a `python/` folder.
-        "--strip-components=1".into(),
-        "-C".into(),
-        dest.display().to_string(),
-    ];
-    // Windows 10+ and macOS both ship tar.
-    runner
-        .run("tar", &args, &[])
-        .map_err(|e| crate::i18n::trf!("Python could not be unpacked: {e}. Close other programs and click Try again.", "Python açılamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
-    Ok(())
-}
-
-/// The Python inside `<data>/python`, if the archive was unpacked.
-fn bundled_python(paths: &RuntimePaths) -> Option<PathBuf> {
-    let dir = paths.data.join("python");
-    ["python.exe", "bin/python3", "bin/python"]
-        .iter()
-        .flat_map(|rel| [dir.join(rel), dir.join("python").join(rel)])
-        .find(|p| p.is_file())
-}
-
-fn make_env(paths: &RuntimePaths, runner: &dyn CommandRunner) -> Result<(), String> {
-    let python = bundled_python(paths).unwrap_or_else(|| PathBuf::from("3.12"));
-    let args = vec![
-        "venv".into(),
-        paths.engine_env.display().to_string(),
-        "--python".into(),
-        python.display().to_string(),
-    ];
-    let out = runner
-        .run(paths.uv.display().to_string().as_str(), &args, &[])
-        .map_err(|e| crate::i18n::trf!("The engine environment could not be made: {e}. Close other programs and click Try again.", "Motor ortamı hazırlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
-    if !out.status {
-        return Err(
-            crate::i18n::tr!("The engine environment could not be made. Close other programs and click Try again.", "Motor ortamı hazırlanamadı. Diğer programları kapatıp Tekrar dene'ye tıklayın.").into(),
-        );
-    }
-    Ok(())
-}
-
-fn install<F>(paths: &RuntimePaths, runner: &dyn CommandRunner, on_progress: &mut F) -> Result<(), String>
-where
-    F: FnMut(SetupState),
-{
-    let args = vec![
-        "pip".into(),
-        "install".into(),
-        "--python".into(),
-        paths.python.display().to_string(),
-        "--override".into(),
-        paths.engine_src.join("overrides.txt").display().to_string(),
-        "-r".into(),
-        paths.lock_file.display().to_string(),
-    ];
-    // The cache lives on the data drive, so an update reuses the wheels.
-    let envs = vec![
-        ("UV_CACHE_DIR".into(), paths.data.join("uv-cache").display().to_string()),
-        ("NO_COLOR".into(), "1".into()),
-    ];
-    let mut lines = 0u32;
-    let out = runner
-        .run_streaming(paths.uv.display().to_string().as_str(), &args, &envs, &mut |line| {
-            if line.contains("Downloading") || line.contains("Prepared") || line.contains("Installed") {
-                lines += 1;
-                // About 80 interesting lines for the whole install.
-                let progress = 0.5 + 0.4 * (lines as f32 / 80.0).min(1.0);
-                on_progress(SetupState::Running {
-                    step: SetupStep::InstallPackages,
-                    progress,
-                    detail: short(line),
-                });
-            }
-        })
-        .map_err(|e| crate::i18n::trf!("The engine could not be installed: {e}. Close other programs and click Try again.", "Motor kurulamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
-    if !out.status {
-        return Err(install_error(&out));
-    }
-    Ok(())
-}
-
-/// The last error line of uv, short and without a traceback. Names a locked
-/// file when `uv` does ("Access is denied").
-fn install_error(out: &RunResult) -> String {
-    let text = String::from_utf8_lossy(&out.stderr);
-    let detail = text
-        .lines()
-        .rev()
-        .map(str::trim)
-        .find(|l| {
-            let lower = l.to_ascii_lowercase();
-            lower.contains("error") || lower.contains("denied") || lower.contains("locked")
-        })
-        .map(short);
-    match detail {
-        Some(d) if !d.is_empty() => {
-            crate::i18n::trf!("The engine could not be installed: {d}. Close other programs and click Try again.", "Motor kurulamadı: {d}. Diğer programları kapatıp Tekrar dene'ye tıklayın.")
-        }
-        _ => crate::i18n::tr!("The engine could not be installed. Close other programs and click Try again.", "Motor kurulamadı. Diğer programları kapatıp Tekrar dene'ye tıklayın.").into(),
-    }
-}
-
-/// One line, at most 90 characters, for the setup screen.
-fn short(line: &str) -> String {
-    let line = line.trim();
-    let mut s: String = line.chars().take(90).collect();
-    if line.chars().count() > 90 {
-        s.push('…');
-    }
-    s
-}
-
-fn verify(paths: &RuntimePaths, runner: &dyn CommandRunner) -> Result<(), String> {
-    // Import torch and the engine, and report the device: that is what the app needs.
-    let args = vec![
-        "-c".into(),
-        "import torch, jeuvoice_engine; print('ok', 'cuda' if torch.cuda.is_available() else 'cpu')".into(),
-    ];
-    let envs = vec![("PYTHONPATH".into(), paths.engine_src.display().to_string())];
-    let out = runner
-        .run(paths.python.display().to_string().as_str(), &args, &envs)
-        .map_err(|e| crate::i18n::trf!("The engine check failed: {e}. Close other programs and click Try again.", "Motor denetimi başarısız oldu: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
-    if !out.status || !String::from_utf8_lossy(&out.stdout).contains("ok") {
-        return Err(crate::i18n::tr!("The engine could not start. Close other programs and click Try again.", "Motor başlatılamadı. Diğer programları kapatıp Tekrar dene'ye tıklayın.").into());
     }
     Ok(())
 }
@@ -283,23 +201,11 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_file_names_itself_without_a_traceback() {
-        let out = RunResult {
-            status: false,
-            stdout: Vec::new(),
-            stderr: b"Traceback (most recent call last)\n  File \"x\", line 1\nerror: failed to open C:\\x\\python.exe: Access is denied. (os error 5)\n".to_vec(),
-        };
-        let m = install_error(&out);
-        assert!(m.contains("Access is denied"), "{m}");
-        assert!(!m.contains("Traceback"), "{m}");
+    fn no_voice_models_is_one_plain_sentence() {
+        let m = no_voice_message();
+        assert!(m.contains("no voice engine"), "{m}");
+        assert!(m.contains("release build"), "{m}");
+        assert!(!m.contains("Python"), "no Python step: {m}");
         assert!(!m.contains('\n'), "one line: {m}");
-        assert!(m.contains("Try again"), "{m}");
-    }
-
-    #[test]
-    fn long_lines_fit_the_screen() {
-        let s = short(&"x".repeat(200));
-        assert_eq!(s.chars().count(), 91, "90 characters and an ellipsis");
-        assert!(s.ends_with('…'));
     }
 }

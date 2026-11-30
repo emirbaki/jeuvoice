@@ -17,7 +17,7 @@ pub enum Mode {
 }
 
 /// The decode settings of the engine (`OmniVoiceGenerationConfig`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Params {
     pub mode: Mode,
     /// The classifier-free guidance scale; 0 turns the guidance off.
@@ -128,6 +128,12 @@ fn guided_peak(c: &[f32], u: &[f32], guidance: f32, mask_id: usize, y: &mut [f32
 /// makes our product mode repeatable.
 struct Rng(u64);
 
+/// The stream for a seed. Xorshift cannot start from zero, so zero becomes one and every other
+/// seed is used as written. The earlier `seed | 1` made seeds 42 and 43 the same stream.
+fn rng_for(seed: u64) -> Rng {
+    Rng(seed.max(1))
+}
+
 impl Rng {
     fn next_u32(&mut self) -> u32 {
         let mut x = self.0;
@@ -159,6 +165,7 @@ fn sample_row_inner<F: FnMut(usize) -> f32>(
     y: &mut [f32],
     mut noise: F,
 ) -> (f32, i32) {
+    // `noise` takes a token id, as the engine's `torch.rand_like` gives one draw per token.
     let mut top = f32::NEG_INFINITY;
     for (v, slot) in y.iter_mut().enumerate() {
         *slot = (1.0 + guidance) * c[v] - guidance * u[v];
@@ -190,8 +197,8 @@ fn sample_row_inner<F: FnMut(usize) -> f32>(
     order[..keep].sort_unstable_by(|&a, &b| y[b].total_cmp(&y[a]).then(a.cmp(&b)));
     let mut best = f32::NEG_INFINITY;
     let mut at = 0i32;
-    for (i, &v) in order[..keep].iter().enumerate() {
-        let value = y[v] / temperature + noise(i);
+    for &v in &order[..keep] {
+        let value = y[v] / temperature + noise(v);
         if value > best {
             best = value;
             at = v as i32;
@@ -207,10 +214,44 @@ fn sample_row(c: &[f32], u: &[f32], guidance: f32, mask_id: usize, temperature: 
 }
 
 /// `sample_row` with a fixed noise vector. Tests use it to check the Gumbel formula without the
-/// engine's unreproducible stream. Noise has one value per kept token.
+/// engine's unreproducible stream. The noise has one value per token id, as the engine's
+/// `torch.rand_like` draws one value per token of the filtered row.
 #[doc(hidden)]
 pub fn sample_row_with_noise(c: &[f32], u: &[f32], guidance: f32, mask_id: usize, temperature: f32, y: &mut [f32], noise: &[f32]) -> (f32, i32) {
-    sample_row_inner(c, u, guidance, mask_id, temperature, y, |i| noise[i])
+    sample_row_inner(c, u, guidance, mask_id, temperature, y, |v| noise[v])
+}
+
+/// The flat indices of the `k` masked pairs with the best score, best first. A tie goes to the
+/// lower flat index, so the choice is repeatable. The flat index is `codebook * len + position`,
+/// as in the engine's `scores.flatten()`. `masked[i]` says that pair `i` still has no token.
+///
+/// The decode uses this for the positions of one step, and the parity harness uses it to hold
+/// the noise fixed.
+pub fn pick_positions(scores: &[f32], masked: &[bool], k: usize) -> Vec<usize> {
+    assert_eq!(scores.len(), masked.len(), "pick_positions: the mask must cover the scores");
+    let mut candidates: Vec<usize> = (0..scores.len()).filter(|&i| masked[i]).collect();
+    let k = k.min(candidates.len());
+    if k == 0 {
+        return Vec::new();
+    }
+    candidates.select_nth_unstable_by(k - 1, |&a, &b| scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
+    candidates.truncate(k);
+    candidates.sort_unstable_by(|&a, &b| scores[b].total_cmp(&scores[a]).then(a.cmp(&b)));
+    candidates
+}
+
+/// The step's position choice with the Gumbel noise given by the caller: every pair gets
+/// `score / temperature + noise`, then only the masked pairs compete, as in the engine's
+/// `_gumbel_sample` and `masked_fill_`. The engine draws the noise for the whole tensor, so the
+/// noise is indexed by the flat pair index.
+pub fn select_positions_with_noise(scores: &[f32], masked: &[bool], temperature: f32, k: usize, noise: &[f32]) -> Vec<usize> {
+    assert_eq!(scores.len(), noise.len(), "select_positions_with_noise: one noise value per pair");
+    let noised: Vec<f32> = scores
+        .iter()
+        .zip(noise)
+        .map(|(&s, &n)| if temperature > 0.0 { s / temperature + n } else { s })
+        .collect();
+    pick_positions(&noised, masked, k)
 }
 #[cfg(feature = "cuda-kernels")]
 pub use gpu::decode;
@@ -218,6 +259,8 @@ pub use gpu::decode;
 #[cfg(feature = "cuda-kernels")]
 mod gpu {
     use super::*;
+    use std::sync::atomic::Ordering;
+
     use crate::{Result, TtsError};
     use jeuvoice_gpu::blas::Blas;
     use jeuvoice_gpu::ops::product_topk;
@@ -233,6 +276,10 @@ mod gpu {
 
     /// Runs the masked decode. `layout` is the step-0 sequence of the conditioned row: the
     /// style, the text and the prompt, with the target frames masked.
+    ///
+    /// `cancel` stops the decode at the start of a step, so the call ends within one step
+    /// (about 100 ms) and returns [`TtsError::Cancelled`]. The tokens of a stopped decode are
+    /// not used.
     #[allow(clippy::too_many_arguments)]
     pub fn decode(
         w: &OmniVoiceWeights,
@@ -244,6 +291,7 @@ mod gpu {
         target_len: usize,
         params: &Params,
         progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<Tokens> {
         if params.num_step == 0 {
             return Err(TtsError::Render("the decode needs at least one step".into()));
@@ -275,7 +323,7 @@ mod gpu {
 
         let counts = schedule(target_len, codebooks, params);
         let width = w.act.logits.shape()[1];
-        let mut rng = Rng(params.seed | 1);
+        let mut rng = rng_for(params.seed);
         let mut scores = vec![f32::NEG_INFINITY; codebooks * target_len];
         let mut picks = vec![0i32; codebooks * target_len];
         let target = prefix + prompt_len;
@@ -326,6 +374,11 @@ mod gpu {
         let uncond_graph = &graphs[&target_len];
 
         for step in 0..params.num_step {
+            // A cancel check at the start of a step keeps the stop inside one step: the work
+            // of a step is one forward pass of about 100 ms, so a render can stop at once.
+            if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                return Err(TtsError::Cancelled);
+            }
             // A step with nothing to unmask needs no pass: the schedule is monotone, so the
             // only work left for it is the progress report.
             if counts[step] == 0 {
@@ -451,15 +504,9 @@ mod gpu {
                 }
             }
             // 4. The `k` most confident positions among the still masked ones.
-            let mut candidates: Vec<usize> = (0..codebooks * target_len).filter(|&i| tokens[i] == mask_id as i32).collect();
-            let k = counts[step].min(candidates.len());
-            if k > 0 {
-                candidates.select_nth_unstable_by(k - 1, |&a, &b| {
-                    scores[b].total_cmp(&scores[a]).then(a.cmp(&b))
-                });
-                for &index in &candidates[..k] {
-                    tokens[index] = picks[index];
-                }
+            let masked: Vec<bool> = tokens.iter().map(|&t| t == mask_id as i32).collect();
+            for index in pick_positions(&scores, &masked, counts[step]) {
+                tokens[index] = picks[index];
             }
             progress(step, params.num_step);
         }
@@ -551,5 +598,43 @@ mod tests {
             assert_eq!(a.gumbel(), b.gumbel(), "draw {draw}");
         }
         assert!(Rng(1).gumbel().is_finite());
+    }
+
+    #[test]
+    fn neighbouring_seeds_do_not_collapse() {
+        // `seed | 1` made 42 and 43 the same stream, so the product mode offered 6 draws
+        // instead of 9 on three seeds.
+        let mut a = rng_for(42);
+        let mut b = rng_for(43);
+        let first: Vec<f32> = (0..4).map(|_| a.gumbel()).collect();
+        let second: Vec<f32> = (0..4).map(|_| b.gumbel()).collect();
+        assert_ne!(first, second, "seed 42 and seed 43 must not share a stream");
+        assert!(rng_for(0).gumbel().is_finite(), "a zero seed still starts xorshift");
+        assert!(rng_for(1).gumbel().is_finite());
+    }
+
+    #[test]
+    fn the_position_order_follows_the_noised_score() {
+        let scores = [0.0f32, 2.0, 1.0, 3.0];
+        assert_eq!(pick_positions(&scores, &[true; 4], 2), vec![3, 1]);
+        // The temperature scales the score before the noise arrives, as in `_gumbel_sample`.
+        let noise = [0.0f32; 4];
+        assert_eq!(select_positions_with_noise(&scores, &[true; 4], 5.0, 4, &noise), vec![3, 1, 2, 0]);
+    }
+
+    #[test]
+    fn a_position_tie_goes_to_the_lower_flat_index() {
+        assert_eq!(pick_positions(&[1.0f32; 4], &[true; 4], 2), vec![0, 1]);
+        // An unmasked pair never competes, even when its score is the highest.
+        assert_eq!(pick_positions(&[9.0f32, 1.0, 2.0, 0.0], &[false, true, true, true], 2), vec![2, 1]);
+    }
+
+    #[test]
+    fn the_position_noise_is_indexed_by_the_flat_pair() {
+        let noise = [0.1f32, 0.0, 0.9, 0.2];
+        assert_eq!(select_positions_with_noise(&[0.0f32; 4], &[true; 4], 1.0, 2, &noise), vec![2, 3]);
+        // A zero temperature keeps the plain order and ignores the noise.
+        let scores = [0.0f32, 1.0, 2.0, 3.0];
+        assert_eq!(select_positions_with_noise(&scores, &[true; 4], 0.0, 2, &noise), vec![3, 2]);
     }
 }

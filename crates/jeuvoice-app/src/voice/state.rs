@@ -63,6 +63,8 @@ enum VoiceEvent {
     Done(Box<VoiceDone>),
     TakesDone(Vec<(usize, Take)>),
     Failed(String),
+    /// The user stopped the render. The parts finished before the stop stay on disk.
+    Stopped,
     Notice(String),
 }
 
@@ -249,6 +251,7 @@ impl VoiceTab {
         let preset_dir = self.deps.presets_dir.join(&preset.name);
         let ref_audio =
             preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        let ref_prompt = preset.ref_prompt.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
         if project_fresh(&self.project, &script) {
             self.project = Some(Project {
                 version: 1,
@@ -277,7 +280,7 @@ impl VoiceTab {
         };
         self.status = VoiceStatus::Working(crate::i18n::tr!("Starting…", "Başlıyor…").into());
         std::thread::spawn(move || {
-            run_generate(api, transcriber, preset, store, worker_settings, ref_audio, project, projects_dir, language, use_gpu, say);
+            run_generate(api, transcriber, preset, store, worker_settings, ref_audio, ref_prompt, project, projects_dir, language, use_gpu, say);
         });
     }
 
@@ -480,6 +483,7 @@ impl VoiceTab {
         let preset_dir = self.deps.presets_dir.join(&preset.name);
         let ref_audio =
             preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        let ref_prompt = preset.ref_prompt.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
         // Sync terms and render (the Advanced panel may have changed them).
         let mut project = project;
         if let Err(e) = self.read_advanced(&mut project) {
@@ -501,7 +505,7 @@ impl VoiceTab {
         self.status = VoiceStatus::Working(crate::i18n::tr!("Retaking…", "Yeniden çekiliyor…").into());
         self.active_para = regions.first().map(|&(p, _)| p);
         std::thread::spawn(move || {
-            run_retakes(api, transcriber, preset, store, worker_settings, ref_audio, project, projects_dir, regions, language, use_gpu, say);
+            run_retakes(api, transcriber, preset, store, worker_settings, ref_audio, ref_prompt, project, projects_dir, regions, language, use_gpu, say);
         });
     }
 
@@ -896,6 +900,16 @@ impl VoiceTab {
                     self.status = VoiceStatus::Ready;
                 }
                 VoiceEvent::Failed(e) => self.status = VoiceStatus::Failed(e),
+                VoiceEvent::Stopped => {
+                    self.status = VoiceStatus::Ready;
+                    self.notice = Some(
+                        crate::i18n::tr!(
+                            "The render stopped. The finished parts are kept.",
+                            "Seslendirme durdu. Tamamlanan bölümler korundu."
+                        )
+                        .into(),
+                    );
+                }
                 VoiceEvent::Notice(n) => self.notice = Some(n),
             }
         }
@@ -1022,6 +1036,7 @@ fn run_generate(
     store: Arc<dyn TokenStore>,
     settings: Settings,
     ref_audio: Option<String>,
+    ref_prompt: Option<String>,
     mut project: Project,
     projects_dir: PathBuf,
     language: String,
@@ -1030,6 +1045,10 @@ fn run_generate(
 ) {
     let fail = |e: String| say(VoiceEvent::Failed(e));
     say(VoiceEvent::Progress(crate::i18n::tr!("Preparing the voice model…", "Ses modeli hazırlanıyor…").into()));
+    // The encoder and the main model share the card.
+    if let Err(e) = crate::services::clone_prompt::release() {
+        return fail(e);
+    }
     let adapter_dir = match resolved_adapter(&api, &preset, &settings, store.as_ref()) {
         Ok(dir) => dir,
         Err(e) => return fail(e),
@@ -1039,7 +1058,7 @@ fn run_generate(
         Ok(job) => job,
         Err(e) => return fail(e.to_string()),
     };
-    if !wait_job(&api, &load, Duration::from_secs(600)) {
+    if wait_job(&api, &load, Duration::from_secs(600)) != JobEnd::Done {
         return fail(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
     }
     let render = project.render.clone();
@@ -1053,6 +1072,7 @@ fn run_generate(
     };
     wire.guidance = render.guidance;
     wire.ref_audio = ref_audio;
+    wire.ref_prompt = ref_prompt;
     wire.ref_text = preset.ref_text.clone();
     let req = jeuvoice_engine_client::RenderRequest {
         script: project.script.clone(),
@@ -1067,8 +1087,15 @@ fn run_generate(
         Ok(job) => job,
         Err(e) => return fail(e.to_string()),
     };
-    if !wait_job(&api, &render_job, Duration::from_secs(1800)) {
-        return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+    match wait_job(&api, &render_job, Duration::from_secs(1800)) {
+        JobEnd::Done => {}
+        JobEnd::Cancelled => {
+            // The parts finished before the stop are on disk. Keep the project as it is.
+            return say(VoiceEvent::Stopped);
+        }
+        JobEnd::Failed => {
+            return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+        }
     }
     let result = match api.job(&render_job).ok().and_then(|s| s.render_result()) {
         Some(r) => r,
@@ -1153,6 +1180,7 @@ fn run_retakes(
     store: Arc<dyn TokenStore>,
     settings: Settings,
     ref_audio: Option<String>,
+    ref_prompt: Option<String>,
     project: Project,
     projects_dir: PathBuf,
     regions: Vec<(usize, (f64, f64))>,
@@ -1162,6 +1190,10 @@ fn run_retakes(
 ) {
     let fail = |e: String| say(VoiceEvent::Failed(e));
     say(VoiceEvent::Progress(crate::i18n::tr!("Preparing the voice model…", "Ses modeli hazırlanıyor…").into()));
+    // The encoder and the main model share the card.
+    if let Err(e) = crate::services::clone_prompt::release() {
+        return fail(e);
+    }
     let adapter_dir = match resolved_adapter(&api, &preset, &settings, store.as_ref()) {
         Ok(dir) => dir,
         Err(e) => return fail(e),
@@ -1171,7 +1203,7 @@ fn run_retakes(
         Ok(job) => job,
         Err(e) => return fail(e.to_string()),
     };
-    if !wait_job(&api, &load, Duration::from_secs(600)) {
+    if wait_job(&api, &load, Duration::from_secs(600)) != JobEnd::Done {
         return fail(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
     }
     let audio_dir = projects_dir.join(&project.name).join(TAKE_PREFIX);
@@ -1194,6 +1226,7 @@ fn run_retakes(
             };
             wire.guidance = ov.guidance.unwrap_or(project.render.guidance);
             wire.ref_audio = ref_audio.clone();
+            wire.ref_prompt = ref_prompt.clone();
             wire.ref_text = preset.ref_text.clone();
             let req = jeuvoice_engine_client::RenderRequest {
                 script: project.script.clone(),
@@ -1211,8 +1244,17 @@ fn run_retakes(
                 Ok(job) => job,
                 Err(e) => return fail(e.to_string()),
             };
-            if !wait_job(&api, &job, Duration::from_secs(1800)) {
-                return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+            match wait_job(&api, &job, Duration::from_secs(1800)) {
+                JobEnd::Done => {}
+                JobEnd::Cancelled => {
+                    if !done.is_empty() {
+                        say(VoiceEvent::TakesDone(done));
+                    }
+                    return say(VoiceEvent::Stopped);
+                }
+                JobEnd::Failed => {
+                    return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+                }
             }
             let result = match api.job(&job).ok().and_then(|s| s.render_result()) {
                 Some(r) => r,
@@ -1279,8 +1321,16 @@ fn run_retakes(
     say(VoiceEvent::TakesDone(done));
 }
 
-/// Wait for an engine job. `false` when it fails or is cancelled.
-pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration) -> bool {
+/// How a waited engine job ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum JobEnd {
+    Done,
+    Cancelled,
+    Failed,
+}
+
+/// Wait for an engine job and say how it ended.
+pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration) -> JobEnd {
     let start = std::time::Instant::now();
     let mut read_errors = 0;
     loop {
@@ -1288,8 +1338,9 @@ pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration)
             Ok(s) => {
                 read_errors = 0;
                 match s.state {
-                    jeuvoice_engine_client::JobState::Done => return true,
-                    jeuvoice_engine_client::JobState::Failed | jeuvoice_engine_client::JobState::Cancelled => return false,
+                    jeuvoice_engine_client::JobState::Done => return JobEnd::Done,
+                    jeuvoice_engine_client::JobState::Cancelled => return JobEnd::Cancelled,
+                    jeuvoice_engine_client::JobState::Failed => return JobEnd::Failed,
                     _ => {}
                 }
             }
@@ -1297,12 +1348,12 @@ pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration)
             Err(_) => {
                 read_errors += 1;
                 if read_errors >= 5 {
-                    return false;
+                    return JobEnd::Failed;
                 }
             }
         }
         if start.elapsed() >= timeout {
-            return false;
+            return JobEnd::Failed;
         }
         std::thread::sleep(Duration::from_millis(500));
     }

@@ -1250,3 +1250,823 @@ Decode now captures one graph per forward shape and replays them after each inpu
 Sampling stays on the host. `inputs::check` still runs at every step before the upload. Capture needs `valid = None`, which is the production path. The real decode keeps 214 frames and the same token shares. The quality gate passes with cond argmax 98.7%, 97.7% and 99.0%. With the cache warm, s1 takes 2.04 s, down from 2.09 s.
 
 The other option was measured and rejected. Streaming V from global memory removed the V tile from shared memory and built each B fragment from two 2-byte global loads. Shared fell from 8704 to 4352 bytes, but registers rose from 164 to 176, so only two blocks fit per SM instead of three. The bench gave 380 us at `t = 486` and 112 us at `t = 214`, worse than 270 and 89. The scattered loads and the lost block cost more than the shared memory saving. Lesson 13 records the result. No flash work remains open.
+
+### Phase 3, Task 1: audio decoder fixtures (2026-11-26)
+
+Phase 3 turns the Phase 2 `[8, T]` tokens into a 24 kHz waveform. The plan is `docs/superpowers/plans/2026-11-26-rust-cuda-phase3-audio-decoder.md`. Work happens on branch `rust-cuda-phase3`.
+
+The authoritative source is the installed `transformers` model code, not the plan prose. `HiggsAudioV2TokenizerModel.decode` (L564–590) sums eight `project_out(codebook[id])` results, applies `fc2`, then runs a DAC decoder with five upsampling blocks. The engine changes every transposed-conv `output_padding` to `stride % 2` and replaces the final tanh with identity (`modeling_higgs_audio_v2_tokenizer.py` L476–488). The lengths multiply to 960 samples per frame, so 25 frames per second gives 24000 Hz.
+
+The reference tool `tools/reference/audio_decoder_reference.py` reads the 805 MB `audio_tokenizer/model.safetensors` and the Phase 2 s1 token fixture. It writes two 398 MB safetensors files with tokens, RVQ, fc2, conv1, every block and residual unit, snake1, conv2 and the final waveform. The fp32 file is the reference.
+
+A measured finding changes the quality plan. The engine keeps the tokenizer on the CPU in fp32 (`omnivoice_backend.py` L35–36). A diagnostic fp16 run overflows in the snake activation, and every output from the first decoder block onward is NaN. There is no engine fp16 floor for the waveform, so the Rust decoder will be compared with the engine fp32 output.
+
+The 805 MB checkpoint holds 527 tensors, but decode needs only the 8 quantizers, `fc2` and `acoustic_decoder`. In f16 those weights are about 40 MB, so both model arenas fit on the 4 GB card.
+
+### Phase 3, Task 2: decoder weights (2026-11-26)
+
+`audio_weights.rs` now loads exactly 136 tensors into one arena. Matrices and convolutions go in as F16. Snake alphas stay F32, because they scale the sine term and a small rounding there changes the whole waveform. The loader checks every dtype and shape before it allocates the arena, so a broken checkpoint is an error and not a quiet change in the sound.
+
+The real test failed first on the `conv1` shape. I had planned `[1024, 1024, 7]`; the file holds `[1024, 256, 7]`, with 256 channels from `fc2`. After the fix the test loads 43.1 MB in 0.13 s and checks one exact F16 weight and one exact F32 alpha against the file.
+
+### Phase 3, Task 3: RVQ and fc2 (2026-11-26)
+
+The eight quantizers fold into one gather and two GEMMs. At load, the eight codebook tables are concatenated into `rvq_embed [8192, 64]`, the eight projection matrices into `rvq_weight [1024, 512]`, and their biases are summed in F32 into `rvq_bias [1024]`. One gather fills `[512, t]`. Two plain `Op::N` GEMMs produce `[1024, t]` and `[256, t]`, and a row-bias kernel adds the bias per channel. Keeping every GEMM operand in `Op::N` removed a transpose flag that made an early version wrong.
+
+The real test failed twice before it passed. The first failure was the GEMM orientation: a `Op::T` on the gathered operand wrote a time-major result into a channel-major tensor. The second was the comparison itself. The reference tool saves `rvq` from a non-contiguous transpose view, so its flat data is position-major, while `fc2` is contiguous and channel-major. The test now names that difference and compares with the right indexing.
+
+Measured against the s1 fixture: RVQ max abs 0.0075, mean 0.0006, against engine fp16 max 0.0149. `fc2` max abs 0.065, mean 0.0042, against engine fp16 max 0.0378. The bound is twice the engine fp16 error plus 1e-3, so both pass.
+
+New bench rows at `t = 214`: `rvq_gather_f16` 20.6 us at 21.3 GB/s (11%), `bias_add_rows_f16` 21.8 us at 40.2 GB/s (21%). PTX: 22 and 16 registers, no spills and no barriers. Both kernels are memory bound and small next to the GEMMs.
+
+### Phase 3, Task 4: Snake activation (2026-11-26)
+
+The new `snake_f16` kernel applies `x + (alpha + 1e-9)^-1 · sin(alpha·x)^2` with F32 math on F16 data. Alpha is F32 and per channel. The test caught a wrong argument on the first bench run: I passed the total element count as the column count, so the alpha index ran out of bounds. It also caught the alpha layout, which is per row in a channels-first decoder tensor.
+
+Bench at `[32, 205440]`:
+
+| Version | Time | Rate |
+|---|---|---|
+| `libm::sinf`, `usize` division | 252.2 us | 104.3 GB/s (54%) |
+| `sin_approx_f32` | 219.5 us | 119.8 GB/s (62%) |
+| `u32` division | 195.4 us | 134.6 GB/s (70%) |
+| cached magic division | **176.1 us** | **149.3 GB/s (78%)** |
+
+A trap in the last step: building `FastDiv` on every call turned the event time into 31 ms, because the host checked 6.5 million indices between the two GPU events. The cached `fast_div` helper fixes it. Lesson 14 records all four numbers and the PTX checks, and the lesson index lists it.
+
+### Phase 3, Task 5: decoder convolutions, part one (2026-11-26)
+
+The decoder needs two shapes that the Phase 2 kernels do not cover. `conv1d_im2col_k7_f16` builds `[cin·7, t]` from `[cin, t]` with `pad = 3·dilation`, and `conv_transpose_scatter_f16` places `[cin, t]` into `[cin·2s, t·s]` at output index `t·s + k - pad`. A 3-D grid gives each thread a channel, a kernel offset and a position, so neither kernel needs integer division. A copy kernel and a cross-arena `bias_add_rows` complete the set.
+
+The transposed-conv rule was checked against PyTorch before the kernel was written. For `s` in 8, 5, 4, 2 and 3, with `pad = ceil(s/2)` and `output_padding = s % 2`, a source at `t` contributes to outputs `t·s - pad` through `t·s - pad + 2s - 1`, clipped to `0..t·s`. The extra output padding only changes the final length. Both kernels have CPU-reference tests at small shapes.
+
+Bench at the first block shape: im2col 31.2 us at 196.8 GB/s, transposed scatter 701.6 us at 159.9 GB/s. The scatter is the expensive one because it writes a matrix 16 times the size of its input and must zero it first.
+
+### Phase 3, Tasks 5 and 6: the full decoder (2026-11-26)
+
+`decode_wave` now runs RVQ, `fc2`, the first k7 convolution, five upsampling blocks with three residual units each, the final Snake and the k7 output convolution. Each stage owns a small arena sized to its real shape. A stage output crosses to the next arena as an F16 host vector; the largest is about 1 MB. The whole decode of 214 frames takes 0.36 s.
+
+Two errors were found before the waveform matched. The first was the residual buffer: the unit input and its output shared a tensor, so the residual add doubled the input. Two alternating buffers fix it. The second was the `ConvTranspose1d` weight layout. PyTorch stores it as `[in, out, k]`, unlike `Conv1d`'s `[out, in, k]`. The loader now derives a transposed weight per block. Before that fix the waveform had zero correlation with the reference; after it the correlation is 1.0000.
+
+Against the engine fp32 fixture: max abs 0.0037, mean 0.00009, reference peak 0.96. That is under 1% of the peak. RVQ and fc2 keep their earlier bounds. The engine fp16 decoder is NaN, so fp32 is the only comparison.
+
+### Phase 3, Task 7: WAV output (2026-11-26)
+
+`post_process` now normalises the peak to 0.5, fades 0.1 s at both edges and pads 0.1 s of silence on each side. A pure test checks the padding, the fade start and the peak. The engine's `remove_silence` step is not ported yet. It needs pydub's threshold segmentation, and a threshold trim would change the length of the output.
+
+`examples/render_wav.rs` reads the little-endian i32 token file that `render_tokens` writes, decodes it, post-processes it and writes a 16-bit 24 kHz mono WAV. A full run on the s1 fixture token file produced 210240 samples, 8.76 s, in 0.32 s of decode time. The app-facing contract stays the same: the Voice tab already reads 24 kHz part WAVs.
+
+### Phase 4, Task 1: encoder fixtures (2026-11-26)
+
+Phase 4 replaces the prompt-token fixture with a Rust encoder. The plan is `docs/superpowers/plans/2026-11-26-rust-cuda-phase4-clone-encoder.md`. Work happens on branch `rust-cuda-phase4`.
+
+`tools/reference/audio_encoder_reference.py` follows `create_voice_clone_prompt` on `prompt8.wav`: load at 24 kHz, RMS check, silence trim and crop to 186 whole frames of 960 samples. It calls `HiggsAudioV2TokenizerModel.encode` with hooks and writes `s1.encoder.f32.safetensors`: the 24 kHz waveform, HuBERT mean features, `encoder_semantic`, `acoustic_encoder`, `fc` and the 8 codebook ids. The ids equal the `prompt_tokens` of the Phase 2 npz files, so the reference path is the one the engine uses.
+
+The first tool run failed because I called HuBERT a second time on features that `_extract_semantic_features` had already produced. The helper runs HuBERT, averages the 13 hidden states and downsamples by 2. A diagnostic fp16 CUDA run hit a dtype mismatch between F32 input and F16 HuBERT weights. There is no fp16 encoder fixture; fp32 is the only reference, as in Phase 3.
+
+### Phase 4, Task 2: encoder weights (2026-11-26)
+
+`audio_encode_weights.rs` loads 351 encoder tensors plus one derived tensor. Matrices and convolutions are F16; norm scales and Snake alphas stay F32. The load takes 0.76 s and 333.6 MB.
+
+The position convolution stores weight norm as `original0` and `original1`. `torch._weight_norm(v, g, 2)` normalises over the first two dimensions and keeps one scale per kernel position. A PyTorch probe gave the exact folded values; the Rust fold matches them within 2e-5.
+
+Three shape errors appeared before the load passed. The block Snake used the output channel count instead of the input count. Residual units in the DAC encoder run at the block input width, not the output width. The final `conv2.bias` has 256 values, not 2048. Each error named the tensor in the test output.
+
+### Phase 4, Task 3: HuBERT feature kernels (2026-11-26)
+
+The HuBERT feature extractor uses Conv1d layers with no padding. The seven kernel sizes are 10, 3, 3, 3, 3, 2, 2 and the strides are 5, 2, 2, 2, 2, 2, 2. Starting from 119360 samples at 16 kHz, the output length is 372, which matches the fixture. The first layer applies GroupNorm with one group per channel and GELU; the other six apply GELU only.
+
+Two new kernels cover those shapes. `conv1d_im2col_gen_f16` takes kernel size, stride, padding and dilation as arguments and builds `[cin·k, tout]` with a 3-D grid. `groupnorm_gelu_f16` gives one 256-thread block to each channel, reduces the time axis with two warp reductions, and applies the affine values and GELU in F32. A local `[f32; 512]` array would have spilled to local memory, so the two reductions use shared memory.
+
+Both have CPU f64 tests. Bench at the first layer: im2col 10.1 us at 94.2 GB/s, GroupNorm and GELU 497.6 us at 98.2 GB/s.
+
+Task 4 adds the position convolution and a first assembly of the twelve transformer layers. The position convolution is a grouped convolution with 16 groups, so one output channel sums 48 input channels over 128 kernel positions. The first CPU test compared a raw convolution with a GELU output; adding GELU to the reference made it pass. The fixture comparison also used the wrong flat index: the saved tap is channel-major, not position-major. After both fixes the position convolution matches within 5% of the signal peak.
+
+The twelve-layer assembly is not done. A per-column bias kernel passed the wrong column count and produced values above 3000; that is fixed. A single linear layer now matches PyTorch exactly. The full stack still differs from the layer taps, so its test is marked WIP and only prints the error. The semantic and acoustic feature stages and the RVQ encoder come after this.
+
+### Phase 4, Task 4 fixed: the HuBERT layer order (2026-11-26)
+
+The earlier claim that F16 precision caused the divergence was wrong. A supervisor review found four defects. The first one explained almost all of the error.
+
+1. **Post-norm order.** The config has `do_stable_layer_norm: false`. HuBERT then runs the attention on the residual stream, adds the result, applies `layer_norm`, runs the FFN, adds the result and applies `final_layer_norm`. The code did the Whisper pre-norm order: a LayerNorm before each sub-layer and none after the residual add. That left the residual stream unnormalised, so the values grew through the layers.
+2. **Position-conv bias.** `nn.Conv1d` has a bias, and the checkpoint stores it. The kernel did not add it. The bias goes in before the GELU.
+3. **GELU form.** HuBERT uses `nn.GELU`, the exact erf form. Two kernels used the tanh approximation. Both now call the device `gelu`.
+4. **Fixture layout.** `numpy_of` used `astype` on transposed views, so some saved keys were in memory order while the header kept the logical shape. `np.ascontiguousarray` fixes it.
+
+Error against the fp32 fixture, before and after the four fixes. Values are the maximum absolute difference, with the signal peak in brackets.
+
+| Key | Before | After | Engine fp16 |
+|---|---|---|---|
+| `hubert_initial_norm` | 0.0029 | 0.0029 (4.03) | 0.0031 |
+| `hubert_pos_conv` | 0.4105 | 0.0040 (11.40) | 0.0081 |
+| `hubert_l0_attention` | 1.4875 | 0.0008 (1.11) | — |
+| `hubert_l0_inter` | large | 0.0086 (10.46) | — |
+| `hubert_l0_out` | large | 0.0099 (13.40) | — |
+| `hubert_layer_00` | above 3000 | 0.0052 (4.53) | 0.0048 |
+| `hubert_layer_11` | above 3000 | 0.0736 (9.33) | 0.0900 |
+
+The last column is the tokenizer's own HuBERT encoder run in fp16 on `hubert_input`, on the GPU, with the same keys. Our F16 path is at or below the engine's own fp16 error at every stage. Layer 11 is slightly better: 0.79% of the peak against the engine's 0.96%.
+
+Consequence: do not convert HuBERT to F32. Keep F16 data with F32 accumulation. The test bound is 2% of the peak, about twice the engine fp16 level. The HuBERT test now checks the stages in order and names the first wrong one.
+
+The position convolution is slow: 12.0 ms at the encoder shape, 0.3 TF/s (2% of the tensor limit). It is a scalar kernel with no shared-memory reuse over 48 × 128 terms. A follow-up can stage K in shared memory or use the im2col plus GEMM path. This is a speed item, not a correctness item.
+
+### Phase 4, Tasks 5 to 7: the rest of the encoder (2026-11-26)
+
+`hubert_features` runs the seven feature convs, GroupNorm on the first, GELU on all, then LayerNorm and the 512→768 projection. `hubert_encoder` now also returns the semantic features: the mean of the 13 hidden states in F32, every second frame. `encoder_semantic` runs the ELU residual blocks and the stride-1 downsample conv. `acoustic_encoder` runs the DAC encoder: conv1, five blocks with residual units and Snake, and the final k3 conv. `fc` concatenates acoustic then semantic and projects to 1024. `rvq_encode` runs the eight quantizers with a nearest-code kernel.
+
+New kernels and ops: `elu_f16`, `gelu_f16`, `nearest_code_f16`. The codebook and `project_out` tensors joined the encoder loader.
+
+Errors against the fp32 fixture:
+
+| Stage | Max error | Peak | Share |
+|---|---|---|---|
+| HuBERT features | 0.0388 | 8.73 | 0.44% |
+| Semantic features | 0.0116 | 4.97 | 0.23% |
+| `encoder_semantic` | 0.0076 | 7.17 | 0.11% |
+| `acoustic_encoder` | 0.2645 | 11.55 | 2.3% |
+| `fc` | 0.0130 | 19.64 | 0.07% |
+| RVQ on fixture `fc` | — | — | 1486/1488 ids (99.87%) |
+| End to end | — | — | 1327/1488 ids (89.18%) |
+
+The acoustic encoder is the weak stage. Its output correlates with the reference at 0.99987, so it is precision, not a logic error. The DAC path has more Snake layers with small alphas than the decoder, and F16 rounding there changes the nearest code. The isolated test shows the split: the acoustic path alone keeps 89.45% of the codes, the semantic path alone keeps 99.87%.
+
+The engine's own fp16 acoustic encoder is NaN, so there is no fp16 floor. Exact prompt codes need an F32 acoustic path or a Snake that keeps F32 through the residual adds. That is the follow-up. Today the Rust encoder produces 89.2% of the fixture ids, and the semantic half is exact enough to reach 99.87% when the acoustic features are given.
+
+### Phase 4, the F32 acoustic path (2026-11-26)
+
+The DAC acoustic encoder now runs in F32. `stays_f32` keeps every `acoustic_encoder.*` tensor in F32, so the whole path holds its own precision and rounds only once, when `fc` takes the features as F16.
+
+Three kernels came with it: `conv1d_im2col_gen_f32`, `snake_f32` and `bias_add_rows_f32`. The first Snake version ran on the host with an f64 sine. That loop cost 2.4 s on its own, so the Snake moved to the GPU.
+
+| Path | Max error | Peak | End-to-end ids | Time |
+|---|---|---|---|---|
+| F16 acoustic | 0.2645 | 11.55 | 1327/1488 (89.18%) | 0.72 s |
+| F32 acoustic, host Snake | 0.000064 | 11.55 | — | 2.93 s |
+| F32 acoustic, GPU Snake | 0.000095 | 11.55 | 1486/1488 (99.87%) | 1.32 s |
+
+The two remaining flips are near ties in the RVQ distance, the same two that a run on the fixture `fc` gives. The acoustic stage is no longer the weak link.
+
+`gpu-bench` rows: `conv1d_im2col_gen_f32` 40.0 us (74% of the memory limit), `snake_f32` 505.6 us (94%), `bias_add_rows_f32` 506.3 us (94%).
+
+The remaining 1.3 s is mostly PCIe traffic: each op uploads its input and downloads its output, about 45 MB each way at the first block. Keeping the DAC tensors on the device between ops is the next speed item. It does not change the ids.
+
+### Phase 4, the WAV front end (2026-11-26)
+
+`encode_prompt` now takes a raw WAV and reproduces the engine's prompt ids exactly: 1488 of 1488 on `prompt8.wav`, a 48 kHz 8 second clip.
+
+The resampler: `jeuvoice_core::audio::resample_sinc` repeats torchaudio's default kernel, `sinc_interp_hann` with width 6 and rolloff 0.99. On the fixture waveform it matches the engine's 16 kHz signal to 2.4e-7. The rubato FFT resampler stays for the rest of the app, because it is faster and the small filter difference does not matter where it is used. For the encoder it matters: 5.5% of the ids move.
+
+The preparation: `audio_prep::prepare_wave` repeats the engine's steps. It scales a quiet clip to an RMS of 0.1, runs pydub's silence removal, then cuts the tail to whole 960-sample hops. The silence settings are 200 ms in the middle, 100 ms of lead and 200 ms of trail at the edges, a threshold of -50 dBFS and a 10 ms seek step. pydub works on 16-bit samples, so the port quantizes the same way. On `prompt8.wav` the prepared clip equals the fixture at 178543 of 178560 samples; the other 17 are one 16-bit step apart.
+
+| Step | Result |
+|---|---|
+| Windowed-sinc resampler against torchaudio | 2.4e-7 maximum error |
+| Prepared clip against the fixture | 17 of 178560 samples one LSB apart |
+| Prompt ids from the WAV | 1488/1488 (100%) |
+
+The two plain tests of `audio_prep` cover a silent clip, whole hops, the edge margin and the RMS scale.
+
+### Phase 4, variable length (2026-11-26)
+
+The encoder no longer has one fixed length. `Buffers::plan` takes the frame count, and `hubert_encoder`, `encoder_semantic`, `fc` and `rvq_encode` derive it from the input length. The test audio is now two clips: `prompt8.wav` and `prompt5.wav`, the first five seconds of it. The reference tool takes the prompt and output paths as arguments, so it wrote `s5.encoder.f32.safetensors` for the short one.
+
+| Clip | Frames | HuBERT steps | Stage errors | Ids |
+|---|---|---|---|---|
+| 8 s | 186 | 372 | hubert 0.0388/8.73, acoustic 0.0001/11.55 | 1488/1488 |
+| 5 s | 111 | 222 | hubert 0.0347/8.91, semantic 0.0190/7.00, acoustic 0.0038/11.55 | 882/888 (99.32%) |
+
+The six flips on the short clip sit on near ties in the codebook distance. The acoustic number includes the F16 step into `fc`.
+
+A 24 second clip, made by tiling `prompt8.wav` three times, gives 558 frames in 2.96 s and peaks at 1269 MB of video memory against an idle 366 MB, so about 900 MB.
+
+The memory grows with the length. The first DAC block builds an im2col buffer of 7 × 64 × 24000 × 4 B per second, 43 MB per second of audio, and the HuBERT attention scratch is 12 × T² F16. On the 4 GB card a reference clip of about 40 s is the ceiling. The app should keep clone prompts short, and a windowed DAC convolution is the fix if it does not.
+
+### Phase 4, the app wiring (2026-11-26)
+
+The clone prompt no longer comes from the Python tokenizer. The app computes it with the Rust encoder and passes the file to the engine.
+
+The chain:
+
+1. `preset_file::ClonePrompt` writes `JVPR | version | codes | frames | rms | text_len | text | ids` in little-endian. The ids are i32 in codebook-major order.
+2. `audio_encode::encode_reference` opens the card, loads the tokenizer and runs the whole encoder, for callers that keep no model loaded.
+3. `services::clone_prompt::PromptMaker` is the app's hook. `RustEncoder` runs it with the `cuda-kernels` feature; a build without the feature returns `Ok(None)` and the engine tokenizes as before.
+4. `PresetEditor::check_clip` writes the prompt right after Whisper transcribes the clip, so a clip that cannot be tokenized is reported at drop time.
+5. A saved voice keeps `ref.bin` next to `ref.wav`, and the preset names it. Every render request carries the resolved path.
+6. The engine's `make_prompt` reads the file with numpy and builds `VoiceClonePrompt` from the ids, so the audio tokenizer does not run in Python.
+
+Evidence:
+
+| Check | Result |
+|---|---|
+| Prompt file round trip, Rust | 6 plain tests |
+| Prompt file read by the engine | 5 tests, one on a file the Rust encoder wrote |
+| App encoder on `prompt8.wav` | 186 frames, rms 0.1260, about 12 s with the model load |
+| Same ids, same sound (GPU) | the file prompt and the engine prompt render with a maximum difference of 0.0 |
+
+The encoder keeps its model on a worker thread between clips. `encode_reference` sends the two waveforms to that thread and waits for the ids, so a second clip skips the load. `release_encoder` drops the model again, and the app calls it before every render, because the engine's main model and the encoder do not fit together on a 4 GB card with a long clip. The next dropped clip loads them again.
+
+| Call | Time, debug build |
+|---|---|
+| First clip | 16.9 s |
+| Second clip | 3.0 s |
+| After a release | 21.4 s |
+
+The peak was 1071 MB of video memory during the test. A release build should read about 12 s, 1.2 s and 12 s.
+
+Presets saved before this change have no `ref_prompt`, and the engine tokenizes them as before, so no existing voice breaks.
+
+### Phase 5, P1 and P2: the post-process and the text parts (2026-11-26)
+
+The plan is `docs/superpowers/plans/2026-11-26-rust-cuda-phase5-remove-engine.md`. Phase 5 removes the Python engine: no `engine/` folder, no Python install, no HTTP job server. The plan lists seven work packages, the criteria and the order. The first two are done.
+
+**P1, the post-process.** `audio_decode::post_process` now runs the engine's three steps:
+
+1. remove the silences, middle 500 ms and 100 ms at each edge,
+2. scale to the reference RMS when it is under 0.1, otherwise scale the peak to 0.5,
+3. fade 0.1 s and pad 0.1 s on both sides.
+
+`audio_prep::remove_silence` exposes the pydub port with any thresholds, so the encoder path and the rendered audio share one implementation.
+
+The reference comes from the model's own `_post_process_audio`: `tools/reference/audio_post_reference.py` runs it on a synthetic clip with no checkpoint and no GPU and writes `target/reference/omnivoice/audio/post.f32.safetensors`. The ignored test reads it back.
+
+| Case | Samples | Maximum error |
+|---|---|---|
+| Reference level 0.05 | 50400 | 1e-8 |
+| Peak normalisation | 50400 | 1e-8 |
+
+**P2, the text parts.** `jeuvoice_omnivoice::parts` holds the engine's `text.py`: `split_paragraphs`, `split_by_language`, `clean`, `apply_respell`, `plan_parts` and `seed_for`. The rules are the engine's own regular expressions, so the part boundaries match.
+
+The reference comes from the engine's `plan_parts`: `tools/reference/parts_reference.py` writes `crates/jeuvoice-omnivoice/tests/data/parts_vectors.json`. `tests/parts.rs` compares six cases: Turkish sentences, mixed Turkish and English, two paragraphs, an apostrophe with a respell, an English sentence in the middle, and messy whitespace with a byte order mark. All six match.
+
+The apostrophe rule and the capital `I` are the engine's: `Invincible'da` becomes `ınvincibleda`, because `I` turns into the dotless `ı` before the lowercase. The test says so.
+
+**The gap:** the engine runs `trnorm.normalize` before the cleaning. That package is about 1900 lines over five modules and reads numbers, dates, decimals, percentages, ordinals and abbreviations as Turkish words. It is P3 in the plan. Today a number stays a number, and the unit test `digits_stay_digits_until_the_normalizer_is_ported` records it so the gap cannot pass unnoticed.
+
+The vector cases avoid digits for that reason.
+
+### Phase 5, P5: the render service core (2026-11-26)
+
+`jeuvoice_omnivoice::service` is the Rust side of the engine's backend and render loop, with no HTTP and no second process:
+
+- `Voice::load(model_dir, adapter)` loads the main model, the BPE tokenizer and the audio decoder.
+- `render_tokens`, `wave_from_tokens` and `render` run the three stages.
+- `expected_frames` gives the frame count before the render, for a progress bar.
+- `render_script` and `render_parts_with` are the part loop: the engine's seed rule, the `part_<index>.wav` names, a cancel check between parts and a progress callback.
+- `join_parts` joins with `pause` and `para_pause`, and `write_wav` writes 16-bit mono.
+
+Measured on s1 with the fixture prompt, release build:
+
+| Stage | Time |
+|---|---|
+| Load, cold in the test process | 10.2 s |
+| Token stage | 3.39 s |
+| Decoder and post-process | 0.52 s |
+| Audio | 8.49 s against the raw 8.56 s |
+
+The frame count is 214, the fixture's own number. The post-process trims silence, so the finished part is slightly shorter than the raw audio, and a quiet reference halves the level, as the engine does.
+
+Five plain tests cover the part names and seeds, a seed-only voice, the cancel, the joins and the WAV round trip. One ignored test renders the real part.
+
+What remains in P5 is the app swap: the app still calls `EngineApi`. The service is shaped for it, so each tab changes one call.
+
+### Phase 5, WP-2: the criteria tool and the R1 answer (2026-11-27)
+
+`scripts\compare-voice.ps1` measures criteria 2, 3 and 4 on s1, s2 and s3 against the Python engine. The tool has four parts:
+
+| File | Content |
+|---|---|
+| `crates/jeuvoice-omnivoice/src/compare.rs` | the plain comparison: duration in percent, RMS in dB, the silence at each end. Eight unit tests on synthetic waves, no GPU |
+| `crates/jeuvoice-omnivoice/examples/compare_voice.rs` | the render table, the `compare` mode that turns two WAVs into the criterion numbers, and the `probe` mode for the R1 candidates |
+| `tools/reference/compare_voice_reference.py` | the engine render, in process, fp16 on the GPU, the engine's own `generate` with the app's settings |
+| `scripts\compare-voice.ps1` | one command: the build, the two processes, the memory samples and the table |
+
+    powershell -ExecutionPolicy Bypass -File scripts\compare-voice.ps1 [-Runs 5]
+
+The Rust example loads `service::Voice` once, makes one warm-up render of each script and then `Runs` timed renders. The app's settings are used: the product mode, `position_temperature` 5.0, `class_temperature` 0.0, guidance 2.5, 32 steps, seed 42. The Python side seeds `torch.manual_seed(42)` before every render. Both processes run one at a time. `nvidia-smi` samples the whole card every 100 ms (WDDM has no per-process value).
+
+#### The criteria, measured
+
+Medians of five warm runs. GPU: RTX 3050 Ti Laptop, 4 GB, driver 621.14.
+
+| Criterion | Limit | s1 | s2 | s3 | State |
+|---|---|---|---|---|---|
+| 2, end to end, warm | 3.0 s | **2.19 s** | 2.13 s | 2.14 s | **PASS** |
+| 2, the token stage | - | 2.02 s | 2.00 s | 1.99 s | |
+| 2, the decoder and the post-process | - | 0.17 s | 0.13 s | 0.15 s | |
+| 2, the frame count against `target_len` | equal | 214 / 214 | 193 / 193 | 196 / 196 | PASS |
+| 3, video memory above idle | 2200 MiB | **1896 MiB** | | | **PASS** |
+| 4, the duration | 2 % | -3.76 % | +4.49 % | +1.77 % | **FAIL** |
+| 4, the RMS | 1 dB | -1.17 dB | -1.36 dB | -0.90 dB | **FAIL** |
+
+The engine side, for reference: 5.92 / 5.46 / 5.46 s of render, token stage 4.22 / 4.06 / 4.04 s, decoder 1.68 / 1.48 / 1.43 s, 8.52 / 7.58 / 7.90 s of audio, and 2034 MiB above idle. The card peaked at 2469 MiB in the Rust process (idle 573 MiB).
+
+The silence at the ends, Rust against the engine, in seconds:
+
+| Script | Lead | Trail |
+|---|---|---|
+| s1 | 0.103 / 0.104 | 0.197 / 0.197 |
+| s2 | 0.102 / 0.102 | 0.120 / 0.202 |
+| s3 | 0.101 / 0.102 | 0.192 / 0.200 |
+
+Criterion 4 fails on s1 and s2. The two sides draw different random streams (the Rust seeded Gumbel against the engine's Philox), so the token streams differ and the same script pauses in different places. The post-process removes a middle silence over 500 ms, so a pause near that limit can survive on one side and be cut on the other. On s1 the two waves have the same lead and trail, and the body is 0.32 s shorter. The level follows the content. A decoder gain error is unlikely: the Phase 3 test compares the Rust decoder with the engine fp32 decoder on the same tokens (maximum error 0.0037 against a peak of 0.96). The WAV pairs stay in `target\compare\voice\` for the ear check.
+
+#### R1: the token stage, cold against warm
+
+The P5 entry above records 3.39 s for the token stage and 0.52 s for the decoder from one cold run. The same process measured again, stage by stage:
+
+| Measurement | Value |
+|---|---|
+| The service example, s1, warm median of 5 | **2.19 s** (token 2.02 + decoder 0.17) |
+| `examples/render_tokens.rs`, product mode, warm | 2.10 s for the decode alone (66 ms per step) |
+| The first render of s1 in a process | **3.71 s** (token 3.18 + decoder 0.53) |
+| The first render of s2 / s3 in the same process | 2.42 / 2.42 s (token 2.12 / 2.15, decoder 0.30 / 0.27) |
+| The arena of the product top-k plan, one allocation | 0.49 to 0.57 ms (1.4 MB for s1) |
+| The host Gumbel sampling, temperature 5.0 against 0.0 | +3 ms, inside the run-to-run noise of ±30 ms |
+
+The 1.1 s of R1 is the first call in a process, not a cost of a warm render. It splits in two:
+
+1. **The token stage pays 1.16 s on its first decode of a shape** (3.18 s against 2.02 s). The first decode of each forward shape warms up and captures a CUDA graph (`decode.rs:304-324`). A new pair of shapes costs 0.12 to 0.16 s, as s2 and s3 show on the same process. The rest, about 1 s, is the kernel module load and the first cuBLAS heuristics.
+2. **The decoder pays 0.36 s on its first call** (0.53 s against 0.17 s). Its convolutions are new shapes too, and its first call adds 0.12 to 0.17 s per script.
+
+The other two candidates of R1 do not apply. The top-k arena at `decode.rs:286` is allocated only when `class_temperature > 0`, so the app's settings never run it, and it would cost 0.5 ms per decode. The product mode at `class_temperature = 0` uses the GPU guided peak, not the two-plane download, and the position Gumbel costs about 3 ms.
+
+The Phase 2 tool times the decode after the layout is built, so its number is about 0.08 s below the service's token stage (2.02 s against 2.10 s). The two agree once the layout and the estimate are counted.
+
+**For WP-1, a suggestion and no model change:** the first part of a session carries about 1.5 s of first-call cost. A `Voice::warm_up()` that runs one render of the first part while the load spinner is visible moves that cost into the load, and the first audible part then takes the warm 2.19 s.
+
+#### The machine state
+
+Per run, `clocks.sm` in MHz and `temperature.gpu` in C:
+
+| Side | s1 | s2 | s3 |
+|---|---|---|---|
+| Rust | 1905/61.2, 1867/62.5, 1867/63.5, 1867/64.5, 1867/65.0 | 1950/66.4, 1950/65.6, 1950/66.4, 1950/65.3, 1950/66.8 | 1852/68.6, 1942/68.9, 1935/67.4, 1950/68.0, 1950/66.8 |
+| engine | 1920/67.4, 1912/69.1, 1920/69.8, 1920/69.9, 1905/70.5 | 1890/70.6, 1882/70.8, 1882/71.3, 1882/71.5, 1867/71.7 | 1882/72.0, 1860/71.6, 1860/72.0, 1935/71.8, 1935/71.7 |
+
+Power stayed between 64 and 75 W. The peak temperature was 69 C in the Rust process and 73 C in the engine process. The model load took 11.05 s in the Rust process and 13.6 s in the engine process.
+
+#### What is open
+
+1. **Criterion 4** fails on two of the three scripts. The next step is a seed sweep, or a rule that compares the median of several seeds on both sides, because one draw per side is noisy.
+2. **The first-call cost** of about 1.5 s per process is measured but not moved. WP-1 owns the suggestion above.
+3. **Digits** are still not normalized (P3), so a script with numbers will sound different from the engine for that reason too.
+
+### Phase 5, WP-1 steps 1 to 4: cancel, the release, the card owner and the local engine (2026-11-27)
+
+**The cancel inside a part.** `decode` takes an `Option<&AtomicBool>` and checks it at the start of every step, so a stop costs at most one step. `TtsError::Cancelled` is new, and `render_parts_with` returns the parts finished before the stop, as a cancel between parts does. Measured on s1, release build: the warm render is 3.26 s and a cancel stops it **0.064 s** after the start. The criterion asks for 1 s.
+
+**The release that waits.** `audio_encode::release_encoder` sends `Message::Release` with a reply channel and waits up to 5 s, then gives a plain error. The encoder thread answers after it drops the model. Measured on this machine: the call waits 0.06 s and gives back 432 of the 436 MB the encode held. **The driver reports the memory about 0.2 s later**: the first `cuMemGetInfo` after the free still shows the old value, so the card owner polls. The WDDM driver does not report per process, as the pitfall list says.
+
+**The card owner** (`crates/jeuvoice-app/src/services/card.rs`). One rule: a load of one model family (Whisper, the voice, the clone encoder) unloads the other families that hold the card and waits until each one is free, with a 5 s limit and a plain error. Six plain tests with fakes cover the rule, a stuck family, a slow family, a repeated load and a release. Whisper registers from `main.rs`, the encoder from `clone_prompt`, and the voice from the local engine.
+
+**Reload times on this machine** (RTX 3050 Ti Laptop, 4 GB; release build; one family on the card at a time, so each number is the second load after a drop):
+
+| Family | Reload | First load |
+|---|---|---|
+| whisper.cpp large-v3-turbo, GPU (1.62 GB) | 2.68 s | 4.35 s |
+| Rust Whisper (`CudaWhisper`) | 2.64 s | 2.33 s |
+| The voice, main model + the tr2 adapter | 10.23 s | 14.01 s |
+| The voice, main model alone (the s1 run) | 8.1 s | 8.1 s |
+| The clone encoder (load, then one encode) | 2.31 s | 3.53 s |
+
+The voice reload is slower than the 6 s the handoff estimated: the adapter adds about 2 s, and the load of the 1.4 GB main model is the rest. The encoder reload is the load alone: the cold encode is 4.98 s, the warm encode 1.45 s, and the encode after a release 3.76 s.
+
+**`LocalEngine`** (`crates/jeuvoice-app/src/services/local_engine.rs`) implements `EngineApi` with the Rust models. One worker thread owns the `Voice` because `Blas` is not `Send`; the app sends load, render and unload commands and reads the job table, the progress and the cancel flag directly. The render plans the parts with `parts::plan_parts`, uses the engine's seed rule and the `part_<index>.wav` names, and writes the same payload as the Python engine (`parts`, `pause`, `para_pause`). Twelve plain tests with a fake voice cover the jobs, the part files, the seeds with and without a prompt, a cancel inside a part, a failed part, the unload and the progress. The real-model test renders s1 in 6.33 s and writes 8.53 s of audio. The first render of the process pays the graph capture, so the number sits above the 3.91 s of the service test.
+
+The model load is a job of its own and the app polls it, as it does with the engine. `load_now` waits for that job, so the switch can decide whether the Rust path works.
+**The switch.** `EngineService::api` picks the engine once per call: with `JEUVOICE_RUST_VOICE=1` and the `cuda-kernels` feature the Rust engine runs in process, with the Python engine behind it. `Fallback` waits for the Rust load at the app's `load` call, so a failed load is known before the render: `use_python` frees the Rust model's card and every later call goes to the Python engine. A failed load is logged in plain words on stderr. Tests cover the three cases (no variable, the variable with a good load, the variable with a failed load) with engine doubles, and the case where the app has no Python process at all: the Rust engine then renders alone. The UI does not change.
+
+### Phase 5, WP-1 follow-up: the engine's mode, a load that keeps the model, the instruct (2026-11-27)
+
+Three places where the Rust path differed from the engine:
+
+1. **The decode mode.** The engine's `OmniVoiceGenerationConfig` has `position_temperature = 5.0` and `class_temperature = 0.0`, so every render samples the position order with Gumbel noise; the token is the likeliest one at variety 0. `part_params` in `local_engine.rs` now builds `Mode::Product` with 5.0 for the position and the preset variety for the class temperature. The deterministic mode stays for the fixtures and the `decode_gpu` tests. Measured on s1 with the same prompt: the product mode renders in 3.65 s with 8.30 s of audio (the deterministic mode took 6.33 s with 8.53 s), because the guided-peak kernel serves variety 0 and the top-k arena is not built.
+
+2. **The load.** The app calls `load` before every render. The worker remembers the model and the adapter it holds and answers a repeated load with a finished job, so a generate or a retake does not pay the 10 s load again. A different model or adapter reloads, and an unload clears the memory of the load. The worker also registers a `VoiceCard` family with the card owner, so the encoder unloads the voice before it loads, and the load rule can see that the voice still holds the card.
+
+3. **The instruct.** `service::PartRequest` and `ScriptSettings` carry `instruct`, `render_tokens` hands it to `text::build_layout` (the style ids depend on it), and `LocalEngine` passes `preset.instruct` through `PartJob`. The app's presets keep `"instruct": null`, so no sound changes today, but a preset that sets one now reaches the model.
+
+Three unit tests cover the mapping at variety 0 and 0.7, the params and the instruct the voice receives, and the load rule (two loads, one loader call; a new adapter and a new model reload; a load after an unload reads again).
+
+### Phase 5, the four packages merged (2026-11-27)
+
+The branches `phase5-compare-voice` (WP-2), `phase5-trnorm` (WP-3), `phase5-train-helpers` (WP-4) and `phase5-local-engine` (WP-1) are merged into `phase5` in the handoff's order. The only text conflict was this log; the code merged, and one example needed the new service signature.
+
+What each package brought:
+
+| Package | Content | Evidence |
+|---|---|---|
+| WP-1 | Cancel inside a part, a release that waits, the card owner, `LocalEngine` behind `EngineApi`, the `JEUVOICE_RUST_VOICE=1` switch, the product mode, a load that keeps the model, the instruct | Cancel stops in 0.064 s; the release gives back 432 of 436 MB; 15 plain tests and one real render |
+| WP-2 | `compare.rs`, `compare_voice.rs`, `compare-voice.ps1`, the criteria table, the R1 answer | Criterion 2, 3 and 4 measured on s1 to s3 |
+| WP-3 | `trnorm` in Rust, wired before the Turkish cleaning | 1271 of 1271 engine cases equal |
+| WP-4 | `train_prep` in `jeuvoice-core`: clips, band limit, gain, manifests, adapter download | Manifests byte-identical, cleaned WAVs identical, 25 prep tests |
+
+**R1 answered.** The 1.1 s gap was the first call in a process: the kernel module, the first cuBLAS heuristics and the graph capture. The service's warm median is 2.03 s against 2.10 s for `render_tokens.rs`. The decode arena is not built at `class_temperature = 0`.
+
+**The criteria on the merged branch**, medians of five warm runs after one warm-up, RTX 3050 Ti Laptop, 4 GB, driver 621.14, clock 1822 to 1950 MHz, 64 to 72 C:
+
+| Criterion | Limit | s1 | s2 | s3 | State |
+|---|---|---|---|---|---|
+| 2, end to end warm | 3.0 s | 2.25 s | 2.16 s | 2.15 s | **pass** |
+| 2, frames against the engine | equal | 214/214 | 193/193 | 196/196 | pass |
+| 3, video memory above idle | 2200 MiB | 1822 MiB | | | **pass** |
+| 4, duration | 2% | −3.76% | +4.49% | +1.77% | 1 of 3 |
+| 4, RMS | 1 dB | −1.17 dB | −1.36 dB | −0.90 dB | 1 of 3 |
+
+The engine reference is 5.92, 5.46 and 5.46 s per script and 2034 MiB above idle, so the Rust path is about 2.6 times faster and uses 200 MiB less.
+
+**Criterion 4 does not pass, and the cause is known.** The engine seeds torch's Philox stream, the Rust path uses xorshift64*. The two draw different tokens, so the audio differs in content, and the duration and the RMS move with it. On s2 the engine keeps a 0.202 s trail and the Rust path 0.120 s, and the middle pauses fall on either side of the 500 ms trim. This is the limit the plan wrote down. A single draw per side cannot be within 2% and 1 dB. The WAV pairs are in `target\compare\voice\` for the ear check. The recommendation is to compare the median of three seeds per side and keep the ear check as the pass rule.
+
+**Tool fix.** The sampler in `compare-voice.ps1` now ignores a failed `nvidia-smi` answer. A busy driver returned the error line and the parse stopped a run in the middle.
+
+**Disk.** The parallel work filled the D: drive twice. The `*.pdb` files in `target\debug\deps` and `target\release\deps` are not needed for tests, and deleting them gave back 6.5 GB.
+
+### Phase 5, the target size (2026-11-27)
+
+`target\` reached 57.4 GB: 44.3 GB in `debug\` and 11.1 GB in `release\`, on a 486 GB drive with 6 GB free. The cause was old artifacts from before the workspace profile: the third-party crates carried full DWARF symbols, and the incremental cache had reached 13 GB on its own. The `rust-libs.pdf` note "Reducing Rust Target Bloat" names the same three causes.
+
+The fix, in the workspace `Cargo.toml`:
+
+1. `[profile.dev] debug = 1` keeps the file and line numbers of our own crates.
+2. `[profile.dev.package."*"] debug = false` drops every symbol from the third-party crates, which is the bulk.
+3. The same two rules for `profile.test`.
+4. `[profile.dev] incremental = false`, so the cache cannot grow again.
+5. `jeuvoice-omnivoice` joined the crates that keep their line tables.
+
+Then `target\debug` and `target\release` were deleted and every suite was rebuilt.
+
+| State | `target\debug` | `target\` | Free on D: |
+|---|---|---|---|
+| Before | 44.3 GB | 57.4 GB | 6.2 GB |
+| After a clean rebuild, every feature | 13.3 GB | 15.3 GB | 46.6 GB |
+
+The release builds were not rebuilt, because the five suites run in debug; the first `--release` run adds about 8 GB. `target\reference` (1.7 GB of fixtures) and `target\compare` (the ear-check WAVs) stay untouched. The same rule is in the `AGENTS.md` pitfall list.
+
+**What is still behind the flag.** The Rust path runs only with `JEUVOICE_RUST_VOICE=1`. It becomes the default after criterion 4's rule is agreed and the ear check passes, and P7 removes the Python setup only after that.
+
+
+### Phase 5, WP-5: the stage that owns the level gap (2026-11-30)
+
+**What the package added.** `compare.rs` now reports the peak, the crest factor (peak over RMS) and the RMS of the speech alone, next to the criterion numbers. The speech RMS reads 20 ms frames and keeps the frames at or over -40 dBFS, so a longer pause no longer lowers it. Six plain tests cover a constant wave, a sine, a quiet wave under the gate, a wave with silence at both ends and in the middle, a wave where only one frame passes the gate, and the speech RMS of a silent wave.
+
+**The protocol.** `examples/compare_voice.rs` renders seeds 42, 43 and 44 once per script and writes `tokens_rust_<id>_s<seed>.bin` (little-endian i32, codebook-major) and `rust_<id>_s<seed>.wav`. It also has a `stats` mode (the step 1 numbers as JSON) and a `decode` mode that writes the decoder output before the post-process as little-endian f32, with no header. `tools/reference/compare_voice_reference.py` wraps `model._decode_and_post_process`, so it saves the tokens that the render actually used, and writes the same files for the engine. The wrapper then decodes those tokens once with no post-process. For every script and seed it builds four raw waves:
+
+| | Rust decoder | engine decoder |
+|---|---|---|
+| Rust tokens | `decode` mode | `audio_tokenizer.decode` |
+| engine tokens | `decode` mode | the wrapper's own decode |
+
+One call of `_post_process_audio` with the prompt RMS (0.126) then runs on all four, and `compare_voice.exe stats` measures each result. The engine-engine wave of this path is bit-identical to the `generate` output (maximum sample difference 0.0), so the capture changes nothing.
+
+**The 2x2 table**, medians of the three seeds. These are the step 1 numbers of the post-processed waves:
+
+| script | tokens | decoder | duration s | RMS dBFS | crest | speech RMS dBFS |
+|---|---|---|---|---|---|---|
+| s1 | rust | rust | 8.20 | -19.71 | 9.18 | -18.13 |
+| s1 | rust | engine | 8.20 | -19.71 | 9.18 | -18.13 |
+| s1 | engine | rust | 8.46 | -18.54 | 8.33 | -17.38 |
+| s1 | engine | engine | 8.46 | -18.54 | 8.33 | -17.37 |
+| s2 | rust | rust | 7.92 | -18.71 | 8.62 | -17.23 |
+| s2 | rust | engine | 7.92 | -18.71 | 8.62 | -17.23 |
+| s2 | engine | rust | 7.58 | -18.15 | 8.08 | -16.83 |
+| s2 | engine | engine | 7.58 | -18.15 | 8.08 | -16.83 |
+| s3 | rust | rust | 8.04 | -19.70 | 9.66 | -17.86 |
+| s3 | rust | engine | 8.04 | -19.70 | 9.66 | -17.86 |
+| s3 | engine | rust | 7.78 | -18.64 | 8.48 | -17.27 |
+| s3 | engine | engine | 7.78 | -18.64 | 8.48 | -17.27 |
+
+**The row moves and the column does not.** With the same tokens, the two decoders differ by at most 0.001 dB in RMS, 0.005 in crest and 0 s in duration, over all 18 pairs. The token rows differ by 0.05 to 2.35 dB in RMS and 0.05 to 1.93 in crest. The Phase 3 limit on the decoder (0.4%) holds: the decoder does not own the level gap.
+
+**The nine draws**, Rust minus engine. The pair is Rust tokens through the Rust decoder against engine tokens through the engine decoder, after the same post-process:
+
+| script | seed | duration % | RMS dB | crest | speech RMS dB |
+|---|---|---|---|---|---|
+| s1 | 42 | -3.76 | -1.17 | +0.85 | -0.76 |
+| s1 | 43 | -2.84 | -2.35 | +1.93 | -2.04 |
+| s1 | 44 | +3.55 | -0.11 | -0.69 | +0.41 |
+| s2 | 42 | +4.49 | -1.36 | +1.25 | -0.92 |
+| s2 | 43 | +5.60 | -0.06 | +0.31 | +0.28 |
+| s2 | 44 | +2.86 | -0.05 | +0.05 | -0.25 |
+| s3 | 42 | +1.77 | -0.90 | +0.95 | -0.55 |
+| s3 | 43 | +3.34 | -1.13 | +1.18 | -0.76 |
+| s3 | 44 | +3.36 | -0.17 | +0.40 | +0.28 |
+
+Median: 8.04 s against 7.78 s, RMS -19.01 against -18.57 dBFS (-0.90 dB), crest 8.72 against 8.32 (+0.85). **The Rust RMS is lower in 9 of 9 draws and the Rust crest is higher in 8 of 9.** The duration signs are mixed, as random content predicts. The level is not. Seeds 42 and 43 repeat one Rust draw (see the next paragraph), so the nine pairs carry six distinct Rust draws, and all six sit lower than the paired engine draw. Nine of nine in one direction is a 0.2% event under a fair coin, and even six of six is 1.6%: the tokens carry a level bias toward sparser, higher-crest audio.
+
+**A trap found: seeds 42 and 43 collide on the Rust side.** `decode.rs` builds the generator as `Rng(params.seed | 1)`, so seed 42 and seed 43 start the same stream. `tokens_rust_<id>_s42.bin` and `tokens_rust_<id>_s43.bin` are byte-identical for every script, and so are their waves. The Rust side therefore gives six distinct draws, not nine. The engine side uses `torch.manual_seed` and its nine draws are distinct. The fix (`params.seed.max(1)`) is model code, so it does not belong to this package; it should land before the median-of-three rule is adopted, or the rule compares six draws to nine.
+
+**The verdict: the token stage owns the gap.** The decoder is within its Phase 3 bound, the post-process is the same call on all four waves, and the level follows the tokens. The direction is a bias, not content only. The next step for a fix is the token distribution itself: the position Gumbel stream, the top-k filter and the class temperature of the Rust product mode against the engine's, not the decoder layers.
+
+**The criteria file.** `scripts/compare-voice.ps1` now keeps every line in a list and writes `criteria-final.txt` with `[IO.File]::WriteAllText` and `UTF8Encoding($false)`. A run writes 166 lines, the first bytes are `buildi...` and no BOM. A stopped run still writes the lines it has. The file holds the whole run log, so the engine tables above are in it too.
+
+**Tests, and one environment break.** The 44 plain tests of `jeuvoice-omnivoice` pass, the new statistics tests included. The workspace command `scripts\cargo.cmd test` does not build on this machine today, for a reason outside this package: the script pins `CMAKE_GENERATOR=Visual Studio 17 2022` and the installed Visual Studio is now 18 (Community, `C:\Program Files\Microsoft Visual Studio\18`). `whisper-rs-sys` then stops with "could not find any instance of Visual Studio" before any test runs. The CMake on the machine is 3.26, which has no Visual Studio 18 generator, so a one-line script change is not enough. This is a tooling task for the supervisor, not a WP-5 change; the touched crate was tested on its own.
+
+
+### Phase 5, WP-5 after the seed fix (2026-11-30)
+
+**What changed.** Commit `54ee4a0` gives every seed its own stream: `rng_for(seed) = Rng(seed.max(1))` replaces `Rng(seed | 1)`. The Rust token files of the nine draws are now nine distinct files. SHA-256, first 16 digits:
+
+| script | seed 42 | seed 43 | seed 44 |
+|---|---|---|---|
+| s1 | DA6290EC4AAA9877 | E00D9E761F3F0ABA | 6CD2471E576B2318 |
+| s2 | 66220556A65B4885 | 0370BA704090ED6F | 173AAC403FAA9F21 |
+| s3 | FB7B8E872CF1BB78 | B49717A0DED52319 | 25D8090D9BFEC147 |
+
+Before the fix, seeds 42 and 43 made one file for every script (`E00D9E76...` for s1, `0370BA70...` for s2, `B49717A0...` for s3). The seed 43 stream did not change, because `43 | 1` is 43, so its wave repeats the old seed 42/43 values. Seeds 42 and 44 are new draws.
+
+**The 2x2 table with the fixed seeds**, medians of the three seeds:
+
+| script | tokens | decoder | duration s | RMS dBFS | crest | speech RMS dBFS |
+|---|---|---|---|---|---|---|
+| s1 | rust | rust | 8.69 | -19.28 | 8.99 | -17.73 |
+| s1 | rust | engine | 8.69 | -19.28 | 8.99 | -17.73 |
+| s1 | engine | rust | 8.46 | -18.54 | 8.33 | -17.38 |
+| s1 | engine | engine | 8.46 | -18.54 | 8.33 | -17.37 |
+| s2 | rust | rust | 7.62 | -18.71 | 8.33 | -17.39 |
+| s2 | rust | engine | 7.62 | -18.71 | 8.33 | -17.39 |
+| s2 | engine | rust | 7.58 | -18.15 | 8.08 | -16.83 |
+| s2 | engine | engine | 7.58 | -18.15 | 8.08 | -16.83 |
+| s3 | rust | rust | 8.04 | -19.39 | 8.99 | -17.75 |
+| s3 | rust | engine | 8.04 | -19.39 | 8.99 | -17.75 |
+| s3 | engine | rust | 7.78 | -18.64 | 8.48 | -17.27 |
+| s3 | engine | engine | 7.78 | -18.64 | 8.48 | -17.27 |
+
+The decoder column holds again. With the same tokens, the two decoders differ by at most 0.001 dB in RMS, 0.005 in crest and 0 s in duration, over all 18 pairs. The token rows differ by 0.03 to 2.72 dB in RMS. The level follows the tokens, as in the earlier run.
+
+**The nine draws with the engine's own values.** The pair is Rust tokens through the Rust decoder against engine tokens through the engine decoder, after the same post-process.
+
+| script | seed | engine RMS dBFS | engine crest | Rust RMS dBFS | Rust crest | RMS dB | crest |
+|---|---|---|---|---|---|---|---|
+| s1 | 42 | -18.54 | 8.33 | -18.07 | 8.01 | +0.46 | -0.32 |
+| s1 | 43 | -17.36 | 7.25 | -19.71 | 9.18 | -2.35 | +1.93 |
+| s1 | 44 | -18.90 | 8.80 | -19.28 | 8.99 | -0.38 | +0.19 |
+| s2 | 42 | -17.35 | 7.37 | -18.55 | 8.22 | -1.21 | +0.86 |
+| s2 | 43 | -18.64 | 8.31 | -18.71 | 8.62 | -0.06 | +0.31 |
+| s2 | 44 | -18.15 | 8.08 | -18.74 | 8.33 | -0.59 | +0.25 |
+| s3 | 42 | -18.80 | 8.71 | -19.08 | 8.99 | -0.28 | +0.28 |
+| s3 | 43 | -18.57 | 8.48 | -19.70 | 9.66 | -1.13 | +1.18 |
+| s3 | 44 | -18.64 | 8.32 | -19.39 | 8.13 | -0.75 | -0.18 |
+
+Median: 8.04 s against 7.78 s, RMS -19.08 against -18.57 dBFS (-0.59 dB), crest 8.62 against 8.32 (+0.28). The Rust RMS is lower in 8 of 9 draws and the Rust crest is higher in 7 of 9. The paired RMS difference has a mean of -0.70 dB, a standard deviation of 0.81 dB and a t of -2.6 over 8 degrees of freedom. The duration signs stay mixed (5 positive, 4 negative).
+
+**The engine's own spread.** Max minus min of the three draws per script:
+
+| script | engine RMS spread dB | engine crest spread | Rust RMS spread dB | median RMS difference dB |
+|---|---|---|---|---|
+| s1 | 1.54 | 1.55 | 1.63 | -0.74 |
+| s2 | 1.30 | 0.94 | 0.19 | -0.56 |
+| s3 | 0.23 | 0.39 | 0.62 | -0.75 |
+
+The engine's own per-script spread is larger than the median gap on s1 and s2, and about three times the gap on s3. The per-script medians on each side are steady, however: the three engine medians sit in 0.49 dB and the three Rust medians in 0.68 dB, while one draw moves by up to 2.35 dB. The gap has the same sign and almost the same size (-0.56, -0.74 and -0.75 dB) on three unrelated texts, and the duration difference does not (mixed signs). A pure content effect moves the median by the size of the draw scatter. This one does not.
+
+**The deterministic control.** `s1` with `position_temperature = 0` and `class_temperature = 0` on both sides. The engine tokens are the `s1.det.npz` fixture, which equals the `text_vectors.json` tokens on 1712 of 1712 positions. The Rust tokens come from `Voice::render_tokens` in `Mode::Deterministic` (a scratch example, not committed). Both token files go through both decoders and the one post-process:
+
+| tokens | decoder | duration s | RMS dBFS | crest | speech RMS dBFS |
+|---|---|---|---|---|---|
+| rust | rust | 8.68 | -19.22 | 8.32 | -17.81 |
+| rust | engine | 8.68 | -19.22 | 8.32 | -17.81 |
+| engine | engine | 8.67 | -19.49 | 9.05 | -18.03 |
+| engine | rust | 8.67 | -19.49 | 9.06 | -18.03 |
+
+The deterministic tokens agree on only 328 of 1712 positions (19.2%), as the Phase 2 note predicts: the trajectory is chaotic under an arithmetic change, so a token-level match is out of reach. The level gap is absent there all the same: the Rust wave is **+0.27 dB** above the engine wave, and its crest is 0.73 lower. The product mode is the stage that makes the gap.
+
+**The verdict: bias persists, weaker.** The Rust RMS is lower in 8 of 9 draws, the median is -0.59 dB and the per-script median is -0.56 to -0.75 dB on all three scripts. The paired mean is -0.70 dB with a 95% interval of -1.32 to -0.07 dB. The size of the bias is smaller than the engine's own spread on s1 and s2, so the earlier 9-of-9 figure overstated it, and one draw (s1 seed 42) is louder on the Rust side. The direction survives the fixed seeds. It is not content noise, because the per-script medians hold their sign and size while the draws scatter, and the deterministic control has no gap. The target of a fix stays the product-mode token distribution: the position Gumbel stream, the top-k filter and the class temperature.
+
+**Not measured.** The engine deterministic run was not repeated today. The control uses the Phase 2 fixture, so it tests the level of the recorded tokens, not a fresh engine render. The ear check of criterion 4 stays open.
+
+
+### Phase 5, WP-10: criterion 4, rule A2 (2026-11-30)
+
+**The rule.** The user approved rule A2 on 2026-11-30, and the plan now carries it:
+
+> Each side renders the three seeds 42, 43 and 44. The median of the three draws is within 1 dB of the engine's RMS and within 5% of the engine's duration. The frame count equals the engine's for every script. The ear check on the WAV pairs passes.
+
+**Why the median.** The two sides draw different tokens (torch's Philox stream against xorshift64*), so the content, the duration and the level move from draw to draw. One draw of s1 seed 43 is 2.35 dB low, and one draw of s2 seed 43 is 5.60% long, while the medians of those scripts sit at -0.75 dB and +0.53%. A single-seed rule cannot survive that scatter. The median of three does.
+
+**The tool.** `scripts\compare-voice.ps1` keeps its timing table (5 warm runs at seed 42) and now reports the sound in three rows:
+
+1. the A2 table, from the `a2` block that `tools\reference\compare_voice_reference.py` writes into `swap.json`. The engine tool renders seeds 42, 43 and 44, runs the WP-5 `swap` table and applies one post-process to each raw wave, so no wave is measured with a second post-process;
+2. the frame row, from the seed rows of `rust.json` and `engine.json`;
+3. the verdict, which needs both.
+
+`compare_voice.exe` prints the Rust medians of the three seeds and writes them to `rust.json` under `seed_medians`.
+
+**The measurement** (2026-11-30; `target\compare\voice\criteria-final.txt`, 16870 bytes, UTF-8 without a BOM; the numbers below use dots and the criteria file prints decimal commas, the machine's Turkish locale):
+
+| script | rust s | engine s | duration | rust RMS | engine RMS | RMS | rust crest | engine crest | state |
+|---|---|---|---|---|---|---|---|---|---|
+| s1 | 8.69 | 8.46 | +2.72% | -19.28 | -18.54 | -0.75 dB | 8.99 | 8.33 | pass |
+| s2 | 7.62 | 7.58 | +0.53% | -18.71 | -18.15 | -0.56 dB | 8.33 | 8.08 | pass |
+| s3 | 8.04 | 7.78 | +3.34% | -19.39 | -18.64 | -0.75 dB | 8.99 | 8.48 | pass |
+
+The frames are 214/214/214, 193/193/193 and 196/196/196 on both sides, so every script equals the engine and its `target_len`.
+
+**Machine state.** The Rust run: the card at 210 to 1965 MHz, up to 72 C, 1864 MiB above idle. The engine run: up to 76 C and 2034 MiB above idle. Criterion 2 passes at 2.18 s on s1 and criterion 3 at 1864 MiB.
+
+**Result: the measured part of A2 passes, 3 of 3 scripts, and so does the ear check.** The user compared the WAV pairs on 2026-11-30 and reports the same timbre and quality, with only small emphasis differences from the seed. Criterion 4 is closed.
+
+**The nine draws do not change.** The Rust and the engine seed statistics equal the WP-5 run of the same day to the second decimal, so the harness work below did not touch the model. The Rust RMS is lower in 8 of 9 draws, the paired median is -0.59 dB, and the three per-script medians are -0.75, -0.56 and -0.75 dB. The duration signs stay mixed. The verdict of WP-5 stands: a small bias, and A2 absorbs it.
+
+
+### Phase 5, WP-11: the Gumbel and top-k parity (2026-11-30)
+
+**Why.** The seed fix (`54ee4a0`) left a level gap of -0.59 dB at the median, with the Rust side lower in 8 of 9 draws. The decoder is clean (0.001 dB on the same tokens) and the deterministic control has no gap, so the product-mode token sampling was the suspect. This package compares the sampling rule of `decode.rs` with the engine, point by point, and then draws both rules with a fixed noise vector.
+
+**The rule, point by point.** The engine path is `_predict_tokens_with_scoring` (line 1429), the step of `_decode` (line 1407), `_filter_top_k` (line 1624) and `_gumbel_sample` (line 1632).
+
+| Point | Engine | `decode.rs` | Match |
+|---|---|---|---|
+| the guided distribution | `log_softmax(c_lp + g(c_lp - u_lp))` on the two log-softmaxes | `log_softmax((1+g)c - g u)`; the inner normalisers cancel exactly | yes |
+| the position score | `log_probs.max(-1)` with the mask at -inf: the max skips the mask and the normaliser keeps it | `BEST - (log(sum exp) + top)`, the mask in the sum and not in the max (`guide_peak`, `product_topk`) | yes |
+| the layer penalty | `scores - arange(C) * 5.0` | `conf - codebook * 5.0` | yes |
+| the position noise | `scores / 5.0 + Gumbel`, drawn for the whole `[C, T]` at every step | `scores / 5.0 + Gumbel` for the masked pairs only | rule yes, draw count no |
+| the mask | after the noise: `masked_fill(token != mask_id, -inf)` | the masked pairs are the candidates | yes |
+| the k | `ceil(1712 * dt)` per step, the last step takes the rest | the same; the f32 and the f64 span give equal counts for T = 1 to 399 | yes |
+| the flat order | `scores.flatten()` = `c * T + t` | `index = c * target_len + p` | yes |
+| the tie | CUDA `topk` does not order equal values by index; the set follows the lower index | `total_cmp` then the lower index, for the set and the order | set yes, order no (harmless) |
+| the class filter | `_filter_top_k(0.1)`: k = ceil(0.1 * 1025) = 103, the mask at -inf | k = ceil(0.1 * V) = 103, the mask out of the set | yes |
+| the class noise | `filtered / T + Gumbel`, one draw per token of the row, argmax | `y[v] / T + noise[v]`, one draw per kept token, argmax | rule yes, draw count no |
+| the confidence | `log_probs.max(-1)` after the mask | `best - lse`, the same value | yes |
+
+**The harness.** `tools/reference/sampling_parity.py` writes two case files and calls two new host modes of the example, `compare_voice.exe select` and `compare_voice.exe sample`. The engine side calls the engine's own `_filter_top_k`, `_gumbel_sample` and `torch.topk` through a patched `torch.rand_like`, so the code under test is the engine's. The Rust side calls `pick_positions`, `select_positions_with_noise` and `sample_row_with_noise`; the decode now uses `pick_positions` itself, so the harness tests the code that renders.
+
+| Rule | Cases | Shape | Result |
+|---|---|---|---|
+| position | 10000 | 8 x 8, and 4 rows of 8 x 214 | 0 set mismatches; 163 orders differ, all among equal scores, 12 of them with a tie at the selection boundary |
+| token | 1000 | V = 1025 | 0 mismatches; the confidence is within 1.1e-05 |
+
+The position cases use temperature 5.0 in 4 of 5 rows and 0.0 in the rest, k from 1 to the masked count, and a quarter of the rows round the scores to 0.25 to force ties. The token cases use guidance 2.5 and temperature 0.7, 1.0 or 5.0, and one row in three has the mask id as the best logit. The engine `topk` on CUDA returns equal values in no fixed order, so 163 position rows come back in a different order with the same set. The decode reads the set, so the order cannot change a token.
+
+**Tests.** Three plain tests in `decode.rs` pin the seam: the noised order, the tie to the lower flat index, the noise by flat pair and the zero temperature. `tests/decode.rs` now gives the token noise by token id, as `torch.rand_like` does. The two ignored GPU tests of `decode_gpu.rs` pass on the model after the move to `pick_positions`: `the_product_mode_keeps_the_frame_count` and `tokens_match_the_deterministic_reference`.
+
+**Verdict: the rule matches. There is no discrepancy to fix and no model change.** The two sides differ only in the random stream (torch's Philox against xorshift64*) and in the number of draws per step (the engine draws `C*T` position values and `V` token values, the Rust host the masked pairs and the kept tokens). A fixed noise vector gives the same token in 1000 of 1000 rows and the same position set in 10000 of 10000 rows.
+
+**Effect on the level gap.** None, because the rule is the same: the tokens differ because the noise differs, and the fixed-noise harness shows that the rule cannot be the cause. The A2 table above is the measurement.
+
+
+### Phase 5, WP-7: the small items (2026-11-30)
+
+**A cancelled render is not a failure.** `wait_job` now ends as done, cancelled or failed. The Voice and Voices tabs keep the finished part files, go back to a ready state and show one plain message. No error state appears and no cancel button is added.
+
+**The adapter download.** `LocalEngine` answers `EngineApi::fetch_adapter` with the Rust downloader into the app data folder. A test swaps the HTTPS hub for a fake that writes local files, so no test uses the network. When the Rust download fails, `Fallback` tries the Python engine before it reports the Rust error.
+
+**The style instruction.** `instruct::resolve_instruct` is the port of the engine's `_resolve_instruct`, and `text::build_layout` calls it before `style_ids`. `tools\reference\instruct_reference.py` writes 29 engine cases to `crates\jeuvoice-omnivoice\tests\data\instruct_vectors.json`, and `tests\instruct.rs` reads them with no GPU. All 29 match: 23 valid strings and 6 errors.
+
+**The load warm-up: kept.** The measurement runs one fresh process per row through `tests\service.rs` (`the_first_part_time_with_and_without_a_warm_up`). The part is 3.52 s of audio, product mode, 32 steps, no prompt. Release build, RTX 3050 Ti 4 GB.
+
+| run | load | warm-up | load + warm-up | first part | second part |
+|---|---|---|---|---|---|
+| no warm-up, first load | 9.30 s | 0 s | 9.30 s | 1.66 s | 0.72 s |
+| warm-up, second load | 5.64 s | 0.46 s | 6.10 s | 0.81 s | 0.70 s |
+| no warm-up, warm cache | 5.38 s | 0 s | 5.38 s | 1.29 s | 0.72 s |
+| warm-up, warm cache | 4.59 s | 0.33 s | 4.92 s | 0.81 s | 0.73 s |
+
+The warm-up adds 0.33 to 0.46 s to the load and takes 0.48 to 0.85 s off the first part. The load column moves with the OS file cache after the first run, so the comparison is row 1 against row 2, and row 3 against row 4. The first part saves more than the load pays in both pairs, so the warm-up is on by default. It renders one short text with one step after the model load. `LocalEngine::set_warm_up(false)` skips it, and a test proves that the skip works.
+
+### Phase 5, WP-8: P4, the pitch shift (2026-11-30)
+
+**The rule.** The engine shifts the pitch of a part after the post-process (`jobs.py`, line 180). It calls `librosa.effects.pitch_shift` with the default arguments: a phase vocoder time stretch at `rate = 2 ** (-n_steps / 12)` with n_fft 2048, hop 512 and a periodic Hann window, then a resample and `fix_length` to the input length. The plan section P4 has the full rule, read from librosa 1.0.0 in `engine/.venv`.
+
+**The pinned resampler.** Part C, point 3 picks option 2: match librosa with a simpler resampler that the test pins. The pinned type is `res_type="scipy"`. The brief names `res_type="polyphase"` as the example, but librosa refuses it at 24 kHz: `orig_sr = 24000 * 2 ** (n_steps / 12)` is not an integer for a nonzero shift, and a rational polyphase ratio drifts out of phase over a part (measured: 0.6 correlation at mid-file with 861/1024). The reference tool and the tests therefore call `librosa.effects.pitch_shift(..., res_type="scipy")`, the exact Fourier method that the Rust code ports.
+
+**The port.** `crates/jeuvoice-omnivoice/src/pitch.rs` holds the STFT, the phase vocoder, the ISTFT, the Fourier resampler and the length fix on the CPU with `realfft`. The phase vocoder is the simplified librosa 1.0 version: no unwrap and no hop correction. One detail mattered: scipy's `interp1d` extrapolates the magnitude at the last output frame with the last slope, so the port does too. `service::render_parts_with` and the app's `render_job` apply the shift after the post-process and before the part file. `ScriptSettings::pitch` and `PartJob::pitch` carry `preset.pitch_shift`, and `render_wav` takes an optional semitone count.
+
+**The tests.** The plain suite reads `tests/data/pitch_tone.safetensors` and `pitch_two_tone.safetensors`; the tool is `tools/reference/pitch_reference.py`. A 440 Hz tone at +3 semitones peaks at 523.00 Hz against 523.25 Hz (0.048% error) and at -3 semitones at 370.00 Hz against 369.99 Hz (0.002%). The output length equals the input length exactly. 0 semitones returns the input bit for bit, and the part file is byte-identical to a direct `write_wav`. The largest sample error against librosa is 4.5e-7 on the tones and 4.5e-6 on the 8.52 s rendered part, against a 1e-3 tolerance.
+
+**The added time.** Release build, the 8.52 s part: 0.159 s at +3 semitones and 0.089 s at -3, against a part render of about 2 s. Debug build: 1.31 s and 0.77 s. A kernel is not needed.
+
+**The accepted difference from `soxr_hq`.** The engine's production default is `soxr_hq`. On the same part the pinned path differs by an RMS of 7.0e-4 at +3 semitones (SNR 41.5 dB) and 3.8e-3 at -3 (SNR 26.6 dB, largest sample difference 5.0e-2). The difference is spread over the file and is larger on the downshift. The default pitch is 0, so only a render that the user shifts on purpose reaches it.
+
+
+### Phase 5, WP-9: the setup and the default switch (2026-11-30)
+
+**The first start installs nothing.** `setup/steps.rs` keeps the two checks that matter: 8 GB of free space and the graphics card probe. The Python step, `uv venv`, `uv pip install` and the engine verify are gone. The marker `<data>\engine-env\.jeuvoice-ok` holds the app version, so a new version runs the quick check again and a fresh install runs it once. Setup never deletes the folder: a machine that made a Python env with an earlier version keeps it for the fallback.
+
+**A build with no voice path says so.** Without the `cuda-kernels` feature, `SetupState::Unavailable` shows one plain sentence: "This build has no voice engine, so it cannot read text aloud. Install the release build." The screen has no Try again button, because a retry cannot fix the build.
+
+**The bundle.** `packaging\windows\collect.ps1` no longer copies the Python archive, `uv.exe` or `requirements-win-cu126.txt`, and `[package.metadata.packager]` no longer lists them. The bundle keeps the app, the cuBLAS DLLs, the Visual C++ runtime, the engine source (the fallback) and the assets. The script fails when one of the removed files is back in the folder.
+
+| Item | Before | After | Difference |
+|---|---|---|---|
+| Bundle `dist\windows\JeuVoice` | 747 MB | 678 MB | -69 MB |
+| Installer | 610,715,657 bytes (582.4 MiB) | 550,990,567 bytes (525.5 MiB) | -59.7 MiB |
+
+The removed files are 79.4 MB (the Python archive 47.4 MB, `uv.exe` 31.8 MB and the lock 0.2 MB). The new exe is 7.1 MB larger than the old one because it has the Phase 5 code, so the net drop is 69 MB. The build machine had 27.5 GB free before the bundle and the installer, and 25.3 GB after.
+
+**The Rust voice is the default.** `rust_voice_requested` now answers true unless the value is `0` or `false`. `JEUVOICE_RUST_VOICE=1` stays accepted. The Rust load runs first and the Python engine takes over when it fails, as before. The tests cover the cases: no variable, `1` with a good load, a failed load, `0` with and without a Python engine, and no Python process at all. The last one calls `EngineService::api` on the feature build and checks the `Rust` backend.
+
+**Tests.** `scripts\cargo.cmd test`: 65 suites, all pass (the app has 255 tests). `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels`: 274 pass, 23 ignored. The ignored real-model tests were not run in this package.
+
+**Still needs Python on a fresh install: nothing, but the voice model is not downloaded.** The app reads the base OmniVoice checkpoint from the Hugging Face cache (`%USERPROFILE%\.cache\huggingface\hub\models--k2-fsa--OmniVoice`), and no Rust downloader fills it yet; `fetch_adapter` downloads only the LoRA adapter. A fresh Windows profile with an empty cache, no Python env and no `JEUVOICE_OMNIVOICE_MODEL` folder fails the voice load in plain words. A model downloader for the base checkpoint is the next item.
+
+### Phase 5, whisper.cpp against CudaWhisper (2026-11-30)
+
+**What ran.** `scripts\compare-whisper.ps1` on the three default clips, two rounds. Each backend runs in its own process and transcribes each clip 4 times. The table uses the median of the runs after the first, so the CUDA start-up is not in the time. The reference text is whisper.cpp's own word list, as `compare_words` uses it. `compare_whisper` now prints the model load time and takes `--backend rs-cpu`, so the same tool gives the CPU row.
+
+**The clips.** 69.0 s in total: `my_voice.ogg` 27.0 s, `my_voice2.mp4` 33.6 s and `ses_001_0007.wav` 8.4 s. No clip of about 60 s exists under `target\reference\whisper` or `target\reference\omnivoice` (the largest is `prompt24.wav`, 24.0 s at 48 kHz), so the run repeated the default set. The two rounds agree within 2%.
+
+Round 2, the final run:
+
+| Clip | Audio | WER | S / D / I | Start diff | whisper.cpp | CudaWhisper | Ratio | RTF whisper.cpp | RTF CudaWhisper |
+|---|---|---|---|---|---|---|---|---|---|
+| my_voice.ogg | 27.0 s | 0.00% | 0 / 0 / 0 | 0 ms | 1.172 s | 1.027 s | 1.14 | 23.0 | 26.3 |
+| my_voice2.mp4 | 33.6 s | 2.86% | 1 / 1 / 0 | 0 ms | 1.919 s | 1.612 s | 1.19 | 17.5 | 20.8 |
+| ses_001_0007.wav | 8.4 s | 0.00% | 0 / 0 / 0 | 0 ms | 0.769 s | 0.531 s | 1.45 | 10.9 | 15.8 |
+| the set | 69.0 s | worst 2.86% | | 0 ms | 3.860 s | 3.170 s | 1.22 | 17.9 | 21.8 |
+
+Round 1 gives 3.873 s against 3.074 s (ratio 1.26). The mean of the two rounds is 3.867 s against 3.122 s: ratio 1.24, so CudaWhisper uses 19.3% less time. The RTF is the audio seconds divided by the run time. The word starts are 0 ms on every clip in both rounds (limit 50 ms). CudaWhisper reports 0 fallback windows.
+
+**Load time, fresh process.** The time around `WhisperRs::load` and `CudaWhisper::load`, before any audio decode. The OS file cache is warm. The steady state is the same clip, `my_voice.ogg`.
+
+| Path | Model load | Steady state | RTF |
+|---|---|---|---|
+| whisper.cpp, CUDA | 4.47 s and 4.19 s | 1.17 to 1.19 s | 22.7 to 23.0 |
+| CudaWhisper | 3.01 s and 3.23 s | 1.02 to 1.03 s | 26.3 to 26.4 |
+| whisper.cpp, CPU | 3.12 s | 30.57 s | 0.88 |
+
+The CPU row uses `use_gpu = false`. whisper.cpp prints "no GPU found" and keeps 0 MiB above idle. Its 27 s clip takes 26.1 times the whisper.cpp GPU time and 29.9 times the CudaWhisper time.
+
+**Video memory.** Peak above the 572 MiB idle value: whisper.cpp 2149 MiB, CudaWhisper 1799 MiB. CudaWhisper uses 350 MiB less (16.3%). The value is the same in both rounds.
+
+**The one text difference.** `my_voice2.mp4` gives 70 reference words against 69 hypothesis words: `vücudu ile` against `vücuduyla`. This is the near tie of `docs\phase1-criterion-1-tie.md` (token 80, `u` against `uy`), where the CudaWhisper distribution matches PyTorch f32 within 0.002. The other two clips are word for word identical.
+
+**Verdict: time yes, WER no by the letter.** CudaWhisper is 1.22 to 1.26 times faster on the set (1.24 on the mean) and 1.14 to 1.16 times faster on the steady 27 s clip, and it uses 350 MiB less video memory. Its WER is 0.00% on two clips and 2.86% on `my_voice2.mp4`, above the 2% limit, because of the one documented near tie. It is not worse anywhere else: the word starts are 0 ms and the words are identical on 2 of 3 clips. whisper.cpp's CUDA build can be dropped on time and memory alone. To drop it on the WER criterion, the user must accept the one token as the model answer.
+
+### Phase 5, whisper.cpp CUDA dropped (2026-11-30)
+
+**The user accepted the one near tie.** `my_voice2.mp4` gives `vücudu ile` from whisper.cpp and `vücuduyla` from CudaWhisper. This is the near tie of `docs\phase1-criterion-1-tie.md`: PyTorch f32 prefers `uy` at p 0.5448 against `u` at 0.4528, and the raw CudaWhisper logits give 0.5469 against 0.4506, within 0.002 of the f32 model. So CudaWhisper matches the f32 reference there and whisper.cpp is the outlier. The token is accepted as the model answer. With that, time, memory and quality all pass, and whisper.cpp's CUDA build goes.
+
+**The build.** `crates\jeuvoice-whisper\Cargo.toml` no longer sets `features = ["cuda"]` for the Windows target, so whisper.cpp compiles for the CPU only. `cargo clean -p whisper-rs-sys` removed 3002 files (2.1 GiB). The app still builds with the `cuda-kernels` feature through the oxide backend.
+
+| Measure | whisper.cpp CUDA | CPU only |
+|---|---|---|
+| Release exe, same app code | 160,537,600 bytes (153.1 MiB) | 40,148,480 bytes (38.3 MiB) |
+| `.nv_fatb` section (`dumpbin /headers`) | 6,889,000 bytes | absent (7 sections against 8) |
+| Clean release build | 26 min on 2026-11-24 (this log) | 115.3 s |
+| App-touch release rebuild (warm) | 78.0 s | 77.4 s |
+
+The exe is 114.8 MiB smaller. The app-touch rebuild time does not change: the link is not the cost, the Rust codegen of the app is. The win is the clean build, the disk and the smaller download. The import table no longer names `cublas64_13.dll`: whisper.cpp brought it, and the voice loads cuBLAS at run time with `libloading` (`crates\jeuvoice-gpu\src\blas.rs`). The bundle still ships the two cuBLAS DLLs.
+
+**The selection.** The Rust `CudaWhisper` is the default GPU path, also when the build has the `cuda-kernels` feature. `JEUVOICE_CUDA_WHISPER=0` (or `false`) forces whisper.cpp, for a machine that needs it. `=1` stays accepted. A failed `CudaWhisper` load prints a plain line and the app transcribes with whisper.cpp on the CPU. The tests are `tests::the_cuda_path_is_the_default`, `tests::the_default_loads_the_cuda_path` and `tests::the_variable_zero_forces_whisper_cpp`, and the old fallback and GPU-setting tests stay.
+
+**What no longer works.** The whisper.cpp GPU row of `scripts\compare-whisper.ps1` cannot run: `--backend rs` now loads whisper.cpp on the CPU, so its time and VRAM rows are for the record only. The report still runs and prints the device. The CPU fallback of the app is 0.88 RTF, about 26 times slower than CudaWhisper.
+
+**Tests.** `scripts\cargo.cmd test`: 65 suites, all pass (the app has 256 of its 277 tests). `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels`: 276 pass, 23 ignored. The `jeuvoice-whisper --features cuda-kernels` suite and the `jeuvoice-gpu` suite pass. The ignored real-model tests were not run in this package.
+
+
+
+
+### Phase 5, the base model download (2026-11-30)
+
+**The gap.** The WP-9 note left one item for the first start: "A fresh Windows profile with an empty cache, no Python env and no `JEUVOICE_OMNIVOICE_MODEL` folder fails the voice load in plain words. A model downloader for the base checkpoint is the next item." This package closes it. Setup now writes the model itself, so no cache made by the engine is needed.
+
+**The file list.** The Rust loaders open exactly four files of `k2-fsa/OmniVoice`. The sizes are from `/api/models/k2-fsa/OmniVoice?blobs=true` at revision `3fc979d` (2026-11-30):
+
+| File | Bytes | Opened by |
+|---|---|---|
+| `config.json` | 2,238 | `OmniVoiceConfig::from_file` (`service.rs:69`) |
+| `tokenizer.json` | 11,423,986 | `Bpe::load` (`service.rs:71`) |
+| `model.safetensors` | 2,450,344,112 (2.45 GB) | `OmniVoiceWeights::load` through `TensorIndex` |
+| `audio_tokenizer/model.safetensors` | 805,665,628 (0.81 GB) | `AudioWeights::load`, `EncoderWeights::load` |
+| **total** | **3,267,435,964 (3.27 GB)** | |
+
+`audio_tokenizer/config.json` is **not** in the list: no Rust loader reads it, because the frame rate is a constant of `chunk.rs`. The READMEs, the LICENSE and the `.gitattributes` files stay out too.
+
+**Where it is written.** `<cache>/models--k2-fsa--OmniVoice/snapshots/<sha>/<path>`, with `<cache>` = `%USERPROFILE%\.cache\huggingface\hub`. That is the folder `model_dir` already reads, so the loader finds the download with no change. The files are plain copies, not links to a `blobs/` folder: one extra copy of 3.27 GB is the cost, and a user can delete the folder with one click.
+
+**Where the code lives.** `crates/jeuvoice-core/src/model_download.rs`, a top-level module. It is not a part of `train_prep`: the base model belongs to the runtime voice, not to the training data, and the app builds the downloader without the `cuda-kernels` feature. It uses the `Hub` trait of `train_prep/adapter.rs`, so one ureq agent and one seam serve the adapter and the base model. `Hub` gains two methods: `snapshot` (the revision and the sizes, from the API) and `open_file` (one file from a byte offset). The adapter fakes answer them with a plain error, because they serve the adapter path only.
+
+**The download.**
+- **Resume.** A file lands as `<dest>.part`. The next run asks for the bytes after the part's length with `Range: bytes=<len>-` and accepts 206. A 200 on a range request means the server ignored the range, so the part is cut to zero and written again from byte 0.
+- **The size check.** The part must equal the Hub size. Else it is removed and the step fails with the name and the two sizes. A rename makes the final file only after the check.
+- **The disk check.** Before the first byte: the model total plus 10% against the free space of the cache disk. An unreadable probe never blocks. The message names the GB and the drive.
+- **The skip.** A `JEUVOICE_OMNIVOICE_MODEL` folder with the four files wins. Then a complete snapshot in the cache wins. Both make no request, so a second start shows no download.
+- **The errors.** 401 and 403 give the token sentence, 404 the repo sentence, and a network failure "The voice model could not be downloaded. Check the connection and try again." A failed first request leaves no `.part`, because the request comes before the file is made. All of them have Turkish text in `core_text.rs`.
+
+**The setup step.** `SetupStep::DownloadModels` runs after the disk and the graphics card checks. The bar moves from 0.10 to 0.98 and the text under it names the current file and its MB, for example `model.safetensors, 1200 of 2450 MB`. The view lists three steps: free space, graphics card, voice model. The note under the bar gives the size (3.3 GB). `SetupRequest` carries a `ModelSetup` with the cache root, the override and a `Box<dyn Hub + Send + Sync>`, so `setup/tests.rs` gives a fake and no test uses the network. A build without `cuda-kernels` stops at `Unavailable` before any step and downloads nothing. The model load error of a machine with no snapshot is now "The voice model is not in the Hugging Face cache (...). Download it again in Settings.", also in Turkish.
+
+**Tests.** `crates/jeuvoice-core/tests/model_download.rs` has 12 tests with a fake hub and one ignored real download:
+
+| Test | Checks |
+|---|---|
+| `the_file_list_is_the_four_files_the_loaders_open` | the four paths, the sizes and the 3.27 GB total |
+| `a_fresh_download_writes_the_snapshot_layout` | the cache layout, the bytes, no `.part`, the progress to 1.0 |
+| `a_half_file_resumes_from_its_length` | the range starts at the part's length |
+| `a_200_on_a_range_restarts_the_file` | the old bytes are cut, not appended |
+| `a_wrong_final_size_is_an_error_and_leaves_no_file` | the size error and the removed part |
+| `an_already_present_model_skips_the_hub` | no request and no snapshot call |
+| `the_env_override_wins_without_a_request` | the setting wins, with no request |
+| `an_incomplete_override_is_plain` | the plain sentence and the Settings hint |
+| `the_disk_check_keeps_10_percent_spare` | the margin, the message and the failed probe |
+| `a_refused_token_and_a_missing_repo_are_plain` | the two plain sentences |
+| `a_failed_first_request_leaves_no_part_file` | no partial file on a failed start |
+| `the_http_hub_reads_the_revision_and_sends_the_range` | the real client against a loopback server: the sha, the sizes, the range and the 206 |
+
+The setup tests add `setup_downloads_the_voice_model_once`: the step runs, the four files land in the cache, the bar rises to the end, and a second run asks the hub nothing. The ignored test `downloads_the_base_model_from_hugging_face` writes the real 3.27 GB into a temporary folder, one file name and a tenth per line.
+
+**The real download.** Run on 2026-11-30: the ignored test wrote the four files from the live Hub in 250.45 s (13 MB/s), and every final size matched the table above. The run is `scripts\cargo.cmd test -p jeuvoice-core --release --test model_download -- --ignored --nocapture`. The temporary folder goes away at the end of the test.
+
+**What still downloads by another path.** The LoRA adapter (Voice and Voices tabs, on the first render, `fetch_adapter` into the app data folder) and the Whisper `large-v3-turbo` model (Transcribe tab, on the first transcription, about 1.6 GB). The Python engine, when it is the fallback on a machine that has it, reads the same cache and downloads its own copies there.
+
+**Suites.** `scripts\cargo.cmd test`: 66 suites, all pass (638 tests pass, 42 ignored). `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels`: 277 pass, 27 ignored. The `jeuvoice-omnivoice` suite passes as it is.
