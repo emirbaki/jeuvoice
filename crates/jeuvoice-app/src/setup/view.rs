@@ -9,14 +9,10 @@ use crate::setup::{SetupState, SetupStep};
 use crate::transcribe_tab::button;
 
 const BAR_W: f32 = 320.0;
-fn steps() -> [(SetupStep, &'static str); 6] {
+fn steps() -> [(SetupStep, &'static str); 2] {
     [
         (SetupStep::CheckDisk, tr!("Free space", "Boş alan")),
         (SetupStep::CheckGpu, tr!("Graphics card", "Ekran kartı")),
-        (SetupStep::UnpackPython, "Python"),
-        (SetupStep::MakeEnvironment, tr!("Engine environment", "Motor ortamı")),
-        (SetupStep::InstallPackages, tr!("Engine packages", "Motor paketleri")),
-        (SetupStep::Verify, tr!("Check the engine", "Motor denetimi")),
     ]
 }
 
@@ -35,6 +31,17 @@ pub fn view(state: &SetupState, retry: impl Fn(&mut crate::state::App, &mut rune
             page = page
                 .child(text(crate::core_text::message(message)).key("setup-error").font(type_::BODY).color(t.text).wrap())
                 .child(button("setup-retry", tr!("Try again", "Tekrar dene"), true, retry));
+            return wrap(page);
+        }
+        SetupState::Unavailable { message } => {
+            // A build with no voice models cannot be fixed by a retry, so there is no button.
+            page = page.child(
+                text(crate::core_text::message(message))
+                    .key("setup-unavailable")
+                    .font(type_::BODY)
+                    .color(t.text)
+                    .wrap(),
+            );
             return wrap(page);
         }
         SetupState::Done => {
@@ -71,7 +78,7 @@ pub fn view(state: &SetupState, retry: impl Fn(&mut crate::state::App, &mut rune
         )
         .child(text(detail.as_str()).key("setup-detail").font(type_::LABEL).color(t.text_secondary).wrap())
         .child(
-            text(tr!("About 10–15 minutes. You can keep using the Transcribe tab.", "Yaklaşık 10–15 dakika. Bu sırada Yazıya dök sekmesini kullanabilirsiniz."))
+            text(tr!("This takes a few seconds. You can keep using the Transcribe tab.", "Birkaç saniye sürer. Bu sırada Yazıya dök sekmesini kullanabilirsiniz."))
                 .font(type_::LABEL)
                 .color(t.text_secondary)
                 .wrap(),
@@ -108,7 +115,8 @@ mod tests {
         let _ = view(&SetupState::Checking, |_, _| {});
         let _ = view(&SetupState::Done, |_, _| {});
         let _ = view(&SetupState::Failed { message: "x".into() }, |_, _| {});
-        let _ = view(&SetupState::Running { step: SetupStep::InstallPackages, progress: 0.5, detail: "torch".into() }, |_, _| {});
+        let _ = view(&SetupState::Unavailable { message: "x".into() }, |_, _| {});
+        let _ = view(&SetupState::Running { step: SetupStep::CheckGpu, progress: 0.5, detail: "Checking the graphics card…".into() }, |_, _| {});
         let _ = waiting_hint();
     }
 }

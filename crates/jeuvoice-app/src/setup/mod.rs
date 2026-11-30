@@ -1,8 +1,8 @@
-//! First-start engine setup: make the Python environment on a worker.
+//! First-start check: the free space and the graphics card, on a worker.
 //!
-//! The steps run in order: disk, GPU, unpack Python, `uv venv`,
-//! `uv pip install`, verify. A half-made env is removed on the next try.
-//! The Transcribe tab stays usable throughout; Voice and Train wait.
+//! The voice runs in the app since Phase 5, so setup installs nothing. A build
+//! without the GPU kernels says that it has no voice engine. The Transcribe tab
+//! stays usable throughout; Voice and Train wait.
 //! `steps::run` takes a [`state::CommandRunner`] so tests use a fake; the app
 //! passes [`state::OsRunner`].
 
