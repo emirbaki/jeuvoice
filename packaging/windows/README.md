@@ -1,9 +1,9 @@
 # Windows release bundle
 
 `collect.ps1` makes `dist\windows\JeuVoice`. The folder holds the app, the CUDA
-runtime, the Python archive and the engine source. On first start the app
-unpacks Python, makes the engine environment and installs the locked packages.
-This takes about 10 to 15 minutes.
+runtime and the engine source. The voice runs in the app since Phase 5, so the
+bundle ships no Python, no uv and no lock file. On the first start the app only
+checks the free space and the graphics card. This takes a few seconds.
 
 ## Make the bundle
 
@@ -26,12 +26,9 @@ transcription still works.
 | Item | Purpose |
 |---|---|
 | `jeuvoice-app.exe` | The app. |
-| `uv.exe` | Makes the engine environment and installs the lock. |
-| `python-3.12.16-20261110.tar.gz` | The Python that setup unpacks into the app data folder. |
-| `cublas64_13.dll`, `cublasLt64_13.dll` | The CUDA libraries that Whisper loads. |
+| `cublas64_13.dll`, `cublasLt64_13.dll` | The CUDA libraries that the voice and Whisper load. |
 | `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` | The Visual C++ runtime. |
-| `requirements-win-cu126.txt` | The locked engine packages. |
-| `engine\` | The engine source and `overrides.txt`. No venv and no tests. |
+| `engine\` | The engine source and `overrides.txt`. No venv and no tests. The Python engine is only a fallback. |
 | `assets\` | Presets, recipes and the Kaggle template. |
 
 The app finds these files next to the exe. Do not move them into a `resources`
@@ -51,25 +48,18 @@ the same libraries. Read the list before you ship a new CUDA version:
 
 ## Pinned downloads
 
-| File | Version | SHA-256 |
-|---|---|---|
-| `python-3.12.16-20261110.tar.gz` | python-build-standalone `20261110` | `e23fe5b16926de1d81661b1a97352e89fb167549c55a6825796ccd0f32ec7f1b` |
-| `uv-x86_64-pc-windows-msvc.zip` (then `uv.exe`) | uv `0.13.7` | `0cdc5b38fe5a8168ed6a25814f5ba43c21d313dd3187314fccb37b7cec46e021` |
-
-`collect.ps1` downloads each file one time and stops on a wrong hash. The uv
-hash is for the downloaded zip; the script checks it before it extracts
-`uv.exe`. A new version needs a new tag, file name and hash in the script and
-in this table.
+The bundle downloads nothing. The earlier versions pinned a Python archive and
+uv; Phase 5 removed both.
 
 ## Test the bundle
 
 1. Copy `dist\windows\JeuVoice` to a folder with a space and Turkish letters,
    for example `C:\Users\Çağrı Öz\Desktop\JeuVoice Test`.
 2. Start `jeuvoice-app.exe`.
-3. Make sure the Voice tab shows "Setting up the voice engine" and the step
-   list.
-4. Open the Transcribe tab while setup runs. It must work.
-5. When the screen shows "Ready", make a short render on the Voice tab.
+3. Make sure the Voice tab shows "Setting up the voice engine" and the two
+   steps, then "Ready" after a few seconds.
+4. Open the Transcribe tab while the check runs. It must work.
+5. Make a short render on the Voice tab.
 
 Setup writes only to the app data folder (`%APPDATA%\Jeu\JeuVoice\data` by
 default). It never deletes presets or projects in `Documents\JeuVoice`.

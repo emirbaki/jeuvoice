@@ -54,9 +54,6 @@ formats = ["nsis"]
 icons = ["../../packaging/windows/icon.ico"]
 resources = [
     "../../dist/windows/JeuVoice/*.dll",
-    "../../dist/windows/JeuVoice/python-3.12.16-20261110.tar.gz",
-    "../../dist/windows/JeuVoice/requirements-win-cu126.txt",
-    "../../dist/windows/JeuVoice/uv.exe",
     "../../dist/windows/JeuVoice/engine",
     "../../dist/windows/JeuVoice/assets",
 ]

@@ -2,8 +2,8 @@
 #
 #   powershell -ExecutionPolicy Bypass -File packaging\windows\collect.ps1
 #
-# The Python archive and uv are downloaded once and checked against the pinned
-# SHA-256. The script never touches Documents\JeuVoice or the app data folder.
+# The voice runs in the app since Phase 5, so the bundle ships no Python, no uv and
+# no lock file. The script never touches Documents\JeuVoice or the app data folder.
 
 [CmdletBinding()]
 param(
@@ -26,18 +26,6 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $OutDir) { $OutDir = Join-Path $here '..\..\dist\windows\JeuVoice' }
 if (-not $Repo) { $Repo = (Resolve-Path (Join-Path $here '..\..')).Path }
 
-# Pinned downloads. A new version means a new tag, file, and SHA-256.
-$PyTag = '20261110'
-$PyAsset = 'cpython-3.12.16+20261110-x86_64-pc-windows-msvc-install_only.tar.gz'
-$PySha = 'e23fe5b16926de1d81661b1a97352e89fb167549c55a6825796ccd0f32ec7f1b'
-$PyName = 'python-3.12.16-20261110.tar.gz'
-$PyUrl = "https://github.com/astral-sh/python-build-standalone/releases/download/$PyTag/$([uri]::EscapeDataString($PyAsset))"
-
-$UvVersion = '0.13.7'
-$UvAsset = 'uv-x86_64-pc-windows-msvc.zip'
-$UvSha = '0cdc5b38fe5a8168ed6a25814f5ba43c21d313dd3187314fccb37b7cec46e021'
-$UvUrl = "https://github.com/astral-sh/uv/releases/download/$UvVersion/$UvAsset"
-
 # The CUDA DLLs the exe loads (dumpbin /dependents: cublas64_13.dll, which
 # imports cublasLt64_13.dll). Both are on the CUDA EULA redistributable list.
 $CudaDlls = @('cublas64_13.dll', 'cublasLt64_13.dll')
@@ -47,24 +35,6 @@ $CrtDlls = @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
 function Assert-File([string]$Path, [string]$What) {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         throw "$What is missing: $Path"
-    }
-}
-
-function Get-PinnedFile([string]$Url, [string]$Sha, [string]$Dest) {
-    if (Test-Path -LiteralPath $Dest -PathType Leaf) {
-        $have = (Get-FileHash -LiteralPath $Dest -Algorithm SHA256).Hash
-        if ($have -ieq $Sha) {
-            Write-Host "using $Dest"
-            return
-        }
-        Remove-Item -LiteralPath $Dest -Force
-    }
-    Write-Host "downloading $Url"
-    Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Dest
-    $got = (Get-FileHash -LiteralPath $Dest -Algorithm SHA256).Hash
-    if ($got -ine $Sha) {
-        Remove-Item -LiteralPath $Dest -Force
-        throw "SHA-256 mismatch for $Url`n  expected $Sha`n  got      $got"
     }
 }
 
@@ -117,42 +87,22 @@ foreach ($dll in $CrtDlls) {
     Copy-Item -LiteralPath $src -Destination $OutDir
 }
 
-# Python: the archive setup unpacks into <data>\python on first start.
-Get-PinnedFile $PyUrl $PySha (Join-Path $OutDir $PyName)
-
-# uv: the installer runs it for `uv venv` and `uv pip install`.
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ('jeuvoice-uv-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $tmp -Force | Out-Null
-try {
-    $zip = Join-Path $tmp $UvAsset
-    Get-PinnedFile $UvUrl $UvSha $zip
-    Expand-Archive -LiteralPath $zip -DestinationPath $tmp -Force
-    $uv = Join-Path $tmp 'uv.exe'
-    Assert-File $uv 'uv.exe in the downloaded zip'
-    Copy-Item -LiteralPath $uv -Destination $OutDir
-} finally {
-    Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
-}
-
-# Engine source without the dev venv, caches and tests. The lock file stays at
-# the bundle root; runtime_paths.rs looks for it next to the exe. robocopy skips
-# the venv instead of copying and deleting it.
+# Engine source without the dev venv, caches and tests. A machine that made a Python
+# env with an earlier version keeps it, and the Python engine stays the fallback. The
+# dev venv and the tests never leak into the bundle. robocopy skips the venv instead of
+# copying and deleting it.
 $engineSrc = Join-Path $Repo 'engine'
 $engineOut = Join-Path $OutDir 'engine'
 $null = robocopy $engineSrc $engineOut /E /XD .venv __pycache__ .pytest_cache .mypy_cache tests /NFL /NDL /NJH /NJS
 if ($LASTEXITCODE -ge 8) { throw "robocopy failed with exit code $LASTEXITCODE" }
-Copy-Item -LiteralPath (Join-Path $engineSrc 'requirements-win-cu126.txt') -Destination $OutDir
 
 # Presets, recipes and the Kaggle template.
 Copy-Item -LiteralPath (Join-Path $Repo 'assets') -Destination (Join-Path $OutDir 'assets') -Recurse
 
 $required = @(
     'jeuvoice-app.exe',
-    'uv.exe',
-    $PyName,
     'cublas64_13.dll',
     'cublasLt64_13.dll',
-    'requirements-win-cu126.txt',
     'engine\jeuvoice_engine\__main__.py',
     'engine\overrides.txt',
     'assets\presets',
@@ -161,6 +111,9 @@ $required = @(
 foreach ($rel in $required) {
     $p = Join-Path $OutDir $rel
     if (-not (Test-Path -LiteralPath $p)) { throw "the bundle is incomplete: $rel is missing" }
+}
+foreach ($gone in @('python-3.12.16-20261110.tar.gz', 'uv.exe', 'requirements-win-cu126.txt')) {
+    if (Test-Path -LiteralPath (Join-Path $OutDir $gone)) { throw "the bundle still ships $gone" }
 }
 if (Test-Path -LiteralPath (Join-Path $engineOut '.venv')) { throw 'the dev venv leaked into the bundle' }
 if (Test-Path -LiteralPath (Join-Path $engineOut 'tests')) { throw 'the engine tests leaked into the bundle' }
