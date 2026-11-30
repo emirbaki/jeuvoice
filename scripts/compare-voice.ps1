@@ -30,6 +30,38 @@ $VramLimitMiB = 2200
 $DurationLimitPct = 2.0
 $RmsLimitDb = 1.0
 
+# The criteria file is UTF-8 without a BOM. PowerShell 5.1 writes UTF-16 with a BOM from
+# Out-File and Tee-Object, and a tool that greps the file then finds nothing. Every line goes to
+# the console and to this list, and Write-Criteria writes the list once at the end.
+$script:Report = New-Object System.Collections.Generic.List[string]
+
+function Write-Report {
+    param([string]$Line = '')
+    Write-Host $Line
+    [void]$script:Report.Add($Line)
+}
+
+function Add-File {
+    # Copy a child process log into the report, line by line.
+    param([string]$Path)
+    if (-not (Test-Path $Path)) { return }
+    foreach ($line in Get-Content -Path $Path) { Write-Report $line }
+}
+
+function Write-Criteria {
+    $path = Join-Path $out 'criteria-final.txt'
+    $text = ($script:Report -join "`r`n") + "`r`n"
+    [IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false))
+    Write-Host "criteria written to $path (UTF-8, no BOM)"
+}
+
+# A stopped run still writes the lines it has, so the reason stays on disk.
+trap {
+    Write-Report "run stopped: $_"
+    Write-Criteria
+    break
+}
+
 function Get-GpuSample {
     # One call for the memory and the state, so the sample stays near 100 ms.
     # A busy driver sometimes answers with an error line; return nothing then.
@@ -53,7 +85,7 @@ function Get-IdleSample {
         if ($s) { return $s }
         Start-Sleep -Milliseconds 300
     }
-    Write-Host 'warning: nvidia-smi gave no sample; memory is reported as 0'
+    Write-Report 'warning: nvidia-smi gave no sample; memory is reported as 0'
     return [pscustomobject]@{ MiB = 0; Clock = 0; Temp = 0; Power = 0.0 }
 }
 
@@ -92,7 +124,7 @@ function Invoke-Measured {
     }
 }
 
-Write-Host 'building the Rust example ...'
+Write-Report 'building the Rust example ...'
 New-Item -ItemType Directory -Force $out | Out-Null
 $buildLog = Join-Path $out 'build.txt'
 # The build prints warnings on stderr; keep them in a log so they do not look like a failure.
@@ -103,38 +135,38 @@ $env:CARGO_INCREMENTAL = '0'
 $buildCode = $LASTEXITCODE
 $ErrorActionPreference = $previous
 if ($buildCode -ne 0) {
-    Get-Content $buildLog
+    Add-File $buildLog
     throw "the build of compare_voice failed (exit $buildCode)"
 }
 if (-not (Test-Path $exe)) { throw "the example is missing: $exe" }
 $env:PATH = "$env:CUDA_PATH\bin\x64;$env:CUDA_PATH\bin;$env:PATH"
 
-Write-Host ''
-Write-Host "machine: $((& nvidia-smi --query-gpu=name,driver_version --format=csv,noheader).Trim())"
+Write-Report ''
+Write-Report "machine: $((& nvidia-smi --query-gpu=name,driver_version --format=csv,noheader).Trim())"
 
-Write-Host ''
-Write-Host "Rust service render, $Runs timed runs per script ..."
+Write-Report ''
+Write-Report "Rust service render, $Runs timed runs per script ..."
 $rust = Invoke-Measured -File $exe -Arguments @("$Runs", "`"$out`"") -Log (Join-Path $out 'rust-render.txt') -Err (Join-Path $out 'rust-render.err')
-Get-Content (Join-Path $out 'rust-render.txt')
+Add-File (Join-Path $out 'rust-render.txt')
 if ($rust.ExitCode -ne 0) {
-    Get-Content (Join-Path $out 'rust-render.err')
+    Add-File (Join-Path $out 'rust-render.err')
     throw "the Rust render failed (exit $($rust.ExitCode))"
 }
 
-Write-Host ''
+Write-Report ''
 $engine = $null
 $engineSkipped = $true
 $engineReason = 'the Python engine venv is missing'
 if (Test-Path $python) {
-    Write-Host "Python engine render, $Runs timed runs per script ..."
+    Write-Report "Python engine render, $Runs timed runs per script ..."
     $engine = Invoke-Measured -File $python -Arguments @('-I', "`"$tool`"", '--out', "`"$out`"", '--runs', "$Runs") -Log (Join-Path $out 'engine-run.txt') -Err (Join-Path $out 'engine-run.err')
-    Get-Content (Join-Path $out 'engine-run.txt')
+    Add-File (Join-Path $out 'engine-run.txt')
     if ($engine.ExitCode -ne 0) {
-        Get-Content (Join-Path $out 'engine-run.err')
-        Write-Host "the Python render failed (exit $($engine.ExitCode)); the sound table has no engine wave"
+        Add-File (Join-Path $out 'engine-run.err')
+        Write-Report "the Python render failed (exit $($engine.ExitCode)); the sound table has no engine wave"
     }
 } else {
-    Write-Host "skip the Python render: $engineReason"
+    Write-Report "skip the Python render: $engineReason"
 }
 
 $rustJson = Join-Path $out 'rust.json'
@@ -152,36 +184,36 @@ if (Test-Path $engineJson) {
     }
 }
 if ($engineSkipped) {
-    Write-Host "skip the Python render: $engineReason"
+    Write-Report "skip the Python render: $engineReason"
 }
 
 # Criterion 2: the speed, warm.
-Write-Host ''
-Write-Host "Criterion 2: end to end, warm, s1 at $SpeedLimitS s or less"
-Write-Host ('{0,-8} {1,10} {2,10} {3,10} {4,14} {5,7}' -f 'script', 'total s', 'token s', 'decoder s', 'frames/target', 'state')
+Write-Report ''
+Write-Report "Criterion 2: end to end, warm, s1 at $SpeedLimitS s or less"
+Write-Report ('{0,-8} {1,10} {2,10} {3,10} {4,14} {5,7}' -f 'script', 'total s', 'token s', 'decoder s', 'frames/target', 'state')
 $speedOk = $true
 $s1Total = $null
 foreach ($row in $rustData.scripts) {
     $ok = $row.total_median_s -le $SpeedLimitS
     if ($row.id -eq 's1') { $s1Total = $row.total_median_s; $speedOk = $ok }
-    Write-Host ('{0,-8} {1,10:N2} {2,10:N2} {3,10:N2} {4,14} {5,7}' -f $row.id, $row.total_median_s, $row.token_median_s, $row.decode_median_s, "$($row.frames)/$($row.target_len)", $(if ($ok) { 'pass' } else { 'FAIL' }))
+    Write-Report ('{0,-8} {1,10:N2} {2,10:N2} {3,10:N2} {4,14} {5,7}' -f $row.id, $row.total_median_s, $row.token_median_s, $row.decode_median_s, "$($row.frames)/$($row.target_len)", $(if ($ok) { 'pass' } else { 'FAIL' }))
 }
-Write-Host ("criterion 2: {0} (s1 median {1:N2} s against {2:N1} s)" -f $(if ($speedOk) { 'PASS' } else { 'FAIL' }), $s1Total, $SpeedLimitS)
+Write-Report ("criterion 2: {0} (s1 median {1:N2} s against {2:N1} s)" -f $(if ($speedOk) { 'PASS' } else { 'FAIL' }), $s1Total, $SpeedLimitS)
 
 # Criterion 3: the video memory above idle.
-Write-Host ''
-Write-Host "Criterion 3: video memory at $VramLimitMiB MiB or less above idle during a render"
+Write-Report ''
+Write-Report "Criterion 3: video memory at $VramLimitMiB MiB or less above idle during a render"
 $vramOk = $rust.Above -le $VramLimitMiB
-Write-Host ("rust    peak {0} MiB, idle {1} MiB, above idle {2} MiB  {3}" -f $rust.Peak, $rust.Idle, $rust.Above, $(if ($vramOk) { 'pass' } else { 'FAIL' }))
+Write-Report ("rust    peak {0} MiB, idle {1} MiB, above idle {2} MiB  {3}" -f $rust.Peak, $rust.Idle, $rust.Above, $(if ($vramOk) { 'pass' } else { 'FAIL' }))
 if ($null -ne $engine) {
-    Write-Host ("engine  peak {0} MiB, idle {1} MiB, above idle {2} MiB  (reference)" -f $engine.Peak, $engine.Idle, $engine.Above)
+    Write-Report ("engine  peak {0} MiB, idle {1} MiB, above idle {2} MiB  (reference)" -f $engine.Peak, $engine.Idle, $engine.Above)
 }
-Write-Host ("criterion 3: {0} ({1} MiB above idle against {2} MiB)" -f $(if ($vramOk) { 'PASS' } else { 'FAIL' }), $rust.Above, $VramLimitMiB)
+Write-Report ("criterion 3: {0} ({1} MiB above idle against {2} MiB)" -f $(if ($vramOk) { 'PASS' } else { 'FAIL' }), $rust.Above, $VramLimitMiB)
 
 # Criterion 4: the sound.
-Write-Host ''
-Write-Host "Criterion 4: duration within $DurationLimitPct percent and RMS within $RmsLimitDb dB"
-Write-Host ('{0,-8} {1,8} {2,8} {3,11} {4,9} {5,10} {6,10} {7,7}' -f 'script', 'rust s', 'engine s', 'duration %', 'rms dB', 'lead sil s', 'trail sil s', 'state')
+Write-Report ''
+Write-Report "Criterion 4: duration within $DurationLimitPct percent and RMS within $RmsLimitDb dB"
+Write-Report ('{0,-8} {1,8} {2,8} {3,11} {4,9} {5,10} {6,10} {7,7}' -f 'script', 'rust s', 'engine s', 'duration %', 'rms dB', 'lead sil s', 'trail sil s', 'state')
 $soundOk = $true
 $soundRows = 0
 $soundPass = 0
@@ -190,7 +222,7 @@ foreach ($row in $rustData.scripts) {
     $engineWav = Join-Path $out "engine_$id.wav"
     $rustWav = Join-Path $out "rust_$id.wav"
     if ($engineSkipped -or -not (Test-Path $engineWav)) {
-        Write-Host ('{0,-8} {1,8:N2} {2,8} {3,11} {4,9} {5,10} {6,10} {7,7}' -f $id, $row.audio_s, '-', '-', '-', '-', '-', 'skip')
+        Write-Report ('{0,-8} {1,8:N2} {2,8} {3,11} {4,9} {5,10} {6,10} {7,7}' -f $id, $row.audio_s, '-', '-', '-', '-', '-', 'skip')
         continue
     }
     $json = & $exe @('compare', $rustWav, $engineWav)
@@ -199,18 +231,20 @@ foreach ($row in $rustData.scripts) {
     $ok = $c.duration_ok -and $c.rms_ok
     if (-not $ok) { $soundOk = $false } else { $soundPass = $soundPass + 1 }
     $soundRows = $soundRows + 1
-    Write-Host ('{0,-8} {1,8:N2} {2,8:N2} {3,11:N2} {4,9:N2} {5,10:N3} {6,10:N3} {7,7}' -f $id, $c.candidate.seconds, $c.reference.seconds, $c.duration_pct, $c.rms_db, $c.candidate.lead_silence, $c.candidate.trail_silence, $(if ($ok) { 'pass' } else { 'FAIL' }))
-    Write-Host ('         engine lead {0:N3} s, trail {1:N3} s; RMS {2:N2} dBFS against {3:N2} dBFS' -f $c.reference.lead_silence, $c.reference.trail_silence, $c.candidate.rms_db, $c.reference.rms_db)
+    Write-Report ('{0,-8} {1,8:N2} {2,8:N2} {3,11:N2} {4,9:N2} {5,10:N3} {6,10:N3} {7,7}' -f $id, $c.candidate.seconds, $c.reference.seconds, $c.duration_pct, $c.rms_db, $c.candidate.lead_silence, $c.candidate.trail_silence, $(if ($ok) { 'pass' } else { 'FAIL' }))
+    Write-Report ('         engine lead {0:N3} s, trail {1:N3} s; RMS {2:N2} dBFS against {3:N2} dBFS' -f $c.reference.lead_silence, $c.reference.trail_silence, $c.candidate.rms_db, $c.reference.rms_db)
 }
 if ($soundRows -eq 0) {
-    Write-Host "criterion 4: skip ($engineReason)"
+    Write-Report "criterion 4: skip ($engineReason)"
 } else {
-    Write-Host ("criterion 4: {0} ({1} of {2} scripts inside both limits; the ear check is open)" -f $(if ($soundOk) { 'PASS' } else { 'FAIL' }), $soundPass, $soundRows)
+    Write-Report ("criterion 4: {0} ({1} of {2} scripts inside both limits; the ear check is open)" -f $(if ($soundOk) { 'PASS' } else { 'FAIL' }), $soundPass, $soundRows)
 }
 
-Write-Host ''
-Write-Host "WAV pairs in $out for the ear check: rust_<id>.wav against engine_<id>.wav."
-Write-Host ("machine state of the rust run: clock {0}-{1} MHz, temperature up to {2} C" -f $rust.ClockMin, $rust.ClockMax, $rust.TempMax)
+Write-Report ''
+Write-Report "WAV pairs in $out for the ear check: rust_<id>.wav against engine_<id>.wav."
+Write-Report ("machine state of the rust run: clock {0}-{1} MHz, temperature up to {2} C" -f $rust.ClockMin, $rust.ClockMax, $rust.TempMax)
 if ($null -ne $engine) {
-    Write-Host ("machine state of the engine run: clock {0}-{1} MHz, temperature up to {2} C" -f $engine.ClockMin, $engine.ClockMax, $engine.TempMax)
+    Write-Report ("machine state of the engine run: clock {0}-{1} MHz, temperature up to {2} C" -f $engine.ClockMin, $engine.ClockMax, $engine.TempMax)
 }
+
+Write-Criteria

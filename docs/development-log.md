@@ -1704,3 +1704,60 @@ Then `target\debug` and `target\release` were deleted and every suite was rebuil
 The release builds were not rebuilt, because the five suites run in debug; the first `--release` run adds about 8 GB. `target\reference` (1.7 GB of fixtures) and `target\compare` (the ear-check WAVs) stay untouched. The same rule is in the `AGENTS.md` pitfall list.
 
 **What is still behind the flag.** The Rust path runs only with `JEUVOICE_RUST_VOICE=1`. It becomes the default after criterion 4's rule is agreed and the ear check passes, and P7 removes the Python setup only after that.
+
+
+### Phase 5, WP-5: the stage that owns the level gap (2026-11-30)
+
+**What the package added.** `compare.rs` now reports the peak, the crest factor (peak over RMS) and the RMS of the speech alone, next to the criterion numbers. The speech RMS reads 20 ms frames and keeps the frames at or over -40 dBFS, so a longer pause no longer lowers it. Six plain tests cover a constant wave, a sine, a quiet wave under the gate, a wave with silence at both ends and in the middle, a wave where only one frame passes the gate, and the speech RMS of a silent wave.
+
+**The protocol.** `examples/compare_voice.rs` renders seeds 42, 43 and 44 once per script and writes `tokens_rust_<id>_s<seed>.bin` (little-endian i32, codebook-major) and `rust_<id>_s<seed>.wav`. It also has a `stats` mode (the step 1 numbers as JSON) and a `decode` mode that writes the decoder output before the post-process as little-endian f32, with no header. `tools/reference/compare_voice_reference.py` wraps `model._decode_and_post_process`, so it saves the tokens that the render actually used, and writes the same files for the engine. The wrapper then decodes those tokens once with no post-process. For every script and seed it builds four raw waves:
+
+| | Rust decoder | engine decoder |
+|---|---|---|
+| Rust tokens | `decode` mode | `audio_tokenizer.decode` |
+| engine tokens | `decode` mode | the wrapper's own decode |
+
+One call of `_post_process_audio` with the prompt RMS (0.126) then runs on all four, and `compare_voice.exe stats` measures each result. The engine-engine wave of this path is bit-identical to the `generate` output (maximum sample difference 0.0), so the capture changes nothing.
+
+**The 2x2 table**, medians of the three seeds. These are the step 1 numbers of the post-processed waves:
+
+| script | tokens | decoder | duration s | RMS dBFS | crest | speech RMS dBFS |
+|---|---|---|---|---|---|---|
+| s1 | rust | rust | 8.20 | -19.71 | 9.18 | -18.13 |
+| s1 | rust | engine | 8.20 | -19.71 | 9.18 | -18.13 |
+| s1 | engine | rust | 8.46 | -18.54 | 8.33 | -17.38 |
+| s1 | engine | engine | 8.46 | -18.54 | 8.33 | -17.37 |
+| s2 | rust | rust | 7.92 | -18.71 | 8.62 | -17.23 |
+| s2 | rust | engine | 7.92 | -18.71 | 8.62 | -17.23 |
+| s2 | engine | rust | 7.58 | -18.15 | 8.08 | -16.83 |
+| s2 | engine | engine | 7.58 | -18.15 | 8.08 | -16.83 |
+| s3 | rust | rust | 8.04 | -19.70 | 9.66 | -17.86 |
+| s3 | rust | engine | 8.04 | -19.70 | 9.66 | -17.86 |
+| s3 | engine | rust | 7.78 | -18.64 | 8.48 | -17.27 |
+| s3 | engine | engine | 7.78 | -18.64 | 8.48 | -17.27 |
+
+**The row moves and the column does not.** With the same tokens, the two decoders differ by at most 0.001 dB in RMS, 0.005 in crest and 0 s in duration, over all 18 pairs. The token rows differ by 0.05 to 2.35 dB in RMS and 0.05 to 1.93 in crest. The Phase 3 limit on the decoder (0.4%) holds: the decoder does not own the level gap.
+
+**The nine draws**, Rust minus engine. The pair is Rust tokens through the Rust decoder against engine tokens through the engine decoder, after the same post-process:
+
+| script | seed | duration % | RMS dB | crest | speech RMS dB |
+|---|---|---|---|---|---|
+| s1 | 42 | -3.76 | -1.17 | +0.85 | -0.76 |
+| s1 | 43 | -2.84 | -2.35 | +1.93 | -2.04 |
+| s1 | 44 | +3.55 | -0.11 | -0.69 | +0.41 |
+| s2 | 42 | +4.49 | -1.36 | +1.25 | -0.92 |
+| s2 | 43 | +5.60 | -0.06 | +0.31 | +0.28 |
+| s2 | 44 | +2.86 | -0.05 | +0.05 | -0.25 |
+| s3 | 42 | +1.77 | -0.90 | +0.95 | -0.55 |
+| s3 | 43 | +3.34 | -1.13 | +1.18 | -0.76 |
+| s3 | 44 | +3.36 | -0.17 | +0.40 | +0.28 |
+
+Median: 8.04 s against 7.78 s, RMS -19.01 against -18.57 dBFS (-0.90 dB), crest 8.72 against 8.32 (+0.85). **The Rust RMS is lower in 9 of 9 draws and the Rust crest is higher in 8 of 9.** The duration signs are mixed, as random content predicts. The level is not. Seeds 42 and 43 repeat one Rust draw (see the next paragraph), so the nine pairs carry six distinct Rust draws, and all six sit lower than the paired engine draw. Nine of nine in one direction is a 0.2% event under a fair coin, and even six of six is 1.6%: the tokens carry a level bias toward sparser, higher-crest audio.
+
+**A trap found: seeds 42 and 43 collide on the Rust side.** `decode.rs` builds the generator as `Rng(params.seed | 1)`, so seed 42 and seed 43 start the same stream. `tokens_rust_<id>_s42.bin` and `tokens_rust_<id>_s43.bin` are byte-identical for every script, and so are their waves. The Rust side therefore gives six distinct draws, not nine. The engine side uses `torch.manual_seed` and its nine draws are distinct. The fix (`params.seed.max(1)`) is model code, so it does not belong to this package; it should land before the median-of-three rule is adopted, or the rule compares six draws to nine.
+
+**The verdict: the token stage owns the gap.** The decoder is within its Phase 3 bound, the post-process is the same call on all four waves, and the level follows the tokens. The direction is a bias, not content only. The next step for a fix is the token distribution itself: the position Gumbel stream, the top-k filter and the class temperature of the Rust product mode against the engine's, not the decoder layers.
+
+**The criteria file.** `scripts/compare-voice.ps1` now keeps every line in a list and writes `criteria-final.txt` with `[IO.File]::WriteAllText` and `UTF8Encoding($false)`. A run writes 166 lines, the first bytes are `buildi...` and no BOM. A stopped run still writes the lines it has. The file holds the whole run log, so the engine tables above are in it too.
+
+**Tests, and one environment break.** The 44 plain tests of `jeuvoice-omnivoice` pass, the new statistics tests included. The workspace command `scripts\cargo.cmd test` does not build on this machine today, for a reason outside this package: the script pins `CMAKE_GENERATOR=Visual Studio 17 2022` and the installed Visual Studio is now 18 (Community, `C:\Program Files\Microsoft Visual Studio\18`). `whisper-rs-sys` then stops with "could not find any instance of Visual Studio" before any test runs. The CMake on the machine is 3.26, which has no Visual Studio 18 generator, so a one-line script change is not enough. This is a tooling task for the supervisor, not a WP-5 change; the touched crate was tested on its own.
