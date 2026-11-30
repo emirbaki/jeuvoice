@@ -179,6 +179,13 @@ fn linspace(start: f32, stop: f32, n: usize) -> Vec<f32> {
     (0..n).map(|i| start + step * i as f32).collect()
 }
 
+/// The progress of a chunked part as one bar: step `step` of `steps` in chunk `index` of `count`
+/// becomes `(done, total)` over all chunks. Each chunk is one decode with its own steps, so
+/// without this the bar of a long part runs from 0 to the end once for each chunk.
+pub fn chunk_progress(index: usize, count: usize, step: usize, steps: usize) -> (usize, usize) {
+    (index * steps + step.min(steps), count * steps)
+}
+
 /// Join decoded chunks as `cross_fade_chunks` (`utils/audio.py:301`) does with 0.3 s of gap.
 ///
 /// The gap is 0.3 s: 0.1 s of fade out, 0.1 s of silence and 0.1 s of fade in. The chunks do not
@@ -214,6 +221,23 @@ pub fn cross_fade(chunks: &[Vec<f32>], rate: u32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_progress_of_a_chunked_part_only_goes_forward() {
+        // Three chunks of 32 steps: one bar from 0 to 96, not three bars from 0 to 32.
+        assert_eq!(chunk_progress(0, 3, 0, 32), (0, 96));
+        assert_eq!(chunk_progress(0, 3, 32, 32), (32, 96));
+        assert_eq!(chunk_progress(1, 3, 0, 32), (32, 96));
+        assert_eq!(chunk_progress(2, 3, 32, 32), (96, 96));
+        let mut last = 0;
+        for chunk in 0..3 {
+            for step in 0..=32 {
+                let (done, _) = chunk_progress(chunk, 3, step, 32);
+                assert!(done >= last, "the bar went back at chunk {chunk}, step {step}");
+                last = done;
+            }
+        }
+    }
 
     /// The long script of `tests/data/long_script.json`: 562 characters and 1005 frames.
     const LONG: &str = "kitabın kapağını açtı ve ilk sayfayı okumaya başladı. odanın sessizliğinde yalnızca sayfaların hışırtısı duyuluyordu. sabah erkenden kalkıp sahile indi. dalgaların sesi bütün şehri uyandırıyor, martılar rüzgârda süzülüyordu. yıllarca biriktirdiği notları masaya yaydı. her birinin üstünde eski bir tarih, birkaç satır ve bir isim vardı. joel sabah tünele giriyor. ellie onu bekliyor. joel ve ellie şehirden çıkmak için eski bir tünele giriyor. ikinci paragrafta hava kararıyor ve yağmur başlıyor. kısa bir süre sonra yağmur dindi ve sokaklar yeniden sessizleşti.";

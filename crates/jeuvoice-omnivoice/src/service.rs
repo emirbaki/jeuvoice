@@ -152,7 +152,18 @@ impl Voice {
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&AtomicBool>,
     ) -> Result<Vec<f32>> {
-        let tokens = chunk_tokens_with(chunks, req, cancel, |chunk_req| self.render_tokens(chunk_req, progress, cancel))?;
+        // One progress bar over all chunks: each chunk is a decode with its own steps.
+        let count = chunks.len();
+        let mut index = 0usize;
+        let tokens = chunk_tokens_with(chunks, req, cancel, |chunk_req| {
+            let i = index;
+            index += 1;
+            let mut scaled = |step: usize, steps: usize| {
+                let (done, total) = crate::chunk::chunk_progress(i, count, step, steps);
+                progress(done, total);
+            };
+            self.render_tokens(chunk_req, &mut scaled, cancel)
+        })?;
         let mut waves = Vec::with_capacity(tokens.len());
         for chunk in &tokens {
             waves.push(decode_wave(&self.gpu, &self.blas, &self.audio, &chunk.ids, chunk.len)?);
