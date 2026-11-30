@@ -166,3 +166,29 @@ committed. `crates\jeuvoice-omnivoice\tests\instruct.rs` reads it and needs no G
 ```powershell
 scripts\cargo.cmd test -p jeuvoice-omnivoice --test instruct
 ```
+
+## The pitch reference (Phase 5, P4)
+
+```powershell
+engine\.venv\Scripts\python.exe -I tools\reference\pitch_reference.py
+```
+
+It shifts a 0.5 s 440 Hz tone, a two-tone wave and the finished engine part `engine_s1.wav` through
+`librosa.effects.pitch_shift(..., res_type="scipy")` at +3, -3 and 0 semitones. It writes
+`target\compare\voice\pitch_tone.safetensors`, `pitch_two_tone.safetensors` and `pitch_s1.safetensors`,
+and copies the two tone files to `crates\jeuvoice-omnivoice\tests\data\`, which are committed.
+`crates\jeuvoice-omnivoice\tests\pitch.rs` compares the Rust port with a 1e-3 tolerance:
+
+```powershell
+scripts\cargo.cmd test -p jeuvoice-omnivoice --test pitch
+```
+
+The rendered part case is ignored, because its file is large and not committed:
+
+```powershell
+scripts\cargo.cmd test -p jeuvoice-omnivoice --release --test pitch -- --ignored --nocapture
+```
+
+`res_type="scipy"` is the pinned resampler. `polyphase` needs an integer `orig_sr`, and
+`24000 * 2 ** (n_steps / 12)` is not an integer at a nonzero shift. The plan section P4 records the
+rule and the difference from the engine's default `soxr_hq`.
