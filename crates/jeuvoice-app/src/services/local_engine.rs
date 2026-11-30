@@ -512,9 +512,17 @@ struct Swap<'a> {
 /// the worker unloads its own model, makes the prompt, and loads the model again.
 fn resolve_prompt(voice: &mut dyn LocalVoice, req: &RenderRequest, swap: &mut Swap) -> Result<Option<ClonePrompt>, String> {
     match (&req.preset.ref_prompt, &req.preset.ref_audio) {
-        (Some(file), _) => ClonePrompt::read(Path::new(file)).map(Some).map_err(|e| {
-            crate::i18n::trf!("The voice prompt file could not be read: {e}", "Ses istemi dosyası okunamadı: {e}")
-        }),
+        (Some(file), _) => {
+            let mut prompt = ClonePrompt::read(Path::new(file)).map_err(|e| {
+                crate::i18n::trf!("The voice prompt file could not be read: {e}", "Ses istemi dosyası okunamadı: {e}")
+            })?;
+            // The file keeps the text of the clip check. A text in the request is newer: the
+            // user can change it after the check. The Python engine also used it.
+            if let Some(text) = req.preset.ref_text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+                prompt.text = text.to_string();
+            }
+            Ok(Some(prompt))
+        }
         (None, Some(clip)) => {
             let text = req.preset.ref_text.clone().unwrap_or_default();
             if swap.holds.load(Ordering::SeqCst) {
@@ -1009,6 +1017,33 @@ mod tests {
         assert!(err.contains("render") || err.contains("seslendirme"), "{err}");
         api.cancel(&job).unwrap();
         wait(&api, &job);
+    }
+
+    /// The prompt file keeps the text of the clip check. The user can change the clip text
+    /// after the check, so the text of the request wins, as in the Python engine
+    /// (`voice_clone_prompt(path, text)`). A wrong text makes the length estimate wrong.
+    #[test]
+    fn the_request_text_wins_over_the_prompt_file_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("ref.bin");
+        ClonePrompt::new(vec![0; 8 * 4], 0.1, "Müzik.".into()).unwrap().write(&file).unwrap();
+        let card = CardOwner::new(Vec::new());
+        let holds = AtomicBool::new(false);
+        let mut voice = FakeVoice::new();
+        let mut req = request(dir.path());
+        req.preset.ref_prompt = Some(file.display().to_string());
+
+        req.preset.ref_text = Some("Bu klibin gerçek metni.".into());
+        let mut swap = Swap { card: &card, holds: &holds, loaded_with: &None };
+        let prompt = resolve_prompt(&mut voice, &req, &mut swap).unwrap().expect("a prompt");
+        assert_eq!(prompt.text, "Bu klibin gerçek metni.");
+
+        // No text in the request, or only spaces: the text of the file stays.
+        for none in [None, Some("  ".to_string())] {
+            req.preset.ref_text = none;
+            let prompt = resolve_prompt(&mut voice, &req, &mut swap).unwrap().expect("a prompt");
+            assert_eq!(prompt.text, "Müzik.");
+        }
     }
 
     #[test]

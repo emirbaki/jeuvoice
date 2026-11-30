@@ -2104,3 +2104,13 @@ The errors are plain: the token sentence for 401 and 403, a "not found" sentence
 **The macOS build.** The voice runs only on the CUDA kernels, so a Mac has no voice, as after WP-9. `make-dmg.sh` ships the assets only, with no Python, no uv and no engine.
 
 **Suites.** `scripts\cargo.cmd test`: 63 suites, all pass (644 tests pass, 41 ignored). `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels --bin jeuvoice-app`: 273 pass, 24 ignored.
+
+### Phase 5, the clone reference text (2026-12-01)
+
+**The bug.** A clone try in the Voices tab failed with "the sequence of 1189 positions is longer than the plan (1024 positions)". The clip check writes the prompt file with the clip text of that moment. The user can change the clip text after the check, and the request carries the new text in `preset.ref_text`. The Rust render read the text from the prompt file only. The length estimate then used the old text and gave too many target frames. The Python engine used the request text first (`voice_clone_prompt(path, text)`). The bug started with WP-9, when the Rust voice became the default.
+
+**The fix.** `resolve_prompt` in `local_engine.rs` uses `preset.ref_text` when it has text, and the file text when it has none. The test `the_request_text_wins_over_the_prompt_file_text` covers both cases.
+
+**A test fix.** `an_engine_that_fails_to_start_frees_both_tabs` used the real Rust engine in a GPU build. The private adapter made it fail at once. With the public adapter it loaded the real model. It now marks the graphics card as missing, so the engine fails at once in every build.
+
+**The real flow.** `real_voices_flow` passes on 2026-12-01 with the public tr2 adapter: three described tries 29 s, the clip check 6 s, the clone try 27 s, and one paragraph with each saved voice 15 s. The adapter repo is public since that day, so the test needs no token.

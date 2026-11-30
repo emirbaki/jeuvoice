@@ -558,7 +558,8 @@ fn real_voices_flow() {
         println!("{what}: {:.0} s", start.elapsed().as_secs_f64());
     };
     let keep_try = |rig: &Rig, name: &str| {
-        let file = rig.rt.state.voices.editor.tries[0].file.clone().expect("the try has a file");
+        let editor = &rig.rt.state.voices.editor;
+        let file = editor.tries[0].file.clone().unwrap_or_else(|| panic!("the try has no file: {:?}, job {}: {:?}", editor.status, editor.tries[0].job, api.job(&editor.tries[0].job)));
         std::fs::copy(&file, keep.join(format!("{name}.wav"))).unwrap();
     };
 
@@ -674,7 +675,10 @@ fn save_needs_a_try_with_the_current_inputs() {
 fn an_engine_that_fails_to_start_frees_both_tabs() {
     let mut rig = Rig::new(Gate::new(true));
     rig.rt.update(|s, _| {
+        // No tab engine, and a service with no graphics card: every voice call fails at once,
+        // in every build. A GPU build would else load the real model.
         s.voices.engine_api = None;
+        s.transcribe.engine_mut().set_gpu_missing(true);
         s.voices.mode = VoicesMode::Describe;
         s.voices_try(false);
     });
