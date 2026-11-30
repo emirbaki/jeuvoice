@@ -346,6 +346,119 @@ The reference clips are 24 kHz, where the two paths are identical.
 minutes. P7 removes those steps and the `python-3.12` archive from the bundle. The CUDA and
 cuBLAS DLLs stay. The macOS build stays unsupported: the Rust path needs CUDA.
 
+### P8. Long-text chunking
+
+The engine renders a long part in pieces and joins them. Work package WP-6 ports the rule. The
+source is `engine/.venv/Lib/site-packages/omnivoice/models/omnivoice.py` and the two helpers in
+`omnivoice/utils/`. The line numbers below are from the installed 0.3 version on 2026-11-30.
+
+**The two settings.** `OmniVoiceGenerationConfig` (`omnivoice.py:186` and `:187`):
+
+```python
+audio_chunk_duration: float = 15.0
+audio_chunk_threshold: float = 30.0
+```
+
+A part becomes chunks only when its estimated frames pass the threshold (`get_indices`, `:210`):
+
+```python
+threshold = int(config.audio_chunk_threshold * frame_rate)
+short_idx = [i for i, l in enumerate(self.target_lens) if l <= threshold]
+long_idx = [i for i, l in enumerate(self.target_lens) if l > threshold]
+```
+
+The frame rate is 25, so 30 s is 750 frames and a part of 750 frames or less takes the plain
+path. `generate` sends the short items to `_generate_iterative` and the long items to
+`_generate_chunked` (`:698` to `:714`).
+
+**The split point in the text.** The engine turns the 15 s into a character count with the
+part's own pace (`_generate_chunked`, `:932` to `:940`):
+
+```python
+avg_tokens_per_char = task.target_lens[i] / len(task.texts[i])
+text_chunk_len = int(
+    gen_config.audio_chunk_duration
+    * self.audio_tokenizer.config.frame_rate
+    / avg_tokens_per_char
+)
+chunks = chunk_text_punctuation(text=task.texts[i], chunk_len=text_chunk_len, min_chunk_len=3)
+```
+
+`len(task.texts[i])` counts characters, the same number of characters that `Rust` counts with
+`text.chars().count()`. `chunk_text_punctuation` (`utils/text.py:125`) then works in four steps:
+
+1. It splits after one of `.,;:!?` and their fullwidth forms (`SPLIT_PUNCTUATION`,
+   `utils/text.py:35`). A `.` does not split when the last word is in `ABBREVIATIONS`
+   (`utils/text.py:68`, for example `Dr.` and `e.g.`).
+2. A punctuation mark or a closing mark (`CLOSING_MARKS`, `utils/text.py:36`) at the start of a
+   new sentence goes back to the previous sentence.
+3. It merges whole sentences while `len(current_chunk) + len(sentence) <= chunk_len`. A sentence
+   longer than `chunk_len` makes a chunk of its own: the rule never cuts inside a sentence.
+4. A chunk under 3 characters joins its neighbour. The result is
+   `"".join(chunk).strip()`.
+
+The consequence: a part can split at a comma, and a part with no punctuation at all becomes one
+chunk even at 60 s. The engine accepts both.
+
+**The order.** `_generate_chunked` builds `all_chunks[i]` in text order and appends
+`chunk_results[idx].append(gen_tokens[j])` for `ci` 0, 1, 2 and so on, so the list is in text
+order. With `batch_size` 1 the loop runs one chunk at a time.
+
+**The prompt and the reference text.** `_generate_chunked` asserts that every item has a
+reference or none does. With a prompt, every chunk gets the same `ref_audio_tokens[i]`,
+`ref_texts[i]`, `ref_rms[i]`, language, instruct and speed, so every chunk is cloned from the
+same clip:
+
+```python
+for ci in range(max_num_chunks):
+    indices = [i for i in range(task.batch_size) if ci < len(all_chunks[i])]
+    _run_batch(indices, texts=[all_chunks[i][ci] for i in indices],
+        ref_audios=[task.ref_audio_tokens[i] for i in indices],
+        ref_texts=[task.ref_texts[i] for i in indices])
+```
+
+Without a prompt, chunk 0 renders with `ref_audios=[None]` and `ref_texts=[None]`. Every later
+chunk uses chunk 0's **tokens** as its reference audio and chunk 0's **text** as its reference
+text (`first_chunk_map`, `:1008`).
+
+**The length of each chunk.** `_run_batch` estimates every chunk on its own
+(`_estimate_target_tokens(chunk_text, ref_text, ref_frames, speed)`), so the pieces are not
+fixed fractions of the part's estimate.
+
+**The seed.** There is no seed per chunk. The caller sets the stream once before the render
+(`torch.manual_seed(seed)` in `tools/reference/compare_voice_reference.py`, `render`, and in the
+app job), and every chunk draws from the same global torch stream in chunk order. A reseed
+between chunks would break the engine's sequence.
+
+**The join.** The tokens stay apart until the decode (`_decode_and_post_process`, `:850`):
+
+```python
+if isinstance(tokens, list):
+    chunk_audios = [self.audio_tokenizer.decode(...) for t in tokens]
+    audio_waveform = cross_fade_chunks(chunk_audios, self.sampling_rate)
+```
+
+`cross_fade_chunks` (`utils/audio.py:301`) uses `silence_duration=0.3`: `total_n = 7200`,
+`fade_n = total_n // 3 = 2400` and `silence_n = 2400`. For every chunk after the first it
+
+- multiplies the last 2400 samples of the wave so far by `linspace(1, 0, 2400)`,
+- appends 2400 zero samples (0.1 s),
+- multiplies the first 2400 samples of the new chunk by `linspace(0, 1, 2400)`.
+
+The chunks do not overlap: the fade shortens each side of a 0.1 s silent gap. The post-process
+runs **once** on the joined wave, with `ref_rms`, not on each chunk (`:867`).
+
+**The Rust side (WP-6).** `crates/jeuvoice-omnivoice/src/chunk.rs` holds the rule: the two
+settings, `needs_chunking` (750 frames), `text_chunk_len`, `split_text` (the four steps of
+`chunk_text_punctuation` with `min_chunk_len` 3) and `cross_fade` (the numpy arithmetic in f32).
+The split lives in its own file and not in `parts.rs` because `parts.rs` is the engine's
+paragraph and sentence pipeline, and chunking is a second split inside one finished part with
+audio rules attached. `service::Voice::render` asks `needs_chunking` first. A short part runs
+today's code unchanged. A long part renders each chunk with the same prompt, continues the seed
+as `seed + chunk index` (Rust seeds every decode call, and torch's Philox stream cannot be
+reproduced), joins the decoded chunks with `cross_fade`, and applies one post-process. The
+cancel check runs between two chunks as it does between two parts.
+
 ## Success criteria
 
 1. The app renders with no Python installed and no `engine/` in the repository.
