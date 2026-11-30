@@ -168,10 +168,59 @@ compares 1271 cases, one test per rule group, and all of them match.
 
 ### P4. Pitch shift
 
-The engine uses `librosa.effects.pitch_shift`: a phase vocoder time stretch, then a resample.
-Same length out. A faithful port is a phase vocoder kernel. A first version can stretch with a
-simpler algorithm and record the audible difference, but the default is 0 semitones, so this
-package is not on the critical path.
+The engine shifts the pitch of a part after the post-process (`jobs.py`, line 180: `shift_pitch`,
+line 204). It calls `librosa.effects.pitch_shift(wav, sr=24000, n_steps)` and keeps the default
+arguments. The result has the same length as the input, and `n_steps` 0 returns the input array
+itself.
+
+**The rule.** Source: librosa 1.0.0 in `engine/.venv/Lib/site-packages/librosa/`. The call is a
+time stretch, a resample and a length fix (`effects.py`, lines 464 to 551). With `n_steps` in
+semitones:
+
+1. `rate = 2 ** (-n_steps / 12)`. The time stretch uses `rate` as its speed factor.
+2. `time_stretch(y, rate)` (`effects.py`, line 403):
+   - `D = stft(y)`: `n_fft` 2048, `win_length` 2048, `hop_length` 512, a periodic Hann window
+     (`fftbins=True`), `center=True` with zero padding of `n_fft // 2` on both sides, and
+     `pad_mode="constant"`. The frame count is `1 + floor(len(y) / hop)`.
+   - `phase_vocoder(D, rate)` (`core/spectrum.py`, line 1364) is the simplified Ellis version:
+     - `t_out = arange(0, n_frames, rate)`.
+     - `i0 = floor(t_out)` and `i1 = min(i0 + 1, n_frames - 1)`.
+     - `ph = angle(D)`, `diff = ph[i1] - ph[i0]`, `phase[..., 0] = angle(D[..., 0])` and
+       `phase[..., 1:] = diff[..., :-1]`, then a cumulative sum along the frame axis. There is no
+       phase unwrap and no `2 pi` hop correction in this version.
+     - The magnitude is the linear interpolation of `abs(D)` at `t_out`.
+     - The output frame is `mag * exp(1j * phase)`.
+   - `istft(D_stretch, length=round(len(y) / rate))` (`core/spectrum.py`, line 395): inverse real
+     FFT, multiply by the same Hann window, overlap-add at hop 512, trim `n_fft // 2`, and divide
+     by the sum of the squared window (`window_sumsquare`). The frame count is cut to
+     `ceil((length + n_fft) / hop)`.
+3. `resample(y_stretch, orig_sr=sr / rate, target_sr=sr)`: `n = ceil(len(y_stretch) * rate)`.
+   The ratio is `rate`.
+4. `fix_length(y_shift, size=len(y))`: pad with zeros or truncate.
+
+**The resampler.** The engine's default is `res_type="soxr_hq"`, a large C library. Part C, point 3
+picks option 2: a simpler resampler that the test pins, with the difference from `soxr_hq`
+accepted and measured. The pinned type is `res_type="scipy"`, which is `scipy.signal.resample`,
+the Fourier method. The port needs `rfft`, a spectrum copy, the unpaired Nyquist bin correction
+(times 2 when the output is shorter, times 0.5 when it is longer), a divide by
+`s_fac = len(y_stretch) / n`, and `irfft(n)`.
+
+The brief names `res_type="polyphase"` as the example. It cannot run at 24 kHz:
+`librosa.core.resample` rejects a fractional `orig_sr`, and `orig_sr = 24000 * 2 ** (n_steps / 12)`
+is an integer only at `n_steps` 0. A rational `resample_poly` is not a substitute: the best small
+ratio (861/1024) is 9e-5 off and drifts out of phase over a part (measured: 0.6 correlation at
+mid-file), and an exact ratio needs a denominator near 1e5, which the polyphase filter cannot
+hold. `res_type="scipy"` is the exact pinned alternative: the reference tool calls
+`librosa.effects.pitch_shift(..., res_type="scipy")`, so the comparison is exact.
+
+**The port.** `crates/jeuvoice-omnivoice/src/pitch.rs`: the STFT, the phase vocoder, the ISTFT,
+the Fourier resampler and the length fix, on the CPU with `realfft`. A pitch shift of one part is
+small work, so a kernel is not needed unless a measurement says so.
+
+**The accepted difference from `soxr_hq`.** Measured on `target/compare/voice/engine_s1.wav`
+(8.5 s): the two resamplers differ by an RMS of 7.0e-4 at +3 semitones (SNR 41.5 dB) and 3.8e-3 at
+-3 semitones (SNR 26.6 dB). The -3 case is larger because the Fourier method rings at the file
+edges. The default pitch is 0, so few renders take this path.
 
 ### P5. The render service in the app
 
