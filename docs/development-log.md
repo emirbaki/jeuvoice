@@ -1864,7 +1864,7 @@ The frames are 214/214/214, 193/193/193 and 196/196/196 on both sides, so every 
 
 **Machine state.** The Rust run: the card at 210 to 1965 MHz, up to 72 C, 1864 MiB above idle. The engine run: up to 76 C and 2034 MiB above idle. Criterion 2 passes at 2.18 s on s1 and criterion 3 at 1864 MiB.
 
-**Result: the measured part of A2 passes, 3 of 3 scripts.** The ear check stays open, so a person must still compare `rust_<id>.wav` with `engine_<id>.wav`.
+**Result: the measured part of A2 passes, 3 of 3 scripts, and so does the ear check.** The user compared the WAV pairs on 2026-11-30 and reports the same timbre and quality, with only small emphasis differences from the seed. Criterion 4 is closed.
 
 **The nine draws do not change.** The Rust and the engine seed statistics equal the WP-5 run of the same day to the second decimal, so the harness work below did not touch the model. The Rust RMS is lower in 8 of 9 draws, the paired median is -0.59 dB, and the three per-script medians are -0.75, -0.56 and -0.75 dB. The duration signs stay mixed. The verdict of WP-5 stands: a small bias, and A2 absorbs it.
 

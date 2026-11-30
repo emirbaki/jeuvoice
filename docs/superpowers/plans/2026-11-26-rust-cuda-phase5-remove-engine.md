@@ -4,7 +4,7 @@
 install, no HTTP job server. The Rust crates hold the models, the text pipeline, the audio
 post-process and the job control. Training stays on Kaggle.
 
-Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1, P2, P3, P5 and P6 are done, P4 and P7 remain. Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passes its measured part; the ear check is open. The status table and the measured criteria are below.
+Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1, P2, P3, P5 and P6 are done, P4 and P7 remain. Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passes, the ear check included. The status table and the measured criteria are below.
 
 ## Status (2026-11-27)
 
@@ -24,7 +24,7 @@ Criteria on the merged branch, medians of five warm runs:
 |---|---|---|---|
 | 2, end to end warm | 3.0 s | 2.25 / 2.16 / 2.15 s for s1 to s3 | pass |
 | 3, video memory above idle | 2200 MiB | 1822 MiB | pass |
-| 4, rule A2 | 5%, 1 dB and equal frames | 3 of 3 scripts inside both, frames equal (2026-11-30) | pass, the ear check is open |
+| 4, rule A2 | 5%, 1 dB and equal frames | 3 of 3 scripts inside both, frames equal (2026-11-30); the ear check passed on 2026-11-30 | pass |
 | 5, cancel within 1 s | 1 s | 0.064 s | pass |
 | 6, the suites and an end-to-end test | all pass | five suites pass, the real render test exists | pass |
 | 7, no Python on the first start | — | P7 not started | open |
