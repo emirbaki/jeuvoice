@@ -132,3 +132,22 @@ It makes a seven-clip set in `target\reference\omnivoice\train\clips\` (a voice-
 ```powershell
 scripts\cargo.cmd test -p jeuvoice-core --test train_prep -- --include-ignored
 ```
+
+## The long-text chunking reference (Phase 5, P8)
+
+```powershell
+engine\.venv\Scripts\python.exe -I tools\reference\chunk_reference.py
+```
+
+It reads `crates\jeuvoice-omnivoice\tests\data\long_script.json` (562 characters, 1005 frames) and
+the reference voice from `omnivoice_scripts.json`. It renders the script through the engine's own
+chunked path and writes `target\compare\voice\chunk_long.wav` and `chunk_long.json`. The JSON holds
+`chunk_len`, the chunk texts, the frames and the seconds of every chunk, and the level of the wave.
+`crates\jeuvoice-omnivoice\tests\service.rs` compares the Rust side against it:
+
+```powershell
+scripts\cargo.cmd oxide test -- -p jeuvoice-omnivoice --features cuda-kernels --release --test service -- --ignored --nocapture --test-threads 1
+```
+
+Without the model, the tool prints a skip message, writes the JSON with `"skipped": true` and
+exits 0, so the rest of the measurement still runs.

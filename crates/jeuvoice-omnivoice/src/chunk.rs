@@ -35,8 +35,12 @@ const CLOSING: [char; 12] = ['"', '\'', '>', ']', '‘', '’', '“', '”', '�
 ///
 /// The engine compares the last word with this list without a change of case. The app cleans a
 /// part to lowercase first, so only the lowercase entries can match in practice.
-const ABBREVIATIONS: [&str; 11] = [
-    "approx.", "def.", "e.g.", "fig.", "i.e.", "vs.", "co.", "etc.", "no.", "st.", "jr.",
+const ABBREVIATIONS: [&str; 53] = [
+    "Apr.", "Aug.", "Ave.", "Blvd.", "Capt.", "Cmdr.", "Co.", "Col.", "Corp.", "Cpl.", "Dec.",
+    "Dept.", "Dr.", "Est.", "Etc.", "Feb.", "Fr.", "Ft.", "Gen.", "Gov.", "Hon.", "Inc.", "Jan.",
+    "Jr.", "Lt.", "Ltd.", "Maj.", "Mar.", "Mr.", "Mrs.", "Ms.", "Mt.", "No.", "Nov.", "Oct.",
+    "Pres.", "Prof.", "Rd.", "Rep.", "Rev.", "Sen.", "Sep.", "Sept.", "Sgt.", "Sr.", "St.", "Vs.",
+    "approx.", "def.", "e.g.", "fig.", "i.e.", "vs.",
 ];
 
 /// The frame count of the threshold: `int(audio_chunk_threshold · frame_rate)`.
