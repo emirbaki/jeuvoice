@@ -2114,3 +2114,19 @@ The errors are plain: the token sentence for 401 and 403, a "not found" sentence
 **A test fix.** `an_engine_that_fails_to_start_frees_both_tabs` used the real Rust engine in a GPU build. The private adapter made it fail at once. With the public adapter it loaded the real model. It now marks the graphics card as missing, so the engine fails at once in every build.
 
 **The real flow.** `real_voices_flow` passes on 2026-12-01 with the public tr2 adapter: three described tries 29 s, the clip check 6 s, the clone try 27 s, and one paragraph with each saved voice 15 s. The adapter repo is public since that day, so the test needs no token.
+
+### Phase 5, the first start on a clean profile (2026-12-01)
+
+The setup flow was run end to end with an empty profile: an empty Hugging Face cache, an empty app data folder and no Python. The test is `a_clean_profile_downloads_the_model_and_renders` in `crates/jeuvoice-app/src/setup/steps.rs`. It is ignored because it downloads, and it drives the app's own setup entry point with the real HTTPS hub.
+
+| Step | Result |
+|---|---|
+| Disk check | pass, 8 GB threshold |
+| Graphics card check | pass |
+| Model download | 3.27 GB in **261.9 s** |
+| Files | `config.json`, `tokenizer.json`, `model.safetensors` and `audio_tokenizer/model.safetensors`, all at the expected size |
+| Setup marker | written |
+| Voice load from the fresh folder | pass |
+| Render, two steps | 0.95 s of audio in 1.62 s |
+
+No Python process is started anywhere in the flow. What the test does not cover is the window itself: a click on the setup screen, and the same run inside the packaged installer on a new Windows user profile. That stays the last manual check of the phase.
