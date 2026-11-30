@@ -1950,7 +1950,7 @@ The warm-up adds 0.33 to 0.46 s to the load and takes 0.48 to 0.85 s off the fir
 | Item | Before | After | Difference |
 |---|---|---|---|
 | Bundle `dist\windows\JeuVoice` | 747 MB | 678 MB | -69 MB |
-| Installer | 610,715,657 bytes (582.4 MiB) | 550,990,576 bytes (525.5 MiB) | -59.7 MiB |
+| Installer | 610,715,657 bytes (582.4 MiB) | 550,990,567 bytes (525.5 MiB) | -59.7 MiB |
 
 The removed files are 79.4 MB (the Python archive 47.4 MB, `uv.exe` 31.8 MB and the lock 0.2 MB). The new exe is 7.1 MB larger than the old one because it has the Phase 5 code, so the net drop is 69 MB. The build machine had 27.5 GB free before the bundle and the installer, and 25.3 GB after.
 
