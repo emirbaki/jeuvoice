@@ -3,8 +3,11 @@
 //! The tool `examples/compare_voice.rs` renders a script twice: once with the Rust service and
 //! once with the Python engine. This module turns the two waves into the three numbers the
 //! criterion asks for: the duration difference in percent, the RMS difference in dB, and the
-//! length of the silence at each end in seconds. It holds no GPU code and no model code, so the
-//! plain tests run anywhere.
+//! length of the silence at each end in seconds. It also gives the level diagnostics that the
+//! level-gap work package (WP-5) reads: the peak, the crest factor and the RMS of the speech
+//! alone. They sit here because they measure the same wave as the criterion numbers, and a
+//! second module would split one measurement over two files. The module holds no GPU code and no
+//! model code, so the plain tests run anywhere.
 
 /// The sample rate of a rendered part.
 pub const RATE: u32 = 24_000;
@@ -12,6 +15,12 @@ pub const RATE: u32 = 24_000;
 /// The level under which a sample counts as silence: pydub's -50 dBFS floor
 /// (`audio_prep.rs`, `remove_silence`).
 pub const SILENCE: f32 = 0.003_162_277_7;
+
+/// One speech window: 20 ms at 24 kHz.
+pub const SPEECH_FRAME: usize = 480;
+
+/// The gate of the speech RMS: -40 dBFS.
+pub const SPEECH_GATE: f64 = 0.01;
 
 /// The criterion for the duration: within 2 percent.
 pub const DURATION_LIMIT_PCT: f64 = 2.0;
@@ -29,6 +38,17 @@ pub struct WaveStats {
     pub rms: f64,
     /// `20·log10(rms)`, in dBFS. Minus infinity for a silent wave.
     pub rms_db: f64,
+    /// The largest absolute sample, in full-scale units.
+    pub peak: f64,
+    /// `20·log10(peak)`, in dBFS. Minus infinity for a silent wave.
+    pub peak_db: f64,
+    /// `peak / rms`. A sine has 1.41 and a constant has 1.0. It is 0 for a silent wave.
+    pub crest: f64,
+    /// The RMS of the 20 ms frames at or over `SPEECH_GATE`, in full-scale units. A longer
+    /// silence lowers it less than it lowers `rms`. It is 0 when no frame passes the gate.
+    pub speech_rms: f64,
+    /// `20·log10(speech_rms)`, in dBFS. Minus infinity when no frame passes the gate.
+    pub speech_rms_db: f64,
     /// The silence before the first sample at or over the floor, in seconds.
     pub lead_silence: f64,
     /// The silence after the last sample at or over the floor, in seconds.
@@ -62,7 +82,12 @@ pub fn stats(wave: &[f32]) -> WaveStats {
         let sum: f64 = wave.iter().map(|&v| (v as f64) * (v as f64)).sum();
         (sum / samples as f64).sqrt()
     };
-    let rms_db = if rms > 0.0 { 20.0 * rms.log10() } else { f64::NEG_INFINITY };
+    let rms_db = level_db(rms);
+    let peak = wave.iter().map(|v| (*v as f64).abs()).fold(0.0f64, f64::max);
+    let peak_db = level_db(peak);
+    // A silent wave has no crest. Report 0, not a NaN.
+    let crest = if rms > 0.0 { peak / rms } else { 0.0 };
+    let speech_rms = speech_rms(wave);
     let frame = 1.0 / RATE as f64;
     let (lead_silence, trail_silence) = match wave.iter().position(|v| v.abs() >= SILENCE) {
         Some(first) => {
@@ -72,7 +97,47 @@ pub fn stats(wave: &[f32]) -> WaveStats {
         // A silent wave is silence at both ends, so the two lengths are the whole wave.
         None => (seconds, seconds),
     };
-    WaveStats { samples, seconds, rms, rms_db, lead_silence, trail_silence }
+    WaveStats {
+        samples,
+        seconds,
+        rms,
+        rms_db,
+        peak,
+        peak_db,
+        crest,
+        speech_rms,
+        speech_rms_db: level_db(speech_rms),
+        lead_silence,
+        trail_silence,
+    }
+}
+
+/// `20·log10(v)` in dBFS, or minus infinity at or under zero.
+fn level_db(v: f64) -> f64 {
+    if v > 0.0 {
+        20.0 * v.log10()
+    } else {
+        f64::NEG_INFINITY
+    }
+}
+
+/// The RMS of the 20 ms frames at or over `SPEECH_GATE`. The last frame may be shorter.
+pub fn speech_rms(wave: &[f32]) -> f64 {
+    let mut sum = 0.0f64;
+    let mut count = 0usize;
+    for frame in wave.chunks(SPEECH_FRAME) {
+        let frame_sum: f64 = frame.iter().map(|&v| (v as f64) * (v as f64)).sum();
+        let frame_rms = (frame_sum / frame.len() as f64).sqrt();
+        if frame_rms >= SPEECH_GATE {
+            sum += frame_sum;
+            count += frame.len();
+        }
+    }
+    if count == 0 {
+        0.0
+    } else {
+        (sum / count as f64).sqrt()
+    }
 }
 
 /// Compare the candidate wave with the reference wave.
@@ -173,6 +238,68 @@ mod tests {
         assert!(c.candidate.trail_silence < 1e-4, "trail {}", c.candidate.trail_silence);
         assert!((c.lead_silence_diff + 0.5).abs() < 1e-9);
         assert!((c.trail_silence_diff + 0.25).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_constant_wave_has_a_crest_of_one() {
+        // 0.5 full scale: -6.0206 dBFS, and the peak is the same as the RMS.
+        let s = stats(&[0.5f32; RATE as usize]);
+        assert!((s.rms - 0.5).abs() < 1e-12);
+        assert!((s.rms_db + 6.0206).abs() < 1e-3, "rms {} dB", s.rms_db);
+        assert!((s.peak - 0.5).abs() < 1e-12);
+        assert!((s.peak_db + 6.0206).abs() < 1e-3, "peak {} dB", s.peak_db);
+        assert!((s.crest - 1.0).abs() < 1e-12, "crest {}", s.crest);
+        assert!((s.speech_rms - 0.5).abs() < 1e-12, "a constant is above the gate");
+    }
+
+    #[test]
+    fn a_sine_has_a_crest_of_the_square_root_of_two() {
+        let s = stats(&tone(1.0, 0.5));
+        assert!((s.crest - 2.0f64.sqrt()).abs() < 2e-3, "crest {}", s.crest);
+        assert!((s.speech_rms - s.rms).abs() < 2e-3, "every frame of the sine passes the gate");
+        assert!((s.speech_rms_db - s.rms_db).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_quiet_wave_sits_under_the_speech_gate() {
+        // -46.02 dBFS, under the -40 dBFS gate, so no frame is speech.
+        let s = stats(&[0.005f32; RATE as usize]);
+        assert!((s.rms_db + 46.0206).abs() < 1e-3, "rms {} dB", s.rms_db);
+        assert_eq!(s.speech_rms, 0.0);
+        assert_eq!(s.speech_rms_db, f64::NEG_INFINITY);
+        assert!((s.crest - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_speech_rms_ignores_silence_at_both_ends_and_in_the_middle() {
+        let body = tone(1.0, 0.5);
+        let body_rms = stats(&body).rms;
+        let mut wave = vec![0.0f32; RATE as usize];
+        wave.extend_from_slice(&body);
+        wave.extend(std::iter::repeat_n(0.0f32, 2 * RATE as usize));
+        wave.extend_from_slice(&body);
+        wave.extend(std::iter::repeat_n(0.0f32, RATE as usize));
+
+        let s = stats(&wave);
+        assert!((s.seconds - 6.0).abs() < 1e-12, "1 + 1 + 2 + 1 + 1 s");
+        assert!((s.lead_silence - 1.0).abs() < 1e-4, "lead {}", s.lead_silence);
+        assert!((s.trail_silence - 1.0).abs() < 1e-4, "trail {}", s.trail_silence);
+        // The plain RMS counts 3 s of silence of 5, so it is much lower than the speech.
+        assert!(s.rms < body_rms * 0.65, "plain rms {} against speech {}", s.rms, body_rms);
+        assert!((s.speech_rms - body_rms).abs() < 2e-3, "speech {} against {}", s.speech_rms, body_rms);
+    }
+
+    #[test]
+    fn only_the_frames_above_the_gate_count_as_speech() {
+        // One loud 20 ms frame at 0.5, then 19 quiet frames at 0.005 (-46 dBFS).
+        let mut wave = vec![0.5f32; 480];
+        wave.extend(std::iter::repeat_n(0.005f32, 480 * 19));
+        let s = stats(&wave);
+        // The speech RMS is the loud frame alone.
+        assert!((s.speech_rms - 0.5).abs() < 1e-6, "speech {}", s.speech_rms);
+        // The plain RMS counts every sample.
+        let plain = ((0.5f64.powi(2) * 480.0 + 0.005f64.powi(2) * 480.0 * 19.0) / (480.0 * 20.0)).sqrt();
+        assert!((s.rms - plain).abs() < 1e-9);
     }
 
     #[test]
