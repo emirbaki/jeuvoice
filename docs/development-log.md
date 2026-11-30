@@ -2012,4 +2012,7 @@ The exe is 114.8 MiB smaller. The app-touch rebuild time does not change: the li
 
 **What no longer works.** The whisper.cpp GPU row of `scripts\compare-whisper.ps1` cannot run: `--backend rs` now loads whisper.cpp on the CPU, so its time and VRAM rows are for the record only. The report still runs and prints the device. The CPU fallback of the app is 0.88 RTF, about 26 times slower than CudaWhisper.
 
+**Tests.** `scripts\cargo.cmd test`: 65 suites, all pass (the app has 256 of its 277 tests). `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels`: 276 pass, 23 ignored. The `jeuvoice-whisper --features cuda-kernels` suite and the `jeuvoice-gpu` suite pass. The ignored real-model tests were not run in this package.
+
+
 
