@@ -23,7 +23,7 @@ use jeuvoice_omnivoice::decode::{Mode, Params};
 use jeuvoice_omnivoice::parts::{Part, plan_parts, seed_for};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
 
-use crate::services::card::{self, CardFamily, Family};
+use crate::services::card::{self, CardFamily, CardOwner, Family};
 
 /// The sample rate of a rendered part.
 const RATE: u32 = 24_000;
@@ -209,14 +209,25 @@ impl LocalEngine {
         make_voice: impl FnOnce() -> Result<Box<dyn LocalVoice>, String> + Send + 'static,
         downloads: Arc<dyn AdapterDownloads>,
     ) -> Self {
+        Self::start_with_card(make_voice, downloads, card::owner().clone())
+    }
+
+    /// Start the worker under the given card owner. A test passes its own owner, so a test that
+    /// frees the card does not touch the engines of other tests.
+    pub fn start_with_card(
+        make_voice: impl FnOnce() -> Result<Box<dyn LocalVoice>, String> + Send + 'static,
+        downloads: Arc<dyn AdapterDownloads>,
+        card: Arc<CardOwner>,
+    ) -> Self {
         let table = Arc::new(Mutex::new(Table::default()));
         let (tx, rx) = mpsc::channel();
         let shared = table.clone();
         let holds = Arc::new(AtomicBool::new(false));
-        let worker_holds = holds.clone();
         let warm_up = Arc::new(AtomicBool::new(true));
         let worker_warm_up = warm_up.clone();
-        let worker = std::thread::Builder::new()
+        let busy = Arc::new(AtomicBool::new(false));
+        let worker = Worker { holds: holds.clone(), busy: busy.clone(), card: card.clone() };
+        let thread = std::thread::Builder::new()
             .name("jeuvoice-local-engine".into())
             .spawn(move || {
                 let voice = match make_voice() {
@@ -226,12 +237,12 @@ impl LocalEngine {
                         None
                     }
                 };
-                worker_loop(voice, rx, shared, worker_holds, worker_warm_up);
+                worker_loop(voice, rx, shared, worker, worker_warm_up);
             })
             .expect("the voice worker starts");
-        let engine = Self { table, tx, worker: Mutex::new(Some(worker)), holds: holds.clone(), downloads, warm_up };
+        let engine = Self { table, tx, worker: Mutex::new(Some(thread)), holds: holds.clone(), downloads, warm_up };
         // The encoder unloads the voice before it loads, so the two never share a 4 GB card.
-        card::owner().register(Arc::new(VoiceCard { holds, tx: engine.tx.clone() }));
+        card.register(Arc::new(VoiceCard { holds, busy, tx: engine.tx.clone() }));
         engine
     }
 
@@ -349,13 +360,23 @@ impl Drop for LocalEngine {
     }
 }
 
+/// What the worker shares with its card family.
+struct Worker {
+    /// True while the worker holds the model on the card.
+    holds: Arc<AtomicBool>,
+    /// True while a render job runs. The worker reads no command then.
+    busy: Arc<AtomicBool>,
+    card: Arc<CardOwner>,
+}
+
 fn worker_loop(
     voice: Option<Box<dyn LocalVoice>>,
     rx: mpsc::Receiver<Command>,
     table: Arc<Mutex<Table>>,
-    holds: Arc<AtomicBool>,
+    worker: Worker,
     warm_up: Arc<AtomicBool>,
 ) {
+    let Worker { holds, busy, card } = worker;
     let mut voice = voice;
     // What the card holds now: the app calls `load` before every render.
     let mut loaded_with: Option<(String, Option<PathBuf>)> = None;
@@ -364,7 +385,7 @@ fn worker_loop(
             Command::Stop => break,
             Command::Load { model, adapter, job } => {
                 let same = loaded_with.as_ref().is_some_and(|(m, a)| m == &model && a == &adapter);
-                let other_family = matches!(card::owner().holder(), Some(f) if f != Family::Voice);
+                let other_family = matches!(card.holder(), Some(f) if f != Family::Voice);
                 if same && holds.load(Ordering::SeqCst) && !other_family {
                     // The same model and adapter are on the card: nothing to do, no reload.
                     update(&table, &job, |s| {
@@ -381,7 +402,7 @@ fn worker_loop(
                     s.message = crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into();
                 });
                 // One model family on the card: Whisper and the encoder go first.
-                let loaded = card::owner().acquire(Family::Voice).map_err(|e| e.to_string()).and_then(|()| {
+                let loaded = card.acquire(Family::Voice).map_err(|e| e.to_string()).and_then(|()| {
                     voice.as_mut().ok_or_else(|| "The Rust voice engine did not start.".to_string())?.load(&model, adapter.as_deref())
                 });
                 let loaded = loaded.and_then(|()| {
@@ -411,7 +432,7 @@ fn worker_loop(
                         eprintln!("the voice model loads in {:.1} s", started.elapsed().as_secs_f64());
                     }
                     Err(e) => {
-                        card::owner().release(Family::Voice);
+                        card.release(Family::Voice);
                         holds.store(false, Ordering::SeqCst);
                         loaded_with = None;
                         update(&table, &job, |s| {
@@ -422,11 +443,17 @@ fn worker_loop(
                 }
             }
             Command::Render { req, job, cancel } => {
+                busy.store(true, Ordering::SeqCst);
                 let running = voice.as_mut().ok_or_else(|| "The Rust voice engine did not load the model.".to_string());
                 let outcome = match running {
-                    Ok(v) => render_job(v.as_mut(), &req, &job, &cancel, &table),
+                    Ok(v) => {
+                        let mut swap = Swap { card: &card, holds: &holds, loaded_with: &loaded_with };
+                        resolve_prompt(v.as_mut(), &req, &mut swap)
+                            .and_then(|prompt| render_job(v.as_mut(), &req, prompt, &job, &cancel, &table))
+                    }
                     Err(e) => Err(e),
                 };
+                busy.store(false, Ordering::SeqCst);
                 let stopped = cancel.load(Ordering::SeqCst);
                 match outcome {
                     Ok(parts) => {
@@ -454,7 +481,7 @@ fn worker_loop(
                 if let Some(v) = voice.as_mut() {
                     v.unload();
                 }
-                card::owner().release(Family::Voice);
+                card.release(Family::Voice);
                 holds.store(false, Ordering::SeqCst);
                 loaded_with = None;
                 table.lock().unwrap_or_else(|e| e.into_inner()).loaded = false;
@@ -462,11 +489,59 @@ fn worker_loop(
             }
         }
     }
+    // The engine is gone: free the card, so this family never blocks the others.
+    if let Some(v) = voice.as_mut() {
+        v.unload();
+    }
+    holds.store(false, Ordering::SeqCst);
+    card.release(Family::Voice);
+}
+
+/// The worker state that a clip prompt changes: the encoder needs the card, so the worker
+/// unloads its own model first and loads it again after the encoder.
+struct Swap<'a> {
+    card: &'a CardOwner,
+    holds: &'a AtomicBool,
+    loaded_with: &'a Option<(String, Option<PathBuf>)>,
+}
+
+/// The voice prompt of a render: the prompt file, or a prompt made from the reference clip.
+///
+/// The clip path runs on this worker thread. It must not ask the card owner to unload the
+/// voice: the owner would send `Command::Unload` to this same worker and wait for itself. So
+/// the worker unloads its own model, makes the prompt, and loads the model again.
+fn resolve_prompt(voice: &mut dyn LocalVoice, req: &RenderRequest, swap: &mut Swap) -> Result<Option<ClonePrompt>, String> {
+    match (&req.preset.ref_prompt, &req.preset.ref_audio) {
+        (Some(file), _) => ClonePrompt::read(Path::new(file)).map(Some).map_err(|e| {
+            crate::i18n::trf!("The voice prompt file could not be read: {e}", "Ses istemi dosyası okunamadı: {e}")
+        }),
+        (None, Some(clip)) => {
+            let text = req.preset.ref_text.clone().unwrap_or_default();
+            if swap.holds.load(Ordering::SeqCst) {
+                voice.unload();
+                swap.holds.store(false, Ordering::SeqCst);
+                swap.card.release(Family::Voice);
+            }
+            swap.card.acquire(Family::Encoder)?;
+            let prompt = voice.prompt_from_clip(Path::new(clip), &text);
+            swap.card.release(Family::Encoder);
+            let prompt = prompt?;
+            if let Some((model, adapter)) = swap.loaded_with {
+                swap.card.acquire(Family::Voice)?;
+                voice.load(model, adapter.as_deref())?;
+                swap.holds.store(true, Ordering::SeqCst);
+            }
+            Ok(Some(prompt))
+        }
+        (None, None) => Ok(None),
+    }
 }
 
 /// The voice engine as one card family: the encoder unloads it before it loads.
 struct VoiceCard {
     holds: Arc<AtomicBool>,
+    /// True while a render runs: the worker reads the Unload only after the render.
+    busy: Arc<AtomicBool>,
     tx: mpsc::Sender<Command>,
 }
 
@@ -480,9 +555,18 @@ impl CardFamily for VoiceCard {
     }
 
     fn unload(&self) -> Result<(), String> {
+        if self.busy.load(Ordering::SeqCst) {
+            // The worker answers only after the render, which can take minutes. Say so now.
+            return Err(crate::i18n::tr!(
+                "The voice model is busy with a render. Try again when the render ends.",
+                "Ses modeli bir seslendirmeyle meşgul. Seslendirme bitince tekrar deneyin."
+            )
+            .to_string());
+        }
         let (reply, answer) = mpsc::channel();
         if self.tx.send(Command::Unload { reply }).is_err() {
             // The worker is gone, so nothing holds the card.
+            self.holds.store(false, Ordering::SeqCst);
             return Ok(());
         }
         answer.recv_timeout(REPLY_LIMIT).map_err(|_| {
@@ -499,6 +583,7 @@ impl CardFamily for VoiceCard {
 fn render_job(
     voice: &mut dyn LocalVoice,
     req: &RenderRequest,
+    prompt: Option<ClonePrompt>,
     job: &JobId,
     cancel: &AtomicBool,
     table: &Mutex<Table>,
@@ -515,16 +600,6 @@ fn render_job(
         .map_err(|e| crate::i18n::trf!("The output folder could not be made: {e}", "Çıktı klasörü oluşturulamadı: {e}"))?;
 
     let has_prompt = req.preset.ref_prompt.is_some() || req.preset.ref_audio.is_some();
-    let prompt = match (&req.preset.ref_prompt, &req.preset.ref_audio) {
-        (Some(file), _) => Some(ClonePrompt::read(Path::new(file)).map_err(|e| {
-            crate::i18n::trf!("The voice prompt file could not be read: {e}", "Ses istemi dosyası okunamadı: {e}")
-        })?),
-        (None, Some(clip)) => {
-            let text = req.preset.ref_text.clone().unwrap_or_default();
-            Some(voice.prompt_from_clip(Path::new(clip), &text)?)
-        }
-        (None, None) => None,
-    };
 
     let total = parts.len();
     let mut done = Vec::with_capacity(total);
@@ -655,12 +730,10 @@ impl LocalVoice for RustVoice {
             .into());
         }
         let wav16 = audio::resample_sinc(&audio::Audio { samples: samples.clone(), rate: 24_000 }, 16_000);
-        // The encoder and the main model do not fit together on a 4 GB card.
-        card::owner().acquire(Family::Encoder).map_err(|e| e.to_string())?;
+        // The worker freed the card for the encoder before this call (`resolve_prompt`).
         let ids = jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples)
-            .map_err(|e| crate::i18n::trf!("The voice prompt could not be prepared: {e}", "Ses istemi hazırlanamadı: {e}"));
-        card::owner().release(Family::Encoder);
-        ClonePrompt::new(ids?, level, text.to_string())
+            .map_err(|e| crate::i18n::trf!("The voice prompt could not be prepared: {e}", "Ses istemi hazırlanamadı: {e}"))?;
+        ClonePrompt::new(ids, level, text.to_string())
     }
 
     fn render(
@@ -724,6 +797,8 @@ mod tests {
         steps: usize,
         /// A pause per step, so a test that samples the progress sees values inside a part.
         slow: bool,
+        /// For each `prompt_from_clip` call: was the main model loaded at that moment.
+        clip_while_loaded: Arc<Mutex<Vec<bool>>>,
     }
 
     impl FakeVoice {
@@ -738,6 +813,7 @@ mod tests {
                 fail_at: None,
                 steps: 4,
                 slow: false,
+                clip_while_loaded: Arc::new(Mutex::new(Vec::new())),
             }
         }
 
@@ -762,6 +838,7 @@ mod tests {
 
         fn prompt_from_clip(&mut self, clip: &Path, text: &str) -> Result<ClonePrompt, String> {
             let _ = clip;
+            self.clip_while_loaded.lock().unwrap().push(self.loaded);
             ClonePrompt::new(vec![1; 8 * 2], 0.1, text.to_string())
         }
 
@@ -844,6 +921,109 @@ mod tests {
     fn engine_with(fake: FakeVoice) -> (LocalEngine, Arc<AtomicUsize>, Arc<Mutex<Vec<PartJob>>>) {
         let (loads, seen) = (fake.loads.clone(), fake.seen.clone());
         (engine(fake), loads, seen)
+    }
+
+    /// An engine with its own card owner, so a test that frees the card does not touch the
+    /// engines of other tests (the process owner is shared).
+    fn engine_on(card: Arc<CardOwner>, fake: FakeVoice) -> LocalEngine {
+        let shared = Arc::new(Mutex::new(Some(fake)));
+        LocalEngine::start_with_card(
+            move || Ok(Box::new(shared.lock().unwrap().take().expect("one fake")) as Box<dyn LocalVoice>),
+            Arc::new(Downloads::http(std::env::temp_dir())),
+            card,
+        )
+    }
+
+    /// A family that only reports the encoder state, for the card tests of this file.
+    struct EncoderFake(AtomicBool);
+
+    impl CardFamily for EncoderFake {
+        fn family(&self) -> Family {
+            Family::Encoder
+        }
+
+        fn holds_card(&self) -> bool {
+            self.0.load(Ordering::SeqCst)
+        }
+
+        fn unload(&self) -> Result<(), String> {
+            self.0.store(false, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_clip_prompt_frees_the_voice_first_and_loads_it_again() {
+        // A preset with a reference clip and no prompt file. The encoder needs the card, so the
+        // worker unloads its own model first. Before the fix it asked the card owner, which
+        // sent an Unload to this same worker and waited 120 s for itself.
+        let dir = tempfile::tempdir().unwrap();
+        let card = Arc::new(CardOwner::new(Vec::new()));
+        let fake = FakeVoice::new();
+        let (loads, unloads, during) = (fake.loads.clone(), fake.unloads.clone(), fake.clip_while_loaded.clone());
+        let api = engine_on(card.clone(), fake);
+        api.set_warm_up(false);
+        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        assert_eq!(wait(&api, &job).state, JobState::Done);
+
+        let mut req = request(dir.path());
+        req.preset.ref_audio = Some("D:/clips/voice.wav".into());
+        req.preset.ref_text = Some("Merhaba.".into());
+        let started = std::time::Instant::now();
+        let job = api.render(&req).unwrap();
+        let status = wait(&api, &job);
+        assert_eq!(status.state, JobState::Done, "{:?}", status.error);
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "the render took {:?}", started.elapsed());
+        assert_eq!(*during.lock().unwrap(), vec![false], "the encoder ran beside the main model");
+        assert_eq!(unloads.load(Ordering::SeqCst), 1);
+        assert_eq!(loads.load(Ordering::SeqCst), 2, "the voice loads again after the encoder");
+        assert_eq!(card.holder(), Some(Family::Voice));
+    }
+
+    #[test]
+    fn a_busy_voice_refuses_to_unload_at_once() {
+        // The encoder asks for the card while a render runs. The worker cannot answer before the
+        // render ends, so the voice says so at once instead of making the caller wait.
+        let dir = tempfile::tempdir().unwrap();
+        let card = Arc::new(CardOwner::new(Vec::new()));
+        let mut fake = FakeVoice::new();
+        fake.slow = true;
+        fake.steps = 200;
+        let api = engine_on(card.clone(), fake);
+        api.set_warm_up(false);
+        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        assert_eq!(wait(&api, &job).state, JobState::Done);
+        let job = api.render(&request(dir.path())).unwrap();
+        while api.job(&job).unwrap().state != JobState::Running {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let started = std::time::Instant::now();
+        let err = card.acquire(Family::Encoder).unwrap_err();
+        assert!(started.elapsed() < std::time::Duration::from_secs(1), "the acquire waited {:?}", started.elapsed());
+        assert!(err.contains("render") || err.contains("seslendirme"), "{err}");
+        api.cancel(&job).unwrap();
+        wait(&api, &job);
+    }
+
+    #[test]
+    fn a_dropped_engine_frees_its_card_slot() {
+        let card = Arc::new(CardOwner::new(Vec::new()));
+        let encoder = Arc::new(EncoderFake(AtomicBool::new(false)));
+        card.register(encoder.clone());
+        let api = engine_on(card.clone(), FakeVoice::new());
+        api.set_warm_up(false);
+        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        assert_eq!(wait(&api, &job).state, JobState::Done);
+        drop(api);
+        // The worker leaves its loop on Stop. Its family must not hold the card after that.
+        let started = std::time::Instant::now();
+        loop {
+            if card.acquire(Family::Encoder).is_ok() {
+                break;
+            }
+            assert!(started.elapsed() < std::time::Duration::from_secs(2), "the dropped voice still holds the card");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     /// A hub for the adapter tests. It writes each file and never touches the network.

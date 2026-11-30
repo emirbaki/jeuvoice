@@ -52,18 +52,22 @@ const POLL: Duration = Duration::from_millis(20);
 pub struct CardOwner {
     families: Mutex<Vec<Arc<dyn CardFamily>>>,
     holder: Mutex<Option<Family>>,
+    /// One `acquire` at a time. The `families` and `holder` locks are held only for a moment,
+    /// never during an unload: the voice worker reads `holder()` in its own load step, so a
+    /// long hold of that lock makes the worker and the owner wait for each other.
+    turn: Mutex<()>,
     limit: Duration,
 }
 
 impl CardOwner {
     pub fn new(families: Vec<Arc<dyn CardFamily>>) -> Self {
-        Self { families: Mutex::new(families), holder: Mutex::new(None), limit: WAIT_LIMIT }
+        Self { families: Mutex::new(families), holder: Mutex::new(None), turn: Mutex::new(()), limit: WAIT_LIMIT }
     }
 
     /// A test sets its own limit, so it does not wait 5 s for a stuck family.
     #[cfg(test)]
     fn with_limit(families: Vec<Arc<dyn CardFamily>>, limit: Duration) -> Self {
-        Self { families: Mutex::new(families), holder: Mutex::new(None), limit }
+        Self { families: Mutex::new(families), holder: Mutex::new(None), turn: Mutex::new(()), limit }
     }
 
     /// Add a family. The app registers each model when it is built, so a family that no tab
@@ -80,16 +84,24 @@ impl CardOwner {
     /// Make room for `family`: unload every other family that holds the card and wait until
     /// each one is free. A family that does not let go gives a plain error.
     pub fn acquire(&self, family: Family) -> Result<(), String> {
-        let mut holder = self.holder.lock().unwrap_or_else(|e| e.into_inner());
-        let families = self.families.lock().unwrap_or_else(|e| e.into_inner());
-        for other in families.iter().filter(|f| f.family() != family) {
+        let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
+        // A copy of the list, so a family can register while an unload runs.
+        let others: Vec<Arc<dyn CardFamily>> = self
+            .families
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter(|f| f.family() != family)
+            .cloned()
+            .collect();
+        for other in &others {
             if !other.holds_card() {
                 continue;
             }
             other.unload()?;
             self.wait_free(other.as_ref())?;
         }
-        *holder = Some(family);
+        *self.holder.lock().unwrap_or_else(|e| e.into_inner()) = Some(family);
         Ok(())
     }
 
@@ -267,6 +279,70 @@ mod tests {
         owner.acquire(Family::Encoder).unwrap();
         assert_eq!(whisper.unload_count(), 1, "a family registered after the owner still counts");
         assert_eq!(owner.holder(), Some(Family::Encoder));
+    }
+
+    #[test]
+    fn holder_answers_while_an_acquire_waits_for_an_unload() {
+        // A family whose unload takes 300 ms, as the voice does when it finishes a step. The
+        // voice worker reads `holder()` in its own load step, so `holder()` must not wait for
+        // the unload: else the worker and the owner wait for each other.
+        struct Slow(Arc<AtomicBool>);
+
+        impl CardFamily for Slow {
+            fn family(&self) -> Family {
+                Family::Voice
+            }
+
+            fn holds_card(&self) -> bool {
+                self.0.load(Ordering::SeqCst)
+            }
+
+            fn unload(&self) -> Result<(), String> {
+                std::thread::sleep(Duration::from_millis(300));
+                self.0.store(false, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+
+        let owner = Arc::new(CardOwner::new(vec![Arc::new(Slow(Arc::new(AtomicBool::new(true))))]));
+        let o = owner.clone();
+        let t = std::thread::spawn(move || o.acquire(Family::Encoder));
+        std::thread::sleep(Duration::from_millis(50));
+        let started = Instant::now();
+        let _ = owner.holder();
+        assert!(started.elapsed() < Duration::from_millis(100), "holder() waited {:?} for the unload", started.elapsed());
+        t.join().unwrap().unwrap();
+        assert_eq!(owner.holder(), Some(Family::Encoder));
+    }
+
+    #[test]
+    fn a_family_registers_while_an_acquire_waits() {
+        // The `families` list is not locked during an unload, so a new family can register.
+        struct Slow;
+
+        impl CardFamily for Slow {
+            fn family(&self) -> Family {
+                Family::Voice
+            }
+
+            fn holds_card(&self) -> bool {
+                true
+            }
+
+            fn unload(&self) -> Result<(), String> {
+                std::thread::sleep(Duration::from_millis(200));
+                Err("busy".into())
+            }
+        }
+
+        let owner = Arc::new(CardOwner::new(vec![Arc::new(Slow)]));
+        let o = owner.clone();
+        let t = std::thread::spawn(move || o.acquire(Family::Encoder));
+        std::thread::sleep(Duration::from_millis(50));
+        let started = Instant::now();
+        owner.register(Fake::new(Family::Whisper, false));
+        assert!(started.elapsed() < Duration::from_millis(100), "register waited {:?}", started.elapsed());
+        assert!(t.join().unwrap().is_err());
     }
 
     #[test]
