@@ -1834,3 +1834,37 @@ The deterministic tokens agree on only 328 of 1712 positions (19.2%), as the Pha
 **The verdict: bias persists, weaker.** The Rust RMS is lower in 8 of 9 draws, the median is -0.59 dB and the per-script median is -0.56 to -0.75 dB on all three scripts. The paired mean is -0.70 dB with a 95% interval of -1.32 to -0.07 dB. The size of the bias is smaller than the engine's own spread on s1 and s2, so the earlier 9-of-9 figure overstated it, and one draw (s1 seed 42) is louder on the Rust side. The direction survives the fixed seeds. It is not content noise, because the per-script medians hold their sign and size while the draws scatter, and the deterministic control has no gap. The target of a fix stays the product-mode token distribution: the position Gumbel stream, the top-k filter and the class temperature.
 
 **Not measured.** The engine deterministic run was not repeated today. The control uses the Phase 2 fixture, so it tests the level of the recorded tokens, not a fresh engine render. The ear check of criterion 4 stays open.
+
+
+### Phase 5, WP-10: criterion 4, rule A2 (2026-11-30)
+
+**The rule.** The user approved rule A2 on 2026-11-30, and the plan now carries it:
+
+> Each side renders the three seeds 42, 43 and 44. The median of the three draws is within 1 dB of the engine's RMS and within 5% of the engine's duration. The frame count equals the engine's for every script. The ear check on the WAV pairs passes.
+
+**Why the median.** The two sides draw different tokens (torch's Philox stream against xorshift64*), so the content, the duration and the level move from draw to draw. One draw of s1 seed 43 is 2.35 dB low, and one draw of s2 seed 43 is 5.60% long, while the medians of the same script sit at -0.56 dB and +0.53%. A single-seed rule cannot survive that scatter. The median of three does.
+
+**The tool.** `scripts\compare-voice.ps1` keeps its timing table (5 warm runs at seed 42) and now reports the sound in three rows:
+
+1. the A2 table, from the `a2` block that `tools\reference\compare_voice_reference.py` writes into `swap.json`. The engine tool renders seeds 42, 43 and 44, runs the WP-5 `swap` table and applies one post-process to each raw wave, so no wave is measured with a second post-process;
+2. the frame row, from the seed rows of `rust.json` and `engine.json`;
+3. the verdict, which needs both.
+
+`compare_voice.exe` prints the Rust medians of the three seeds and writes them to `rust.json` under `seed_medians`.
+
+**The measurement** (2026-11-30; `target\compare\voice\criteria-final.txt`, 16870 bytes, UTF-8 without a BOM; the numbers below use dots and the criteria file prints decimal commas, the machine's Turkish locale):
+
+| script | rust s | engine s | duration | rust RMS | engine RMS | RMS | rust crest | engine crest | state |
+|---|---|---|---|---|---|---|---|---|---|
+| s1 | 8.69 | 8.46 | +2.72% | -19.28 | -18.54 | -0.75 dB | 8.99 | 8.33 | pass |
+| s2 | 7.62 | 7.58 | +0.53% | -18.71 | -18.15 | -0.56 dB | 8.33 | 8.08 | pass |
+| s3 | 8.04 | 7.78 | +3.34% | -19.39 | -18.64 | -0.75 dB | 8.99 | 8.48 | pass |
+
+The frames are 214/214/214, 193/193/193 and 196/196/196 on both sides, so every script equals the engine and its `target_len`.
+
+**Machine state.** The Rust run: the card at 210 to 1965 MHz, up to 72 C, 1864 MiB above idle. The engine run: up to 76 C and 2034 MiB above idle. Criterion 2 passes at 2.18 s on s1 and criterion 3 at 1864 MiB.
+
+**Result: the measured part of A2 passes, 3 of 3 scripts.** The ear check stays open, so a person must still compare `rust_<id>.wav` with `engine_<id>.wav`.
+
+**The nine draws do not change.** The Rust and the engine seed statistics equal the WP-5 run of the same day to the second decimal, so the harness work below did not touch the model. The Rust RMS is lower in 8 of 9 draws, the paired median is -0.59 dB, and the three per-script medians are -0.75, -0.56 and -0.75 dB. The duration signs stay mixed. The verdict of WP-5 stands: a small bias, and A2 absorbs it.
+

@@ -27,8 +27,9 @@ $tool = Join-Path $repo 'tools\reference\compare_voice_reference.py'
 # The criteria of the plan.
 $SpeedLimitS = 3.0
 $VramLimitMiB = 2200
-$DurationLimitPct = 2.0
-$RmsLimitDb = 1.0
+# Criterion 4, rule A2 (the median of three seeds).
+$A2DurationLimitPct = 5.0
+$A2RmsLimitDb = 1.0
 
 # The criteria file is UTF-8 without a BOM. PowerShell 5.1 writes UTF-16 with a BOM from
 # Out-File and Tee-Object, and a tool that greps the file then finds nothing. Every line goes to
@@ -210,34 +211,66 @@ if ($null -ne $engine) {
 }
 Write-Report ("criterion 3: {0} ({1} MiB above idle against {2} MiB)" -f $(if ($vramOk) { 'PASS' } else { 'FAIL' }), $rust.Above, $VramLimitMiB)
 
-# Criterion 4: the sound.
+# Criterion 4, rule A2: the median of the three seeds (42, 43 and 44) of each side.
 Write-Report ''
-Write-Report "Criterion 4: duration within $DurationLimitPct percent and RMS within $RmsLimitDb dB"
-Write-Report ('{0,-8} {1,8} {2,8} {3,11} {4,9} {5,10} {6,10} {7,7}' -f 'script', 'rust s', 'engine s', 'duration %', 'rms dB', 'lead sil s', 'trail sil s', 'state')
-$soundOk = $true
-$soundRows = 0
-$soundPass = 0
+Write-Report "Criterion 4 (A2): median of seeds 42, 43 and 44; duration within $A2DurationLimitPct percent and RMS within $A2RmsLimitDb dB"
+Write-Report ('{0,-8} {1,8} {2,8} {3,8} {4,9} {5,9} {6,8} {7,10} {8,10} {9,7}' -f 'script', 'rust s', 'engine s', 'dur %', 'rust RMS', 'engine RMS', 'RMS dB', 'rust crest', 'engine crest', 'state')
+$swapJson = Join-Path $out 'swap.json'
+$swapData = $null
+$swapA2 = $null
+if (Test-Path $swapJson) {
+    $swapData = Get-Content $swapJson -Raw | ConvertFrom-Json
+    if (-not $swapData.skip -and $null -ne $swapData.a2) { $swapA2 = $swapData.a2 }
+}
+$a2Rows = 0
+$a2Pass = 0
+$a2Ok = $true
+if ($null -eq $swapA2) {
+    $a2Reason = if ($null -ne $swapData -and $swapData.reason) { $swapData.reason } else { 'the swap table did not run' }
+    foreach ($row in $rustData.scripts) {
+        Write-Report ('{0,-8} {1,8:N2} {2,8} {3,8} {4,9:N2} {5,9} {6,8} {7,10:N2} {8,10} {9,7}' -f $row.id, $row.seed_medians.audio_s, '-', '-', $row.seed_medians.rms_db, '-', '-', $row.seed_medians.crest, '-', 'skip')
+    }
+    Write-Report "criterion 4 (A2): skip ($a2Reason)"
+} else {
+    foreach ($r in $swapA2.scripts) {
+        $a2Rows = $a2Rows + 1
+        if ($r.pass) { $a2Pass = $a2Pass + 1 } else { $a2Ok = $false }
+        Write-Report ('{0,-8} {1,8:N2} {2,8:N2} {3,8} {4,9:N2} {5,9:N2} {6,8} {7,10:N2} {8,10:N2} {9,7}' -f $r.id, $r.duration_s_rust, $r.duration_s_engine, $r.duration_pct.ToString('+0.00;-0.00;0.00'), $r.rms_db_rust, $r.rms_db_engine, $r.rms_db.ToString('+0.00;-0.00;0.00'), $r.crest_rust, $r.crest_engine, $(if ($r.pass) { 'pass' } else { 'FAIL' }))
+    }
+}
+
+# The frame count is its own row: a frame difference moves the duration, so it must be exact.
+Write-Report ''
+Write-Report 'Frame count against the engine'
+Write-Report ('{0,-8} {1,16} {2,16} {3,7}' -f 'script', 'rust frames', 'engine frames', 'state')
+$frameRows = 0
+$frameOk = $true
 foreach ($row in $rustData.scripts) {
     $id = $row.id
-    $engineWav = Join-Path $out "engine_$id.wav"
-    $rustWav = Join-Path $out "rust_$id.wav"
-    if ($engineSkipped -or -not (Test-Path $engineWav)) {
-        Write-Report ('{0,-8} {1,8:N2} {2,8} {3,11} {4,9} {5,10} {6,10} {7,7}' -f $id, $row.audio_s, '-', '-', '-', '-', '-', 'skip')
+    $rustFrames = @($row.seeds | ForEach-Object { [int]$_.frames })
+    $engineFrames = @()
+    if (-not $engineSkipped) {
+        $engineRow = $engineData.scripts | Where-Object { $_.id -eq $id }
+        if ($null -ne $engineRow) { $engineFrames = @($engineRow.seeds | ForEach-Object { [int]$_.frames }) }
+    }
+    if ($engineFrames.Count -eq 0) {
+        Write-Report ('{0,-8} {1,16} {2,16} {3,7}' -f $id, ($rustFrames -join '/'), '-', 'skip')
         continue
     }
-    $json = & $exe @('compare', $rustWav, $engineWav)
-    if ($LASTEXITCODE -ne 0) { throw "the comparison of $id failed" }
-    $c = $json | ConvertFrom-Json
-    $ok = $c.duration_ok -and $c.rms_ok
-    if (-not $ok) { $soundOk = $false } else { $soundPass = $soundPass + 1 }
-    $soundRows = $soundRows + 1
-    Write-Report ('{0,-8} {1,8:N2} {2,8:N2} {3,11:N2} {4,9:N2} {5,10:N3} {6,10:N3} {7,7}' -f $id, $c.candidate.seconds, $c.reference.seconds, $c.duration_pct, $c.rms_db, $c.candidate.lead_silence, $c.candidate.trail_silence, $(if ($ok) { 'pass' } else { 'FAIL' }))
-    Write-Report ('         engine lead {0:N3} s, trail {1:N3} s; RMS {2:N2} dBFS against {3:N2} dBFS' -f $c.reference.lead_silence, $c.reference.trail_silence, $c.candidate.rms_db, $c.reference.rms_db)
+    $frameRows = $frameRows + 1
+    $equal = (($rustFrames | Sort-Object -Unique) -join ',') -eq (($engineFrames | Sort-Object -Unique) -join ',')
+    if (-not $equal) { $frameOk = $false }
+    Write-Report ('{0,-8} {1,16} {2,16} {3,7}' -f $id, ($rustFrames -join '/'), ($engineFrames -join '/'), $(if ($equal) { 'pass' } else { 'FAIL' }))
 }
-if ($soundRows -eq 0) {
-    Write-Report "criterion 4: skip ($engineReason)"
+if ($frameRows -eq 0) {
+    Write-Report 'frames: skip (the engine frames are missing)'
 } else {
-    Write-Report ("criterion 4: {0} ({1} of {2} scripts inside both limits; the ear check is open)" -f $(if ($soundOk) { 'PASS' } else { 'FAIL' }), $soundPass, $soundRows)
+    Write-Report ("frames: {0} ({1} of {2} scripts equal)" -f $(if ($frameOk) { 'PASS' } else { 'FAIL' }), $(if ($frameOk) { $frameRows } else { $frameRows - 1 }), $frameRows)
+}
+
+if ($null -ne $swapA2) {
+    $framesNote = if ($frameRows -eq 0) { 'frames unknown' } elseif ($frameOk) { 'frames equal' } else { 'frames differ' }
+    Write-Report ("criterion 4 (A2): {0} ({1} of {2} scripts inside both limits; {3}; the ear check is open)" -f $(if ($a2Ok -and $frameOk) { 'PASS' } else { 'FAIL' }), $a2Pass, $a2Rows, $framesNote)
 }
 
 Write-Report ''

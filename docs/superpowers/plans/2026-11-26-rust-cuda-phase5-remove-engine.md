@@ -4,7 +4,7 @@
 install, no HTTP job server. The Rust crates hold the models, the text pipeline, the audio
 post-process and the job control. Training stays on Kaggle.
 
-Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1, P2, P3, P5 and P6 are done, P4 and P7 remain, and criterion 4 needs a rule change. The status table and the measured criteria are below.
+Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1, P2, P3, P5 and P6 are done, P4 and P7 remain. Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passes its measured part; the ear check is open. The status table and the measured criteria are below.
 
 ## Status (2026-11-27)
 
@@ -24,12 +24,26 @@ Criteria on the merged branch, medians of five warm runs:
 |---|---|---|---|
 | 2, end to end warm | 3.0 s | 2.25 / 2.16 / 2.15 s for s1 to s3 | pass |
 | 3, video memory above idle | 2200 MiB | 1822 MiB | pass |
-| 4, duration and RMS | 2% and 1 dB | 1 of 3 scripts inside both | **fail**, see the note |
+| 4, rule A2 | 5%, 1 dB and equal frames | 3 of 3 scripts inside both, frames equal (2026-11-30) | pass, the ear check is open |
 | 5, cancel within 1 s | 1 s | 0.064 s | pass |
 | 6, the suites and an end-to-end test | all pass | five suites pass, the real render test exists | pass |
 | 7, no Python on the first start | — | P7 not started | open |
 
-Criterion 4 fails because the two sides draw different tokens (torch's Philox stream against xorshift64*), so the content, and with it the duration and the RMS, move by more than one draw can promise. The proposal is a median of three seeds per side plus the ear check. That needs the user's decision.
+Criterion 4 failed under the old rule because the two sides draw different tokens (torch's Philox stream against xorshift64*), so the content, and with it the duration and the RMS, move by more than one draw can promise. **The user approved rule A2 on 2026-11-30:**
+
+> Each side renders the three seeds 42, 43 and 44. The median of the three draws is within 1 dB of the engine's RMS and within 5% of the engine's duration. The frame count equals the engine's for every script. The ear check on the WAV pairs passes.
+
+`scripts\compare-voice.ps1` measures the rule: `compare_voice.exe` renders the three seeds of the Rust side, `tools\reference\compare_voice_reference.py` renders the same three seeds of the engine side and runs the WP-5 `swap` table, and the A2 block of `swap.json` holds the medians, the percentage, the dB and the frame check. The parity of the sampling rule is a separate check (`tools\reference\sampling_parity.py`), and it found no difference in the rule.
+
+The A2 measurement of 2026-11-30 (`target\compare\voice\criteria-final.txt`, UTF-8 without a BOM):
+
+| Script | Rust s | Engine s | Duration | Rust RMS | Engine RMS | RMS | State |
+|---|---|---|---|---|---|---|---|
+| s1 | 8.69 | 8.46 | +2.72% | -19.28 dBFS | -18.54 dBFS | -0.75 dB | pass |
+| s2 | 7.62 | 7.58 | +0.53% | -18.71 dBFS | -18.15 dBFS | -0.56 dB | pass |
+| s3 | 8.04 | 7.78 | +3.34% | -19.39 dBFS | -18.64 dBFS | -0.75 dB | pass |
+
+The frames are 214, 193 and 196 on both sides and equal to `target_len`. The machine: the card at 210 to 1965 MHz, up to 76 C, 1864 MiB above idle on the Rust side and 2034 MiB on the engine side. The ear check is open.
 
 ## What the engine does today
 

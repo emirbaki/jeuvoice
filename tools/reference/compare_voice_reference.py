@@ -31,6 +31,13 @@ runs on all four raw waves, and one `compare_voice.exe stats` call measures each
 finished waves go to `swap_<id>_s<seed>_<tokens>-<decoder>.wav`, and `swap.json` holds the four
 statistics and the nine-draw table.
 
+## Criterion 4, rule A2
+
+The same nine draws give the criterion: the **median of the three seeds** of each side, within
+5 percent of the engine's duration and within 1 dB of the engine's RMS, with the frame count
+equal to the engine's for every script. The tool prints the table and writes it to `swap.json`
+under `a2`, so `scripts\\compare-voice.ps1` can report the rule without a second render.
+
 The Rust side must run first, so `tokens_rust_<id>_s<seed>.bin` and the example exist. Without
 them, or with `--skip-swap`, the tool still writes the engine waves and skips the swap with a
 clear message.
@@ -344,6 +351,66 @@ def swap_table(model, prompt, specs: list[dict], seeds: list[int], out: Path, ex
         f"signs: the Rust RMS is lower in {rms_negative} of {len(draws)} draws; "
         f"the Rust crest is higher in {crest_positive} of {len(draws)} draws"
     )
+
+    # Criterion 4, rule A2: the median of the three seeds of each side. The frame count must
+    # equal the engine's for every seed, and the duration and the RMS must stay inside the
+    # limits. The rule compares the median of the draws with the engine's median, so one loud
+    # or quiet draw cannot carry the verdict.
+    limit_pct, limit_db = 5.0, 1.0
+    a2_rows = []
+    for script in specs:
+        script_id = script["id"]
+        mine = [d for d in draws if d["id"] == script_id]
+        dur_rust = statistics.median(d["rust"]["seconds"] for d in mine)
+        dur_engine = statistics.median(d["engine"]["seconds"] for d in mine)
+        rms_rust = statistics.median(d["rust"]["rms_db"] for d in mine)
+        rms_engine = statistics.median(d["engine"]["rms_db"] for d in mine)
+        crest_rust = statistics.median(d["rust"]["crest"] for d in mine)
+        crest_engine = statistics.median(d["engine"]["crest"] for d in mine)
+        paired = statistics.median(d["rms_diff_db"] for d in mine)
+        frames_rust = sorted({int(read_tokens(out / f"tokens_rust_{script_id}_s{s}.bin").shape[1]) for s in seeds})
+        frames_engine = sorted({int(read_tokens(out / f"tokens_engine_{script_id}_s{s}.bin").shape[1]) for s in seeds})
+        duration_pct = (dur_rust - dur_engine) / dur_engine * 100.0
+        rms_db = rms_rust - rms_engine
+        frames_equal = frames_rust == frames_engine
+        ok = abs(duration_pct) <= limit_pct and abs(rms_db) <= limit_db and frames_equal
+        a2_rows.append(
+            {
+                "id": script_id,
+                "duration_s_rust": dur_rust,
+                "duration_s_engine": dur_engine,
+                "duration_pct": duration_pct,
+                "rms_db_rust": rms_rust,
+                "rms_db_engine": rms_engine,
+                "rms_db": rms_db,
+                "rms_db_paired_median": paired,
+                "crest_rust": crest_rust,
+                "crest_engine": crest_engine,
+                "frames_rust": frames_rust,
+                "frames_engine": frames_engine,
+                "frames_equal": frames_equal,
+                "pass": ok,
+            }
+        )
+
+    print()
+    print(f"The A2 rule: median of the three seeds, duration within {limit_pct:g} percent "
+          f"and RMS within {limit_db:g} dB")
+    print(f"{'script':6s} {'rust s':>8s} {'eng s':>8s} {'dur %':>8s} {'rust dB':>8s} "
+          f"{'eng dB':>8s} {'diff dB':>8s} {'rust cr':>8s} {'eng cr':>8s} {'state':>6s}")
+    for r in a2_rows:
+        print(
+            f"{r['id']:6s} {r['duration_s_rust']:8.2f} {r['duration_s_engine']:8.2f} "
+            f"{r['duration_pct']:+8.2f} {r['rms_db_rust']:8.2f} {r['rms_db_engine']:8.2f} "
+            f"{r['rms_db']:+8.2f} {r['crest_rust']:8.2f} {r['crest_engine']:8.2f} "
+            f"{'pass' if r['pass'] else 'FAIL':>6s}"
+        )
+    print("frames: " + ", ".join(
+        f"{r['id']} rust {r['frames_rust']} against engine {r['frames_engine']}" for r in a2_rows
+    ))
+    a2_pass = all(r["pass"] for r in a2_rows)
+    print(f"A2: {'PASS' if a2_pass else 'FAIL'} ({sum(r['pass'] for r in a2_rows)} of {len(a2_rows)} scripts)")
+
     return {
         "skip": False,
         "reason": "",
@@ -351,6 +418,12 @@ def swap_table(model, prompt, specs: list[dict], seeds: list[int], out: Path, ex
         "draws": draws,
         "medians": medians,
         "signs": {"rms_lower": rms_negative, "crest_higher": crest_positive, "draws": len(draws)},
+        "a2": {
+            "duration_limit_pct": limit_pct,
+            "rms_limit_db": limit_db,
+            "scripts": a2_rows,
+            "pass": a2_pass,
+        },
     }
 
 
@@ -464,7 +537,7 @@ def main() -> None:
 
     # The 2x2 swap table. It needs the Rust token files and the example, so it can skip alone.
     exe = Path(args.rust_exe)
-    swap = {"skip": True, "reason": "the swap table did not run", "four_way": [], "draws": []}
+    swap = {"skip": True, "reason": "the swap table did not run", "four_way": [], "draws": [], "a2": None}
     if args.skip_swap:
         swap["reason"] = "--skip-swap"
         print("skip the swap table: --skip-swap")

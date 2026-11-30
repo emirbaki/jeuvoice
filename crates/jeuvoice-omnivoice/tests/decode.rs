@@ -49,8 +49,11 @@ fn product_sampling_matches_a_fixed_noise_vector() {
     let u = vec![0.0f32; 20];
     let mask_id = 19usize;
     let mut y = vec![0.0f32; 20];
-    let (confidence, token) = sample_row_with_noise(&c, &u, 0.0, mask_id, 1.0, &mut y, &[0.5, 0.0]);
-    // The kept ids are 18 and 17. Their noisy values are 18.5 and 17.0.
+    let mut noise = vec![0.0f32; 20];
+    noise[18] = 0.5;
+    let (confidence, token) = sample_row_with_noise(&c, &u, 0.0, mask_id, 1.0, &mut y, &noise);
+    // The kept ids are 18 and 17, and the noise is per token id: 18 gets 0.5, 17 gets 0.0.
+    // Their noisy values are 18.5 and 17.0.
     assert_eq!(token, 18, "the fixed-noise sample must pick token 18");
     // The normalizer includes the mask id, as in the engine's log_softmax before masking.
     let top = 19.0f32;

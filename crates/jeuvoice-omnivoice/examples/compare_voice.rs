@@ -7,6 +7,8 @@
 //!     compare_voice.exe stats <wave.wav>                     the level statistics, as JSON
 //!     compare_voice.exe decode <tokens.bin> <out.raw>        the raw wave of a token file
 //!     compare_voice.exe probe [runs]                        the R1 probes
+//!     compare_voice.exe select <cases.bin> <picks.bin>       the position rule, for the parity tool
+//!     compare_voice.exe sample <rows.bin> <picks.bin>        the token rule, for the parity tool
 //!
 //! The render table loads `service::Voice` once, makes one warm-up render of each script, then
 //! `runs` timed renders (default 5). It prints the medians of the total, the token stage and the
@@ -16,7 +18,12 @@
 //! It also renders seeds 42, 43 and 44 once each, for the level-gap work package (WP-5). For
 //! every seed it writes `<out_dir>\tokens_rust_<id>_s<seed>.bin` (the `[8, T]` tokens as
 //! little-endian i32, codebook-major), `<out_dir>\rust_<id>_s<seed>.wav` (the finished wave) and
-//! the level statistics of that wave in `rust.json`.
+//! the level statistics of that wave in `rust.json`. The medians of the three seeds are the
+//! Rust side of criterion 4 (rule A2).
+//!
+//! `select` and `sample` read the parity cases that `tools/reference/sampling_parity.py`
+//! writes and answer with the rule of `decode.rs` and the fixed noise of the file. They are
+//! host-only, so they need no video memory.
 //!
 //! `decode` reads the same token format and writes the decoder output **before the post-process**
 //! as little-endian f32 samples with no header (`<out>.raw`). The swap table of WP-5 needs one
@@ -35,7 +42,7 @@ use jeuvoice_omnivoice::audio_decode::decode_wave;
 use jeuvoice_omnivoice::audio_weights::AudioWeights;
 use jeuvoice_omnivoice::compare::{compare, stats, WaveStats, RATE};
 use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
-use jeuvoice_omnivoice::decode::{Mode, Params, Tokens};
+use jeuvoice_omnivoice::decode::{sample_row_with_noise, select_positions_with_noise, Mode, Params, Tokens};
 use jeuvoice_omnivoice::paths::{adapter_dir, data_models_dir};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
 use jeuvoice_omnivoice::service::{write_wav, PartRequest, Voice};
@@ -74,6 +81,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some("probe") => {
             let runs = parse_runs(args.get(1))?;
             probe(runs)
+        }
+        Some("select") => {
+            let cases = args.get(1).ok_or("usage: compare_voice select <cases.bin> <picks.bin>")?;
+            let out = args.get(2).ok_or("usage: compare_voice select <cases.bin> <picks.bin>")?;
+            select_cases(Path::new(cases), Path::new(out))
+        }
+        Some("sample") => {
+            let cases = args.get(1).ok_or("usage: compare_voice sample <cases.bin> <picks.bin>")?;
+            let out = args.get(2).ok_or("usage: compare_voice sample <cases.bin> <picks.bin>")?;
+            sample_cases(Path::new(cases), Path::new(out))
         }
         _ => {
             let runs = parse_runs(args.first())?;
@@ -244,6 +261,25 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
             }));
         }
 
+        // The Rust half of criterion 4 (rule A2): the median of the three seeds. The engine
+        // half and the limits live in `scripts\compare-voice.ps1` and the Python tool.
+        let durations: Vec<f64> = seed_rows.iter().map(|r| r["audio_s"].as_f64().unwrap_or(0.0)).collect();
+        let rms: Vec<f64> = seed_rows.iter().map(|r| r["stats"]["rms_db"].as_f64().unwrap_or(0.0)).collect();
+        let crest: Vec<f64> = seed_rows.iter().map(|r| r["stats"]["crest"].as_f64().unwrap_or(0.0)).collect();
+        let seed_medians = serde_json::json!({
+            "audio_s": median(&durations),
+            "rms_db": median(&rms),
+            "crest": median(&crest),
+            "frames": seed_rows.first().and_then(|r| r["frames"].as_u64()).unwrap_or(0),
+        });
+        println!(
+            "{id} A2 medians of 3 seeds: {:.2} s, RMS {:.2} dBFS, crest {:.2}, {} frames against target {target_len}",
+            seed_medians["audio_s"].as_f64().unwrap_or(0.0),
+            seed_medians["rms_db"].as_f64().unwrap_or(0.0),
+            seed_medians["crest"].as_f64().unwrap_or(0.0),
+            seed_medians["frames"].as_u64().unwrap_or(0)
+        );
+
         let row = serde_json::json!({
             "id": id,
             "frames": frames,
@@ -263,6 +299,7 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
             "clock": clocks,
             "wav": wav.display().to_string(),
             "seeds": seed_rows,
+            "seed_medians": seed_medians,
         });
         rows.push(row);
     }
@@ -437,4 +474,120 @@ fn comparison_json(c: &jeuvoice_omnivoice::compare::Comparison) -> String {
         "rms_ok": c.rms_ok,
     }))
     .expect("the comparison is JSON")
+}
+
+/// A little-endian reader for the parity case files of `sampling_parity.py`.
+struct Cases {
+    data: Vec<u8>,
+    at: usize,
+}
+
+impl Cases {
+    fn open(path: &Path) -> Result<Cases, Box<dyn std::error::Error>> {
+        Ok(Cases { data: std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?, at: 0 })
+    }
+
+    fn take(&mut self, n: usize) -> Result<&[u8], Box<dyn std::error::Error>> {
+        let end = self.at.checked_add(n).ok_or("the case file overflows")?;
+        if end > self.data.len() {
+            return Err(format!("the case file ends at {} bytes and needs {end}", self.data.len()).into());
+        }
+        let slice = &self.data[self.at..end];
+        self.at = end;
+        Ok(slice)
+    }
+
+    fn u32(&mut self) -> Result<u32, Box<dyn std::error::Error>> {
+        let b = self.take(4)?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    fn f32(&mut self) -> Result<f32, Box<dyn std::error::Error>> {
+        Ok(f32::from_bits(self.u32()?))
+    }
+
+    fn f32s(&mut self, n: usize) -> Result<Vec<f32>, Box<dyn std::error::Error>> {
+        let b = self.take(n * 4)?;
+        Ok(b.chunks_exact(4).map(|c| f32::from_bits(u32::from_le_bytes([c[0], c[1], c[2], c[3]]))).collect())
+    }
+
+    fn magic(&mut self, want: u32) -> Result<(), Box<dyn std::error::Error>> {
+        let got = self.u32()?;
+        if got != want {
+            return Err(format!("the case file starts with {got:08X}, not {want:08X}").into());
+        }
+        Ok(())
+    }
+}
+
+fn push_u32(out: &mut Vec<u8>, v: u32) {
+    out.extend_from_slice(&v.to_le_bytes());
+}
+
+fn push_f32(out: &mut Vec<u8>, v: f32) {
+    out.extend_from_slice(&v.to_bits().to_le_bytes());
+}
+
+/// The position rule of a decode step on fixed cases. The input holds the scored pairs, the
+/// masked flags and one noise value per pair. The output holds the chosen flat indices in the
+/// engine's order: best noised score first, lower index on a tie.
+fn select_cases(cases: &Path, out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    const IN: u32 = 0x314C_4553;
+    const OUT: u32 = 0x314C_4552;
+    let mut reader = Cases::open(cases)?;
+    reader.magic(IN)?;
+    let count = reader.u32()?;
+    let mut bytes = Vec::new();
+    push_u32(&mut bytes, OUT);
+    push_u32(&mut bytes, count);
+    for case in 0..count {
+        let codebooks = reader.u32()? as usize;
+        let frames = reader.u32()? as usize;
+        let k = reader.u32()? as usize;
+        let temperature = reader.f32()?;
+        let pairs = codebooks * frames;
+        let scores = reader.f32s(pairs)?;
+        let noise = reader.f32s(pairs)?;
+        let masked: Vec<bool> = reader.take(pairs)?.iter().map(|&b| b != 0).collect();
+        let picked = select_positions_with_noise(&scores, &masked, temperature, k, &noise);
+        push_u32(&mut bytes, picked.len() as u32);
+        for index in picked {
+            push_u32(&mut bytes, index as u32);
+        }
+        if case == 0 {
+            println!("{codebooks} codebooks, {frames} frames, k {k}, temperature {temperature}");
+        }
+    }
+    std::fs::write(out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("{count} position cases, written to {}", out.display());
+    Ok(())
+}
+
+/// The token rule on fixed rows: the guided log-softmax, the top ten percent filter and the
+/// Gumbel noise with one value per token id. The answer is the token and the confidence score.
+fn sample_cases(cases: &Path, out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    const IN: u32 = 0x3143_4C53;
+    const OUT: u32 = 0x3143_4C52;
+    let mut reader = Cases::open(cases)?;
+    reader.magic(IN)?;
+    let count = reader.u32()?;
+    let mut bytes = Vec::new();
+    push_u32(&mut bytes, OUT);
+    push_u32(&mut bytes, count);
+    for _ in 0..count {
+        let vocab = reader.u32()? as usize;
+        let mask_id = reader.u32()? as usize;
+        let guidance = reader.f32()?;
+        let temperature = reader.f32()?;
+        let c = reader.f32s(vocab)?;
+        let u = reader.f32s(vocab)?;
+        let noise = reader.f32s(vocab)?;
+        let mut y = vec![0.0f32; vocab];
+        let (confidence, token) = sample_row_with_noise(&c, &u, guidance, mask_id, temperature, &mut y, &noise);
+        push_u32(&mut bytes, token as u32);
+        push_f32(&mut bytes, confidence);
+    }
+    std::fs::write(out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("{count} token cases, written to {}", out.display());
+    Ok(())
 }
