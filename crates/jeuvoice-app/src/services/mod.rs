@@ -11,4 +11,5 @@ pub mod gpu;
 pub mod local_engine;
 pub mod models;
 pub mod player;
+pub mod prep_jobs;
 pub mod speech;
