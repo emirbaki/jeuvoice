@@ -21,8 +21,9 @@ serde.workspace = true
 serde_json = "1"
 
 [features]
-# The Whisper GPU path on Rust kernels. The release build turns it on. The app then tries
-# CudaWhisper only with JEUVOICE_CUDA_WHISPER=1, and whisper.cpp otherwise.
+# The Whisper GPU path on Rust kernels. The release build turns it on, and the app then
+# transcribes with CudaWhisper. whisper.cpp takes over on the CPU when the load fails.
+# JEUVOICE_CUDA_WHISPER=0 forces whisper.cpp.
 cuda-kernels = ["jeuvoice-whisper/cuda-kernels", "dep:jeuvoice-omnivoice", "jeuvoice-omnivoice/cuda-kernels"]
 
 [dev-dependencies]

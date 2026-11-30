@@ -27,8 +27,8 @@ fn the_reload_time_of_each_model_family() {
     let whisper_model = jeuvoice_whisper::model_path();
     assert!(whisper_model.is_file(), "{} is missing", whisper_model.display());
 
-    // 1. Whisper through whisper.cpp, on the graphics card.
-    twice("whisper.cpp (GPU)", || {
+    // 1. Whisper through whisper.cpp. The CUDA build is gone, so this loads on the CPU now.
+    twice("whisper.cpp (CPU)", || {
         let m = jeuvoice_whisper::WhisperRs::load(&whisper_model, true).expect("whisper.cpp loads");
         let on_gpu = m.on_gpu;
         drop(m);

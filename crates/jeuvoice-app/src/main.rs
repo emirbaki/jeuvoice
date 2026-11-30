@@ -37,9 +37,9 @@ use settings::Settings;
 use services::speech::EnsureModel;
 use state::{App, Deps, ModelHost};
 
-/// whisper.cpp, loaded on the first transcription (on the worker thread). A failed load is
-/// not kept, so the next file tries again. The app drops the loaded model when the GPU choice
-/// changes (`ModelHost::unload`), and the next file loads it again with the new choice.
+/// The transcription model, loaded on the first transcription (on the worker thread). A failed
+/// load is not kept, so the next file tries again. The app drops the loaded model when the GPU
+/// choice changes (`ModelHost::unload`), and the next file loads it again with the new choice.
 #[derive(Default)]
 struct LazyWhisper(Mutex<Option<Loaded>>);
 
@@ -49,15 +49,17 @@ struct Loaded {
     on_gpu: Option<bool>,
 }
 
-/// True when the environment asks for the CUDA path (`JEUVOICE_CUDA_WHISPER=1`).
+/// True when the app uses the Rust `CudaWhisper` on the GPU. It is the default.
+///
+/// `JEUVOICE_CUDA_WHISPER=0` (or `false`) forces whisper.cpp on the CPU, for a machine that
+/// needs it. `=1` stays accepted, as an explicit ask for the Rust Whisper.
 fn cuda_requested(value: Option<&str>) -> bool {
-    value == Some("1")
+    !matches!(value.map(|v| v.trim().to_ascii_lowercase()).as_deref(), Some("0") | Some("false"))
 }
 
-/// Loads the model for one transcription. The CUDA path runs only when the environment asks
-/// for it and the settings allow the GPU. If it fails to load, whisper.cpp takes over: every
-/// load failure is `WhisperError::ModelLoad`, so a build without the GPU kernels still
-/// transcribes.
+/// Loads the model for one transcription. The Rust Whisper runs when the settings allow the
+/// GPU. If it fails to load, whisper.cpp takes over on the CPU: every load failure is
+/// `WhisperError::ModelLoad`, so a build without the GPU kernels still transcribes.
 fn load_with(
     use_gpu: bool,
     cuda_requested: bool,
@@ -67,7 +69,7 @@ fn load_with(
     if cuda_requested && use_gpu {
         match cuda() {
             Ok(loaded) => return Ok(loaded),
-            Err(e) => eprintln!("the CUDA path did not load, so whisper.cpp runs: {e}"),
+            Err(e) => eprintln!("the Rust Whisper did not load, so whisper.cpp runs on the CPU: {e}"),
         }
     }
     whisper(use_gpu)
@@ -87,7 +89,8 @@ fn load_cuda() -> Result<Loaded, WhisperError> {
     }
 }
 
-/// whisper.cpp, on the GPU when asked and possible (`WhisperRs::load` falls back by itself).
+/// whisper.cpp. It has no CUDA build on Windows, so `WhisperRs::load` returns a CPU model. A
+/// Mac build still asks for the Metal device.
 fn load_whisper(use_gpu: bool) -> Result<Loaded, WhisperError> {
     let m = WhisperRs::load(&model_path(), use_gpu)?;
     Ok(Loaded { on_gpu: Some(m.on_gpu), model: Arc::new(m) })
@@ -223,28 +226,46 @@ mod tests {
     }
 
     #[test]
-    fn only_the_value_one_asks_for_cuda() {
-        assert!(cuda_requested(Some("1")));
-        assert!(!cuda_requested(None));
-        assert!(!cuda_requested(Some("0")));
-        assert!(!cuda_requested(Some("true")));
+    fn the_cuda_path_is_the_default() {
+        assert!(cuda_requested(None), "the Rust Whisper is the default GPU path");
+        assert!(cuda_requested(Some("1")), "the old value stays accepted");
+        assert!(cuda_requested(Some("true")));
+        assert!(!cuda_requested(Some("0")), "0 forces whisper.cpp");
+        assert!(!cuda_requested(Some("false")));
     }
 
     #[test]
-    fn the_cuda_path_is_not_tried_without_the_variable() {
+    fn the_default_loads_the_cuda_path() {
+        let whisper_used = Cell::new(false);
+        let loaded = load_with(
+            true,
+            cuda_requested(None),
+            || Ok(fake(Some(true))),
+            |_| {
+                whisper_used.set(true);
+                Ok(fake(Some(false)))
+            },
+        )
+        .unwrap();
+        assert_eq!(loaded.on_gpu, Some(true));
+        assert!(!whisper_used.get(), "whisper.cpp loaded although the CUDA model was the default");
+    }
+
+    #[test]
+    fn the_variable_zero_forces_whisper_cpp() {
         let tried = Cell::new(0);
         let loaded = load_with(
             true,
-            false,
+            cuda_requested(Some("0")),
             || {
                 tried.set(tried.get() + 1);
                 Err(WhisperError::ModelLoad("must not run".into()))
             },
-            |_| Ok(fake(Some(true))),
+            |_| Ok(fake(Some(false))),
         )
         .unwrap();
-        assert_eq!(tried.get(), 0, "the CUDA loader ran without JEUVOICE_CUDA_WHISPER=1");
-        assert_eq!(loaded.on_gpu, Some(true));
+        assert_eq!(tried.get(), 0, "the CUDA loader ran although JEUVOICE_CUDA_WHISPER=0");
+        assert_eq!(loaded.on_gpu, Some(false));
     }
 
     #[test]
