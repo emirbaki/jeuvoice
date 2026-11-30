@@ -1903,3 +1903,23 @@ The position cases use temperature 5.0 in 4 of 5 rows and 0.0 in the rest, k fro
 **Verdict: the rule matches. There is no discrepancy to fix and no model change.** The two sides differ only in the random stream (torch's Philox against xorshift64*) and in the number of draws per step (the engine draws `C*T` position values and `V` token values, the Rust host the masked pairs and the kept tokens). A fixed noise vector gives the same token in 1000 of 1000 rows and the same position set in 10000 of 10000 rows.
 
 **Effect on the level gap.** None, because the rule is the same: the tokens differ because the noise differs, and the fixed-noise harness shows that the rule cannot be the cause. The A2 table above is the measurement.
+
+
+### Phase 5, WP-7: the small items (2026-11-30)
+
+**A cancelled render is not a failure.** `wait_job` now ends as done, cancelled or failed. The Voice and Voices tabs keep the finished part files, go back to a ready state and show one plain message. No error state appears and no cancel button is added.
+
+**The adapter download.** `LocalEngine` answers `EngineApi::fetch_adapter` with the Rust downloader into the app data folder. A test swaps the HTTPS hub for a fake that writes local files, so no test uses the network. When the Rust download fails, `Fallback` tries the Python engine before it reports the Rust error.
+
+**The style instruction.** `instruct::resolve_instruct` is the port of the engine's `_resolve_instruct`, and `text::build_layout` calls it before `style_ids`. `tools\reference\instruct_reference.py` writes 29 engine cases to `crates\jeuvoice-omnivoice\tests\data\instruct_vectors.json`, and `tests\instruct.rs` reads them with no GPU. All 29 match: 23 valid strings and 6 errors.
+
+**The load warm-up: kept.** The measurement runs one fresh process per row through `tests\service.rs` (`the_first_part_time_with_and_without_a_warm_up`). The part is 3.52 s of audio, product mode, 32 steps, no prompt. Release build, RTX 3050 Ti 4 GB.
+
+| run | load | warm-up | load + warm-up | first part | second part |
+|---|---|---|---|---|---|
+| no warm-up, first load | 9.30 s | 0 s | 9.30 s | 1.66 s | 0.72 s |
+| warm-up, second load | 5.64 s | 0.46 s | 6.10 s | 0.81 s | 0.70 s |
+| no warm-up, warm cache | 5.38 s | 0 s | 5.38 s | 1.29 s | 0.72 s |
+| warm-up, warm cache | 4.59 s | 0.33 s | 4.92 s | 0.81 s | 0.73 s |
+
+The warm-up adds 0.33 to 0.46 s to the load and takes 0.48 to 0.85 s off the first part. The load column moves with the OS file cache after the first run, so the comparison is row 1 against row 2, and row 3 against row 4. The first part saves more than the load pays in both pairs, so the warm-up is on by default. It renders one short text with one step after the model load. `LocalEngine::set_warm_up(false)` skips it, and a test proves that the skip works.

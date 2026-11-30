@@ -73,6 +73,24 @@ impl Voice {
         Ok(Voice { gpu, blas, cfg, bpe, weights, audio })
     }
 
+    /// Render one short text once and throw it away.
+    ///
+    /// The first render pays the kernel load, the cuBLAS heuristics and the CUDA graph capture.
+    /// One short render moves that cost into the load, so the first user part starts faster.
+    /// A test and a developer tool can skip it: it changes nothing a render depends on.
+    pub fn warm_up(&self) -> Result<()> {
+        let req = PartRequest {
+            text: "merhaba",
+            language: Some("tr"),
+            instruct: None,
+            prompt: None,
+            // One step is enough: every layer runs and every graph is captured once.
+            params: Params { num_step: 1, ..Params::default() },
+            speed: 1.0,
+        };
+        self.render(&req, &mut |_, _| {}, None).map(|_| ())
+    }
+
     /// The main model: the text and the prompt in, the `[8, T]` ids out.
     pub fn render_tokens(
         &self,

@@ -272,3 +272,48 @@ fn read_wav(path: &Path) -> Vec<f32> {
     let mut reader = hound::WavReader::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     reader.samples::<i16>().map(|s| s.expect("a sample") as f32 / 32767.0).collect()
 }
+
+/// The first user part pays the kernel load, the cuBLAS heuristics and the graph capture.
+/// This test renders a part in a fresh process, with and without the load warm-up, and prints
+/// the two first-part times. Run it twice (WP-7, item 4):
+///
+///   $env:JEUVOICE_WARM_UP="0"; scripts\cargo.cmd oxide test -- -p jeuvoice-omnivoice --features cuda-kernels --release --test service -- --ignored --nocapture --test-threads 1 first_part_time
+///   $env:JEUVOICE_WARM_UP="1"; scripts\cargo.cmd oxide test -- -p jeuvoice-omnivoice --features cuda-kernels --release --test service -- --ignored --nocapture --test-threads 1 first_part_time
+#[test]
+#[ignore = "needs the GPU, the main model and the text fixtures"]
+fn the_first_part_time_with_and_without_a_warm_up() {
+    let warm = std::env::var("JEUVOICE_WARM_UP").ok().as_deref() == Some("1");
+    let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()).unwrap();
+
+    let started = Instant::now();
+    let voice = Voice::load(&dir, None).unwrap();
+    let load = started.elapsed().as_secs_f64();
+    let mut warm_up = 0.0f64;
+    if warm {
+        let started = Instant::now();
+        voice.warm_up().unwrap();
+        warm_up = started.elapsed().as_secs_f64();
+    }
+
+    let req = PartRequest {
+        text: "Kitabın kapağını açtı ve ilk sayfayı okumaya başladı.",
+        language: Some("tr"),
+        instruct: None,
+        prompt: None,
+        params: Params { mode: Mode::Product, position_temperature: 5.0, ..Params::default() },
+        speed: 1.0,
+    };
+    let started = Instant::now();
+    let first = voice.render(&req, &mut |_, _| {}, None).unwrap();
+    let first_secs = started.elapsed().as_secs_f64();
+    let started = Instant::now();
+    voice.render(&req, &mut |_, _| {}, None).unwrap();
+    let second_secs = started.elapsed().as_secs_f64();
+
+    eprintln!(
+        "warm_up={warm}: load {load:.2} s, warm-up {warm_up:.2} s, load+warm-up {:.2} s, first part {first_secs:.2} s, second part {second_secs:.2} s, audio {:.2} s",
+        load + warm_up,
+        first.len() as f64 / RATE as f64
+    );
+    assert!(!first.is_empty());
+}

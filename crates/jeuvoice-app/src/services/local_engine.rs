@@ -81,6 +81,11 @@ pub trait LocalVoice {
     fn load(&mut self, model: &str, adapter: Option<&Path>) -> Result<(), String>;
     /// Build the clone prompt from a reference clip, when the preset has no prompt file.
     fn prompt_from_clip(&mut self, clip: &Path, text: &str) -> Result<ClonePrompt, String>;
+    /// Render one short text once and throw it away. The default does nothing, so a fake and a
+    /// developer tool can skip the cost.
+    fn warm_up(&mut self) -> Result<(), String> {
+        Ok(())
+    }
     /// Render one part. `progress` gets `(step, steps)`, and `cancel` stops it after a step.
     fn render(
         &mut self,
@@ -186,6 +191,8 @@ pub struct LocalEngine {
     holds: Arc<AtomicBool>,
     /// The adapter download. A test passes a fake hub.
     downloads: Arc<dyn AdapterDownloads>,
+    /// True while a load renders one short text after the model load.
+    warm_up: Arc<AtomicBool>,
 }
 
 impl LocalEngine {
@@ -205,6 +212,8 @@ impl LocalEngine {
         let shared = table.clone();
         let holds = Arc::new(AtomicBool::new(false));
         let worker_holds = holds.clone();
+        let warm_up = Arc::new(AtomicBool::new(true));
+        let worker_warm_up = warm_up.clone();
         let worker = std::thread::Builder::new()
             .name("jeuvoice-local-engine".into())
             .spawn(move || {
@@ -215,13 +224,19 @@ impl LocalEngine {
                         None
                     }
                 };
-                worker_loop(voice, rx, shared, worker_holds);
+                worker_loop(voice, rx, shared, worker_holds, worker_warm_up);
             })
             .expect("the voice worker starts");
-        let engine = Self { table, tx, worker: Mutex::new(Some(worker)), holds: holds.clone(), downloads };
+        let engine = Self { table, tx, worker: Mutex::new(Some(worker)), holds: holds.clone(), downloads, warm_up };
         // The encoder unloads the voice before it loads, so the two never share a 4 GB card.
         card::owner().register(Arc::new(VoiceCard { holds, tx: engine.tx.clone() }));
         engine
+    }
+
+    /// Turn the load warm-up on or off. On is the default. A test turns it off to prove that
+    /// it is optional; the first part then pays the kernel load itself.
+    pub fn set_warm_up(&self, on: bool) {
+        self.warm_up.store(on, Ordering::SeqCst);
     }
 
     /// The card total for `health`, read once from `nvidia-smi`.
@@ -337,6 +352,7 @@ fn worker_loop(
     rx: mpsc::Receiver<Command>,
     table: Arc<Mutex<Table>>,
     holds: Arc<AtomicBool>,
+    warm_up: Arc<AtomicBool>,
 ) {
     let mut voice = voice;
     // What the card holds now: the app calls `load` before every render.
@@ -365,6 +381,19 @@ fn worker_loop(
                 // One model family on the card: Whisper and the encoder go first.
                 let loaded = card::owner().acquire(Family::Voice).map_err(|e| e.to_string()).and_then(|()| {
                     voice.as_mut().ok_or_else(|| "The Rust voice engine did not start.".to_string())?.load(&model, adapter.as_deref())
+                });
+                let loaded = loaded.and_then(|()| {
+                    if warm_up.load(Ordering::SeqCst) {
+                        let started = std::time::Instant::now();
+                        let result = voice
+                            .as_mut()
+                            .ok_or_else(|| "The Rust voice engine did not start.".to_string())?
+                            .warm_up();
+                        eprintln!("the voice warms up in {:.1} s", started.elapsed().as_secs_f64());
+                        result
+                    } else {
+                        Ok(())
+                    }
                 });
                 match loaded {
                     Ok(()) => {
@@ -599,6 +628,11 @@ impl LocalVoice for RustVoice {
         Ok(())
     }
 
+    fn warm_up(&mut self) -> Result<(), String> {
+        let voice = self.voice.as_ref().ok_or("The voice model is not loaded. Try again.")?;
+        voice.warm_up().map_err(|e| e.to_string())
+    }
+
     fn prompt_from_clip(&mut self, clip: &Path, text: &str) -> Result<ClonePrompt, String> {
         use jeuvoice_core::audio;
         use jeuvoice_omnivoice::audio_prep::{HOP, prepare_wave, rms};
@@ -672,6 +706,8 @@ mod tests {
         loaded: bool,
         /// The load count, read from the test after the worker ran.
         loads: Arc<AtomicUsize>,
+        /// The warm-up count of the loads.
+        warm_ups: Arc<AtomicUsize>,
         unloads: Arc<AtomicUsize>,
         /// The parts the worker handed to the voice.
         seen: Arc<Mutex<Vec<PartJob>>>,
@@ -689,6 +725,7 @@ mod tests {
             Self {
                 loaded: false,
                 loads: Arc::new(AtomicUsize::new(0)),
+                warm_ups: Arc::new(AtomicUsize::new(0)),
                 unloads: Arc::new(AtomicUsize::new(0)),
                 seen: Arc::new(Mutex::new(Vec::new())),
                 stop_at: None,
@@ -720,6 +757,11 @@ mod tests {
         fn prompt_from_clip(&mut self, clip: &Path, text: &str) -> Result<ClonePrompt, String> {
             let _ = clip;
             ClonePrompt::new(vec![1; 8 * 2], 0.1, text.to_string())
+        }
+
+        fn warm_up(&mut self) -> Result<(), String> {
+            self.warm_ups.fetch_add(1, Ordering::SeqCst);
+            Ok(())
         }
 
         fn render(
@@ -986,6 +1028,20 @@ mod tests {
         api.unload().unwrap();
         assert_eq!(wait(&api, &api.load("other", Some("tr2/checkpoint-9000"), "auto").unwrap()).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 4, "a load after an unload reads the model");
+    }
+
+    #[test]
+    fn the_load_warm_up_is_optional() {
+        let fake = FakeVoice::new();
+        let warm_ups = fake.warm_ups.clone();
+        let api = engine(fake);
+        api.set_warm_up(false);
+        assert_eq!(wait(&api, &api.load("a", None, "auto").unwrap()).state, JobState::Done);
+        assert_eq!(warm_ups.load(Ordering::SeqCst), 0, "off skips the warm-up");
+
+        api.set_warm_up(true);
+        assert_eq!(wait(&api, &api.load("b", None, "auto").unwrap()).state, JobState::Done);
+        assert_eq!(warm_ups.load(Ordering::SeqCst), 1, "on runs one warm-up");
     }
 
     #[test]
