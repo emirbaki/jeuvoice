@@ -40,8 +40,49 @@ use state::{App, Deps, ModelHost};
 /// The transcription model, loaded on the first transcription (on the worker thread). A failed
 /// load is not kept, so the next file tries again. The app drops the loaded model when the GPU
 /// choice changes (`ModelHost::unload`), and the next file loads it again with the new choice.
+///
+/// The second field is true while a GPU model exists anywhere: in the slot or in a
+/// transcription that still runs with its own clone. The card owner reads it, so the card
+/// counts as free only after the last user drops the model.
 #[derive(Default)]
-struct LazyWhisper(Mutex<Option<Loaded>>);
+struct LazyWhisper(Mutex<Option<Loaded>>, Arc<std::sync::atomic::AtomicBool>);
+
+/// A GPU model that clears the card flag after it is dropped. `CudaWhisper` frees the card in
+/// its own drop (it joins its worker), so the flag turns false only after that.
+struct Tracked {
+    inner: Option<Arc<dyn Transcriber>>,
+    alive: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Transcriber for Tracked {
+    fn transcribe(&self, samples_16k: &[f32], opts: &TranscribeOptions, progress: &mut dyn FnMut(f32)) -> Result<Transcript, WhisperError> {
+        self.inner.as_ref().expect("the model exists until drop").transcribe(samples_16k, opts, progress)
+    }
+}
+
+impl Drop for Tracked {
+    fn drop(&mut self) {
+        drop(self.inner.take());
+        self.alive.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+impl LazyWhisper {
+    /// Put a loaded model in the slot and return the clone for this transcription. A GPU model
+    /// is tracked, so `holds_card` stays true while any clone of it exists.
+    fn store(&self, loaded: Loaded) -> Arc<dyn Transcriber> {
+        let Loaded { model, on_gpu } = loaded;
+        let model: Arc<dyn Transcriber> = if on_gpu == Some(true) {
+            self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+            Arc::new(Tracked { inner: Some(model), alive: self.1.clone() })
+        } else {
+            model
+        };
+        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        *slot = Some(Loaded { model: model.clone(), on_gpu });
+        model
+    }
+}
 
 /// One loaded model and whether it runs on the GPU.
 struct Loaded {
@@ -75,6 +116,31 @@ fn load_with(
     whisper(use_gpu)
 }
 
+/// `load_with` under the card owner's rule. The GPU path first asks the owner for the card,
+/// which unloads the voice model and the encoder. When the owner cannot free the card,
+/// whisper.cpp runs on the CPU instead. A result that is not on the GPU gives the card back.
+fn load_on_card(
+    use_gpu: bool,
+    cuda_requested: bool,
+    acquire: impl FnOnce() -> Result<(), String>,
+    release: impl FnOnce(),
+    cuda: impl FnOnce() -> Result<Loaded, WhisperError>,
+    whisper: impl FnOnce(bool) -> Result<Loaded, WhisperError>,
+) -> Result<Loaded, WhisperError> {
+    let wants_card = cuda_requested && use_gpu;
+    if wants_card {
+        if let Err(e) = acquire() {
+            eprintln!("the graphics card is not free, so whisper.cpp runs on the CPU: {e}");
+            return whisper(use_gpu);
+        }
+    }
+    let loaded = load_with(use_gpu, cuda_requested, cuda, whisper);
+    if wants_card && !matches!(&loaded, Ok(l) if l.on_gpu == Some(true)) {
+        release();
+    }
+    loaded
+}
+
 /// `CudaWhisper` when this build has the GPU kernels, else a load error that sends the app to
 /// whisper.cpp.
 fn load_cuda() -> Result<Loaded, WhisperError> {
@@ -103,15 +169,21 @@ impl Transcriber for LazyWhisper {
         opts: &TranscribeOptions,
         progress: &mut dyn FnMut(f32),
     ) -> Result<Transcript, WhisperError> {
-        let model = {
-            let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            match &*slot {
-                Some(l) => l.model.clone(),
-                None => {
-                    let wants_cuda = cuda_requested(std::env::var("JEUVOICE_CUDA_WHISPER").ok().as_deref());
-                    let loaded = load_with(opts.use_gpu, wants_cuda, load_cuda, load_whisper)?;
-                    slot.insert(loaded).model.clone()
-                }
+        let loaded = self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|l| l.model.clone());
+        let model = match loaded {
+            Some(model) => model,
+            None => {
+                let wants_cuda = cuda_requested(std::env::var("JEUVOICE_CUDA_WHISPER").ok().as_deref());
+                let owner = services::card::owner();
+                let loaded = load_on_card(
+                    opts.use_gpu,
+                    wants_cuda,
+                    || owner.acquire(Family::Whisper),
+                    || owner.release(Family::Whisper),
+                    load_cuda,
+                    load_whisper,
+                )?;
+                self.store(loaded)
             }
         };
         model.transcribe(samples_16k, opts, progress)
@@ -129,6 +201,7 @@ impl ModelHost for LazyWhisper {
 
     fn unload(&self) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        services::card::owner().release(Family::Whisper);
     }
 }
 
@@ -139,8 +212,9 @@ impl CardFamily for LazyWhisper {
         Family::Whisper
     }
 
+    /// True while the GPU model exists, also in a transcription that still runs.
     fn holds_card(&self) -> bool {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|l| l.on_gpu == Some(true))
+        self.1.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     fn unload(&self) -> Result<(), String> {
@@ -223,6 +297,107 @@ mod tests {
 
     fn failed() -> Result<Loaded, WhisperError> {
         Err(WhisperError::ModelLoad("no GPU in this test".into()))
+    }
+
+    #[test]
+    fn the_cuda_path_asks_the_card_owner_first() {
+        // F2: CudaWhisper needs about 1.8 GB. The card owner must unload the voice and the
+        // encoder before the load, as it does for the other families.
+        let order = std::cell::RefCell::new(Vec::new());
+        let loaded = load_on_card(
+            true,
+            true,
+            || {
+                order.borrow_mut().push("acquire");
+                Ok(())
+            },
+            || order.borrow_mut().push("release"),
+            || {
+                order.borrow_mut().push("cuda");
+                Ok(fake(Some(true)))
+            },
+            |_| unreachable!("whisper.cpp must not load"),
+        )
+        .unwrap();
+        assert_eq!(loaded.on_gpu, Some(true));
+        assert_eq!(*order.borrow(), vec!["acquire", "cuda"]);
+    }
+
+    #[test]
+    fn a_busy_card_sends_whisper_to_the_cpu() {
+        let cuda_tried = Cell::new(false);
+        let loaded = load_on_card(
+            true,
+            true,
+            || Err("The voice model is busy with a render.".into()),
+            || {},
+            || {
+                cuda_tried.set(true);
+                Ok(fake(Some(true)))
+            },
+            |_| Ok(fake(Some(false))),
+        )
+        .unwrap();
+        assert!(!cuda_tried.get(), "the CUDA model loaded on a card that the owner did not free");
+        assert_eq!(loaded.on_gpu, Some(false));
+    }
+
+    #[test]
+    fn a_cpu_result_gives_the_card_back() {
+        let released = Cell::new(false);
+        let loaded = load_on_card(true, true, || Ok(()), || released.set(true), failed, |_| Ok(fake(Some(false)))).unwrap();
+        assert_eq!(loaded.on_gpu, Some(false));
+        assert!(released.get(), "whisper.cpp on the CPU keeps the card reserved");
+    }
+
+    #[test]
+    fn the_cpu_path_does_not_touch_the_card() {
+        let asked = Cell::new(false);
+        load_on_card(false, true, || {
+            asked.set(true);
+            Ok(())
+        }, || {}, || unreachable!(), |_| Ok(fake(Some(false))))
+        .unwrap();
+        assert!(!asked.get(), "the CPU path asked for the card");
+    }
+
+    /// A transcriber that takes a moment to free its memory, as CudaWhisper joins its worker.
+    struct SlowDrop(Arc<std::sync::atomic::AtomicBool>);
+
+    impl Transcriber for SlowDrop {
+        fn transcribe(&self, _s: &[f32], _o: &TranscribeOptions, _p: &mut dyn FnMut(f32)) -> Result<Transcript, WhisperError> {
+            Ok(Transcript::default())
+        }
+    }
+
+    impl Drop for SlowDrop {
+        fn drop(&mut self) {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            self.0.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn whisper_holds_the_card_until_the_last_user_lets_go() {
+        // F3: a transcription in progress keeps a clone of the model. An unload empties the
+        // slot, but the card is free only when that clone drops.
+        let dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let lazy = LazyWhisper::default();
+        lazy.store(Loaded { model: Arc::new(SlowDrop(dropped.clone())), on_gpu: Some(true) });
+        assert!(lazy.holds_card());
+        let in_flight = lazy.0.lock().unwrap().as_ref().unwrap().model.clone();
+        CardFamily::unload(&lazy).unwrap();
+        assert!(lazy.holds_card(), "the card reads free while a transcription still runs");
+        drop(in_flight);
+        assert!(dropped.load(std::sync::atomic::Ordering::SeqCst));
+        assert!(!lazy.holds_card(), "the card stays held after the last user let go");
+    }
+
+    #[test]
+    fn whisper_on_the_cpu_holds_no_card() {
+        let lazy = LazyWhisper::default();
+        lazy.store(fake(Some(false)));
+        assert!(!lazy.holds_card());
     }
 
     #[test]
