@@ -1,11 +1,16 @@
 //! Headless setup tests with a fake command runner: the happy path, a build with no
 //! voice models, a kept Python env, a changed version, a Turkish path.
 
+use std::io::Cursor;
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+
+use jeuvoice_core::train_prep::{FetchError, FileBody, Hub, RepoFile, Snapshot};
 
 use crate::runtime_paths::detect_from;
-use crate::setup::state::{CommandRunner, RunResult, SetupDriver, SetupRequest, SetupState, needs_setup};
+use crate::setup::state::{CommandRunner, ModelSetup, RunResult, SetupDriver, SetupRequest, SetupState, needs_setup};
 use crate::setup::steps::run;
 use crate::setup::SetupStep;
 
@@ -51,14 +56,67 @@ fn run_with(paths: crate::runtime_paths::RuntimePaths, runner: &FakeRunner) -> V
 }
 
 fn run_with_voice(paths: crate::runtime_paths::RuntimePaths, runner: &FakeRunner, voice_available: bool) -> Vec<SetupState> {
+    let cache = paths.data.join("hf-cache");
+    let (hub, _) = fake_hub();
+    let model = ModelSetup { cache_root: cache, env_override: None, token: None, hub: Box::new(hub) };
+    run_model(paths, runner, model, voice_available)
+}
+
+fn run_model(
+    paths: crate::runtime_paths::RuntimePaths,
+    runner: &FakeRunner,
+    model: ModelSetup,
+    voice_available: bool,
+) -> Vec<SetupState> {
     let states = Mutex::new(Vec::new());
     run(
-        SetupRequest { paths, voice_available },
+        SetupRequest { paths, voice_available, model },
         runner,
         |s| states.lock().unwrap().push(s),
         |s| states.lock().unwrap().push(s),
     );
     collect(&states)
+}
+
+/// A hub that serves the four model files from memory and counts its snapshot calls.
+struct FakeHub {
+    calls: Arc<AtomicUsize>,
+}
+
+/// The fake hub, plus its call counter.
+fn fake_hub() -> (FakeHub, Arc<AtomicUsize>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    (FakeHub { calls: calls.clone() }, calls)
+}
+
+fn bytes(path: &str) -> Vec<u8> {
+    format!("the bytes of {path}").into_bytes()
+}
+
+impl Hub for FakeHub {
+    // The base model path needs only `snapshot` and `open_file`.
+    fn files(&self, _repo: &str, _token: Option<&str>) -> Result<Vec<String>, FetchError> {
+        Err(FetchError::Download)
+    }
+
+    fn download(&self, _repo: &str, _file: &str, _token: Option<&str>, _dest: &Path) -> Result<(), FetchError> {
+        Err(FetchError::Download)
+    }
+
+    fn snapshot(&self, _repo: &str, _token: Option<&str>) -> Result<Snapshot, FetchError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        let files = jeuvoice_core::model_download::MODEL_FILES
+            .iter()
+            .map(|f| RepoFile { path: f.path.to_string(), size: bytes(f.path).len() as u64 })
+            .collect();
+        Ok(Snapshot { revision: "abc".into(), files })
+    }
+
+    fn open_file(&self, _repo: &str, _revision: &str, file: &str, _token: Option<&str>, offset: u64) -> Result<FileBody, FetchError> {
+        let all = bytes(file);
+        let rest = all[(offset as usize).min(all.len())..].to_vec();
+        Ok(FileBody { reader: Box::new(Cursor::new(rest)), restarted: false })
+    }
 }
 
 #[test]
@@ -75,7 +133,7 @@ fn happy_path_reaches_done_and_writes_the_ok_file() {
             _ => None,
         })
         .collect();
-    for step in [SetupStep::CheckDisk, SetupStep::CheckGpu] {
+    for step in [SetupStep::CheckDisk, SetupStep::CheckGpu, SetupStep::DownloadModels] {
         assert!(seen.contains(&step), "step {step:?} ran");
     }
     assert_eq!(std::fs::read_to_string(paths.engine_env.join(".jeuvoice-ok")).unwrap(), crate::setup::state::setup_marker());
@@ -85,6 +143,44 @@ fn happy_path_reaches_done_and_writes_the_ok_file() {
         !calls.iter().any(|(c, a)| c.contains("uv") || c.contains("python") || a.iter().any(|x| x.contains("python"))),
         "setup runs no Python: {calls:?}"
     );
+}
+
+/// The setup writes the four model files into the cache, and a second run downloads nothing.
+#[test]
+fn setup_downloads_the_voice_model_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let paths = installed_paths(tmp.path());
+    let cache = paths.data.join("hf-cache");
+    let runner = FakeRunner::new();
+    let (hub, calls) = fake_hub();
+    let model = ModelSetup { cache_root: cache.clone(), env_override: None, token: None, hub: Box::new(hub) };
+    let states = run_model(paths, &runner, model, true);
+    assert!(matches!(states.last(), Some(SetupState::Done)), "{states:?}");
+
+    let dir = cache.join("models--k2-fsa--OmniVoice").join("snapshots").join("abc");
+    assert!(jeuvoice_core::model_download::is_complete(&dir), "the four files are there");
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "one snapshot request");
+
+    let running: Vec<(f32, String)> = states
+        .iter()
+        .filter_map(|s| match s {
+            SetupState::Running { step: SetupStep::DownloadModels, progress, detail } => Some((*progress, detail.clone())),
+            _ => None,
+        })
+        .collect();
+    assert!(running.len() > 1, "the step reports its files: {running:?}");
+    let (last, _) = running.last().expect("a download state");
+    assert!(*last > 0.9, "the bar is at the end: {last}");
+    assert!(running.iter().any(|(_, detail)| detail.contains("MB")), "the file text shows the size: {running:?}");
+    assert!(running.windows(2).all(|w| w[1].0 >= w[0].0), "the bar never goes back");
+
+    // A second start finds the snapshot and asks the hub nothing.
+    let paths = installed_paths(tmp.path());
+    let (hub, again) = fake_hub();
+    let model = ModelSetup { cache_root: cache, env_override: None, token: None, hub: Box::new(hub) };
+    let states = run_model(paths, &runner, model, true);
+    assert!(matches!(states.last(), Some(SetupState::Done)), "{states:?}");
+    assert_eq!(again.load(Ordering::SeqCst), 0, "the complete snapshot skips the download");
 }
 
 /// A build without the GPU kernels cannot read text aloud. It says so and installs nothing.

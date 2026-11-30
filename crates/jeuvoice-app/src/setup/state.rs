@@ -3,21 +3,24 @@
 //! The steps themselves live in [`crate::setup::steps`]. Tests replace
 //! [`OsRunner`] with a fake, so no test starts a real command.
 
+use std::path::PathBuf;
 use std::process::Command;
 use std::sync::mpsc::{Receiver, Sender};
 
+use jeuvoice_core::train_prep::{Hub, HttpHub};
 use rune::Waker;
 
 use crate::runtime_paths::{RuntimeMode, RuntimePaths};
 
 /// What setup is doing. The order is the order the steps run in.
 ///
-/// The voice runs in the app since Phase 5, so setup only checks the machine. It
-/// installs no Python and no packages.
+/// The voice runs in the app since Phase 5, so setup installs nothing. It checks the
+/// machine, downloads the base voice model, and writes a marker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SetupStep {
     CheckDisk,
     CheckGpu,
+    DownloadModels,
 }
 
 /// Where the run is. `NotNeeded` means the check is done and up to date;
@@ -87,6 +90,33 @@ pub struct SetupRequest {
     /// True when this build can read text aloud with the Rust voice models. A build
     /// without the GPU kernels does not install Python; it says what is missing.
     pub voice_available: bool,
+    /// Where the base voice model goes, and where its bytes come from. Tests give a fake
+    /// hub, so no test uses the network.
+    pub model: ModelSetup,
+}
+
+/// The base voice model download for setup.
+pub struct ModelSetup {
+    /// The Hugging Face cache root. The snapshot lands under it.
+    pub cache_root: PathBuf,
+    /// The folder of `JEUVOICE_OMNIVOICE_MODEL`, when the user set one. That folder wins.
+    pub env_override: Option<String>,
+    /// The Hugging Face token. The base repo is public, so it stays `None` today.
+    pub token: Option<String>,
+    /// The bytes over HTTPS. A test passes a fake.
+    pub hub: Box<dyn Hub + Send + Sync>,
+}
+
+impl ModelSetup {
+    /// The download over HTTPS, into the Hugging Face cache of this user.
+    pub fn http() -> Self {
+        Self {
+            cache_root: jeuvoice_core::model_download::cache_root(),
+            env_override: std::env::var(jeuvoice_core::model_download::ENV_MODEL).ok(),
+            token: None,
+            hub: Box::new(HttpHub::default()),
+        }
+    }
 }
 
 /// The value of the setup marker: the version of this app.
@@ -177,7 +207,11 @@ impl SetupDriver {
         let (tx1, wake1) = (self.tx.clone(), waker.clone());
         let (tx2, wake2) = (self.tx.clone(), waker);
         std::thread::spawn(move || {
-            let req = SetupRequest { paths, voice_available: crate::services::engine::rust_voice_built() };
+            let req = SetupRequest {
+                paths,
+                voice_available: crate::services::engine::rust_voice_built(),
+                model: ModelSetup::http(),
+            };
             crate::setup::steps::run(
                 req,
                 &OsRunner,

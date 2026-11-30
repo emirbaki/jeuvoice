@@ -1,11 +1,13 @@
-//! The setup steps: a disk check and a graphics card check.
+//! The setup steps: a disk check, a graphics card check and the base model download.
 //!
 //! The voice runs in the app since Phase 5, so setup installs nothing. It checks the
-//! machine once and writes a marker with the app version. Everything runs on a worker.
-//! Every failure becomes one plain sentence with "Close other programs and click Try
-//! again." where closing helps.
+//! machine, writes the voice model into the Hugging Face cache, and writes a marker with
+//! the app version. Everything runs on a worker. Every failure becomes one plain sentence
+//! with "Close other programs and click Try again." where closing helps.
 
 use std::path::Path;
+
+use jeuvoice_core::model_download::{ModelProgress, ensure_model_with};
 
 use crate::runtime_paths::RuntimePaths;
 use crate::setup::state::{CommandRunner, SetupRequest, SetupState, SetupStep};
@@ -17,7 +19,7 @@ where
     D: FnOnce(SetupState),
 {
     let final_state = if req.voice_available {
-        match do_steps(&req.paths, runner, &mut on_progress) {
+        match do_steps(&req, runner, &mut on_progress) {
             Ok(()) => SetupState::Done,
             Err(message) => SetupState::Failed { message },
         }
@@ -37,17 +39,20 @@ fn no_voice_message() -> String {
     .into()
 }
 
-fn do_steps<F>(paths: &RuntimePaths, runner: &dyn CommandRunner, on_progress: &mut F) -> Result<(), String>
+fn do_steps<F>(req: &SetupRequest, runner: &dyn CommandRunner, on_progress: &mut F) -> Result<(), String>
 where
     F: FnMut(SetupState),
 {
+    let paths = &req.paths;
     let _ = std::fs::create_dir_all(&paths.data);
 
-    on_progress(SetupState::Running { step: SetupStep::CheckDisk, progress: 0.1, detail: crate::i18n::tr!("Checking free space…", "Boş alan denetleniyor…").into() });
+    on_progress(SetupState::Running { step: SetupStep::CheckDisk, progress: 0.05, detail: crate::i18n::tr!("Checking free space…", "Boş alan denetleniyor…").into() });
     check_disk(paths)?;
 
-    on_progress(SetupState::Running { step: SetupStep::CheckGpu, progress: 0.6, detail: crate::i18n::tr!("Checking the graphics card…", "Ekran kartı denetleniyor…").into() });
+    on_progress(SetupState::Running { step: SetupStep::CheckGpu, progress: 0.1, detail: crate::i18n::tr!("Checking the graphics card…", "Ekran kartı denetleniyor…").into() });
     check_gpu(runner)?;
+
+    download_models(req, on_progress)?;
 
     // The marker says this version checked this machine. A repair removes it.
     let marker = paths.engine_env.join(".jeuvoice-ok");
@@ -56,6 +61,52 @@ where
     std::fs::write(&marker, crate::setup::state::setup_marker())
         .map_err(|e| crate::i18n::trf!("The check could not be finished: {e}. Close other programs and click Try again.", "Denetim tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
     Ok(())
+}
+
+/// The base voice model: the four files the Rust loaders open, about 3.3 GB.
+///
+/// The step runs after the disk check, and the download checks the free space again with
+/// its own 10% margin. A complete snapshot in the cache makes no request.
+fn download_models<F>(req: &SetupRequest, on_progress: &mut F) -> Result<(), String>
+where
+    F: FnMut(SetupState),
+{
+    let model = &req.model;
+    on_progress(SetupState::Running {
+        step: SetupStep::DownloadModels,
+        progress: 0.1,
+        detail: crate::i18n::tr!("Checking the voice model…", "Ses modeli denetleniyor…").into(),
+    });
+    let mut report = |p: ModelProgress| {
+        on_progress(SetupState::Running {
+            step: SetupStep::DownloadModels,
+            progress: 0.1 + 0.88 * p.fraction(),
+            detail: download_detail(&p),
+        });
+    };
+    ensure_model_with(model.hub.as_ref(), &model.cache_root, model.env_override.as_deref(), model.token.as_deref(), &mut report)
+        .map_err(|e| crate::core_text::message(&e.to_string()))?;
+    on_progress(SetupState::Running {
+        step: SetupStep::DownloadModels,
+        progress: 0.98,
+        detail: crate::i18n::tr!("The voice model is ready.", "Ses modeli hazır.").into(),
+    });
+    Ok(())
+}
+
+/// The per-file text under the bar: the file name and its place in the download.
+fn download_detail(p: &ModelProgress) -> String {
+    let mb = |bytes: u64| (bytes as f64 / 1e6).round() as u64;
+    let file = p.file.rsplit('/').next().unwrap_or(&p.file);
+    let done = mb(p.file_bytes);
+    let total = mb(p.file_total);
+    crate::i18n::tr!(
+        "Downloading the voice model: {file}, {done} of {total} MB",
+        "Ses modeli indiriliyor: {file}, {total} MB içinde {done} MB",
+        file = file,
+        done = done,
+        total = total
+    )
 }
 
 /// Setup needs 8 GB free; the models take about 5 GB.

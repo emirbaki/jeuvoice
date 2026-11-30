@@ -9,10 +9,11 @@ use crate::setup::{SetupState, SetupStep};
 use crate::transcribe_tab::button;
 
 const BAR_W: f32 = 320.0;
-fn steps() -> [(SetupStep, &'static str); 2] {
+fn steps() -> [(SetupStep, &'static str); 3] {
     [
         (SetupStep::CheckDisk, tr!("Free space", "Boş alan")),
         (SetupStep::CheckGpu, tr!("Graphics card", "Ekran kartı")),
+        (SetupStep::DownloadModels, tr!("Voice model", "Ses modeli")),
     ]
 }
 
@@ -78,7 +79,10 @@ pub fn view(state: &SetupState, retry: impl Fn(&mut crate::state::App, &mut rune
         )
         .child(text(detail.as_str()).key("setup-detail").font(type_::LABEL).color(t.text_secondary).wrap())
         .child(
-            text(tr!("This takes a few seconds. You can keep using the Transcribe tab.", "Birkaç saniye sürer. Bu sırada Yazıya dök sekmesini kullanabilirsiniz."))
+            text(tr!(
+                "The first start downloads the voice model, about 3.3 GB. You can keep using the Transcribe tab.",
+                "İlk açılışta ses modeli indirilir, yaklaşık 3,3 GB. Bu sırada Yazıya dök sekmesini kullanabilirsiniz."
+            ))
                 .font(type_::LABEL)
                 .color(t.text_secondary)
                 .wrap(),
@@ -117,6 +121,7 @@ mod tests {
         let _ = view(&SetupState::Failed { message: "x".into() }, |_, _| {});
         let _ = view(&SetupState::Unavailable { message: "x".into() }, |_, _| {});
         let _ = view(&SetupState::Running { step: SetupStep::CheckGpu, progress: 0.5, detail: "Checking the graphics card…".into() }, |_, _| {});
+        let _ = view(&SetupState::Running { step: SetupStep::DownloadModels, progress: 0.6, detail: "Downloading the voice model…".into() }, |_, _| {});
         let _ = waiting_hint();
     }
 }

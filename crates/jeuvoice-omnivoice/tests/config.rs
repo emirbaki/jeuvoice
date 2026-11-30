@@ -114,7 +114,7 @@ fn the_model_dir_falls_back_to_the_cache() {
 
     let empty = tempfile::tempdir().unwrap();
     match model_dir(empty.path(), None) {
-        Err(e) => assert!(e.to_string().contains("Download the model"), "{e}"),
+        Err(e) => assert!(e.to_string().contains("Download it again"), "{e}"),
         Ok(_) => panic!("an empty cache must fail with a message"),
     }
 }

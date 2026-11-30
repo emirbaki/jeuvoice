@@ -147,14 +147,17 @@ pub fn model_dir(cache_root: &Path, env: Option<&str>) -> Result<PathBuf> {
     }
     let snapshots = cache_root.join("models--k2-fsa--OmniVoice").join("snapshots");
     let mut found: Vec<PathBuf> = std::fs::read_dir(&snapshots)
-        .map_err(|e| TtsError::ModelLoad(format!("could not read {}: {e}. Download the model with the engine once.", snapshots.display())))?
+        .map_err(|_| TtsError::ModelLoad(not_downloaded(&snapshots)))?
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| p.join("model.safetensors").is_file())
         .collect();
     found.sort();
-    found
-        .pop()
-        .ok_or_else(|| TtsError::ModelLoad(format!("no model.safetensors under {}", snapshots.display())))
+    found.pop().ok_or_else(|| TtsError::ModelLoad(not_downloaded(&snapshots)))
+}
+
+/// The plain sentence for a cache with no OmniVoice snapshot. Setup downloads it.
+fn not_downloaded(snapshots: &Path) -> String {
+    format!("The voice model is not in the Hugging Face cache ({}). Download it again in Settings.", snapshots.display())
 }
 
 /// The Hugging Face cache folder of this user.
