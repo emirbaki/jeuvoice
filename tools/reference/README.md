@@ -151,3 +151,18 @@ scripts\cargo.cmd oxide test -- -p jeuvoice-omnivoice --features cuda-kernels --
 
 Without the model, the tool prints a skip message, writes the JSON with `"skipped": true` and
 exits 0, so the rest of the measurement still runs.
+
+## The style instruction vectors (Phase 5, WP-7)
+
+```powershell
+engine\.venv\Scripts\python.exe -I tools\reference\instruct_reference.py
+```
+
+It calls the engine's `_resolve_instruct` on 29 cases: the English and Chinese items, the case
+and separator fixes, the translation to the text's language, the dialect and accent rules, and
+the errors. It writes `crates\jeuvoice-omnivoice\tests\data\instruct_vectors.json`, which is
+committed. `crates\jeuvoice-omnivoice\tests\instruct.rs` reads it and needs no GPU:
+
+```powershell
+scripts\cargo.cmd test -p jeuvoice-omnivoice --test instruct
+```
