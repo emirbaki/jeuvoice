@@ -8,6 +8,7 @@
 //! behind the `cuda-kernels` feature.
 
 pub mod audio_prep;
+pub mod chunk;
 pub mod compare;
 pub mod config;
 pub mod decode;
