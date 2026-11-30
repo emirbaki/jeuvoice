@@ -52,13 +52,16 @@ pub fn state_for_health(health: Health) -> EngineState {
     }
 }
 
-/// True when the environment asks for the Rust voice engine (`JEUVOICE_RUST_VOICE=1`).
+/// True when the app asks for the Rust voice engine. It is the default.
+///
+/// `JEUVOICE_RUST_VOICE=0` (or `false`) forces the Python engine, for a machine that still
+/// has it. `=1` stays accepted, as an explicit ask for the Rust engine.
 pub fn rust_voice_requested(value: Option<&str>) -> bool {
-    value == Some("1")
+    !matches!(value.map(|v| v.trim().to_ascii_lowercase()).as_deref(), Some("0") | Some("false"))
 }
 
-/// True when this build can render with the Rust models. Without the GPU kernels the Python
-/// engine always runs.
+/// True when this build can render with the Rust models. Without the GPU kernels only the
+/// Python engine can render, and setup says that this build has no voice engine.
 pub fn rust_voice_built() -> bool {
     cfg!(feature = "cuda-kernels")
 }
@@ -73,8 +76,8 @@ pub enum Target {
 }
 
 /// Pick the engine for the app: the Rust one when it is asked for and built, else the Python
-/// one. `local` is called only when the request asks for it. A Python engine that is missing
-/// leaves the Rust engine alone, so the Rust path renders without the process.
+/// one. `local` is called only when the request asks for it. The Rust path is the default, so
+/// a machine with no Python process renders with the Rust engine alone.
 pub fn pick_engine(
     requested: bool,
     local: impl FnOnce() -> Option<Arc<dyn EngineApi>>,
@@ -215,7 +218,8 @@ pub struct EngineService {
     waker: Waker,
     /// No supported graphics card: the engine refuses to start (CPU mode).
     gpu_missing: bool,
-    /// True when the environment asks for the Rust voice engine and this build has it.
+    /// True when this build has the Rust voice engine and the environment does not force the
+    /// Python engine.
     rust_voice: bool,
     /// The Rust engine, built on the first render that needs it.
     local: Mutex<Option<Arc<dyn EngineApi>>>,
@@ -289,8 +293,8 @@ impl EngineService {
 
     /// The engine API for a Voice render. `None` until the engine is ready.
     ///
-    /// With `JEUVOICE_RUST_VOICE=1` and the GPU kernels, the Rust engine runs in this process
-    /// and the Python engine is the fallback. Otherwise the Python engine runs alone.
+    /// With the GPU kernels the Rust engine runs in this process and the Python engine is the
+    /// fallback when its load fails. `JEUVOICE_RUST_VOICE=0` forces the Python engine.
     pub fn api(&self) -> Option<Arc<dyn EngineApi>> {
         #[cfg(test)]
         if let Some(api) = self.test_api.as_ref() {
@@ -683,38 +687,45 @@ mod tests {
         }
     }
 
+    /// The Rust voice is the default. Only `0` or `false` asks for the Python engine.
     #[test]
-    fn only_the_value_one_asks_for_the_rust_voice() {
-        assert!(rust_voice_requested(Some("1")));
-        assert!(!rust_voice_requested(None));
-        assert!(!rust_voice_requested(Some("0")));
-        assert!(!rust_voice_requested(Some("true")));
+    fn only_the_value_zero_turns_the_rust_voice_off() {
+        assert!(rust_voice_requested(None), "the Rust voice is the default");
+        assert!(rust_voice_requested(Some("1")), "the old value stays accepted");
+        assert!(rust_voice_requested(Some("true")));
+        assert!(!rust_voice_requested(Some("0")), "0 forces the Python engine");
+        assert!(!rust_voice_requested(Some("false")));
     }
 
-    /// Case one: no variable. The Python engine runs and the Rust engine is never built.
+    /// Case one: no variable. The Rust engine is built, loads and renders. The Python engine
+    /// waits.
     #[test]
-    fn without_the_variable_the_python_engine_runs() {
+    fn without_the_variable_the_rust_engine_runs() {
+        let local = Stub::new("local", false);
         let python = Stub::new("python", false);
         let engine = pick_engine(
-            false,
-            || panic!("the Rust engine must not be built without JEUVOICE_RUST_VOICE=1"),
+            rust_voice_requested(None),
+            || Some(local.clone() as Arc<dyn EngineApi>),
             Some(python.clone()),
             decision(),
         )
         .expect("an engine");
-        assert!(Arc::ptr_eq(&engine, &(python.clone() as Arc<dyn EngineApi>)), "the Python engine answers");
+        let job = engine.load("k2-fsa/OmniVoice", None, "auto").expect("the Rust load works");
+        assert!(job.starts_with("local-"), "{job}");
         engine.render(&request()).unwrap();
-        assert_eq!(Stub::count(&python.renders), 1);
+        assert_eq!(Stub::count(&local.renders), 1, "the Rust engine renders");
+        assert_eq!(Stub::count(&python.renders), 0, "the Python engine waits");
+        assert_eq!(Stub::count(&python.loads), 0);
     }
 
-    /// Case two: the variable and a good load. The Rust engine renders and the Python engine
-    /// waits.
+    /// Case two: the variable `1` and a good load. The Rust engine renders and the Python
+    /// engine waits.
     #[test]
     fn the_variable_with_a_good_load_uses_the_rust_engine() {
         let local = Stub::new("local", false);
         let python = Stub::new("python", false);
         let engine = pick_engine(
-            true,
+            rust_voice_requested(Some("1")),
             || Some(local.clone() as Arc<dyn EngineApi>),
             Some(python.clone()),
             decision(),
@@ -729,15 +740,15 @@ mod tests {
         assert_eq!(Stub::count(&python.loads), 0);
     }
 
-    /// Case three: the variable and a failed load. The Python engine takes over and the
+    /// Case three: the default and a failed load. The Python engine takes over and the
     /// half-loaded Rust engine lets go of the card.
     #[test]
-    fn the_variable_with_a_failed_load_falls_back_to_python() {
+    fn a_failed_rust_load_falls_back_to_python() {
         let local = Stub::new("local", true);
         let python = Stub::new("python", false);
         let target = decision();
         let engine = pick_engine(
-            true,
+            rust_voice_requested(None),
             || Some(local.clone() as Arc<dyn EngineApi>),
             Some(python.clone()),
             target.clone(),
@@ -756,12 +767,56 @@ mod tests {
         assert_eq!(Stub::count(&local.loads), 1, "the Rust engine is not tried again");
     }
 
+    /// A machine with no Python engine at all: the Rust path answers alone, also when its
+    /// load fails. The app then uses the Rust failure message.
     #[test]
     fn the_rust_engine_renders_without_the_python_process() {
         let local = Stub::new("local", false);
-        let engine = pick_engine(true, || Some(local.clone() as Arc<dyn EngineApi>), None, decision()).expect("an engine");
-        let job = engine.load("k2-fsa/OmniVoice", None, "auto").unwrap();
-        assert!(job.starts_with("local-"));
+        let engine = pick_engine(rust_voice_requested(None), || Some(local.clone() as Arc<dyn EngineApi>), None, decision())
+            .expect("an engine");
         assert_eq!(engine.health().unwrap().backend, "local");
+        let job = engine.load("k2-fsa/OmniVoice", None, "auto").expect("the Rust load works");
+        assert!(job.starts_with("local-"), "{job}");
+        engine.render(&request()).unwrap();
+        assert_eq!(Stub::count(&local.renders), 1);
+    }
+
+    /// `JEUVOICE_RUST_VOICE=0` forces the Python engine even when the Rust engine is there.
+    #[test]
+    fn the_value_zero_forces_the_python_engine() {
+        let python = Stub::new("python", false);
+        let engine = pick_engine(
+            rust_voice_requested(Some("0")),
+            || panic!("the Rust engine must not be built with JEUVOICE_RUST_VOICE=0"),
+            Some(python.clone()),
+            decision(),
+        )
+        .expect("an engine");
+        assert!(Arc::ptr_eq(&engine, &(python.clone() as Arc<dyn EngineApi>)), "the Python engine answers");
+        engine.render(&request()).unwrap();
+        assert_eq!(Stub::count(&python.renders), 1);
+    }
+
+    /// The value `0` on a machine with no Python engine leaves nothing to render with.
+    #[test]
+    fn the_value_zero_without_python_gives_no_engine() {
+        assert!(pick_engine(rust_voice_requested(Some("0")), || panic!("not built"), None, decision()).is_none());
+    }
+
+    /// The app's own load path: with the variable unset and no Python process, `api` builds
+    /// the Rust engine and it answers. This starts the worker but loads no model.
+    /// `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels`
+    #[test]
+    #[cfg(feature = "cuda-kernels")]
+    fn the_service_picks_the_rust_engine_with_no_python_process() {
+        let env = std::env::var("JEUVOICE_RUST_VOICE").ok();
+        if !rust_voice_requested(env.as_deref()) {
+            eprintln!("JEUVOICE_RUST_VOICE forces the Python engine, so this check is skipped");
+            return;
+        }
+        let svc = EngineService::from_paths(crate::runtime_paths::detect(), None, std::sync::Arc::new(|| {}));
+        let api = svc.api().expect("the Rust engine answers");
+        let health = api.health().expect("a health answer");
+        assert!(health.backend.contains("Rust"), "{}", health.backend);
     }
 }
