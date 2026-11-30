@@ -897,13 +897,19 @@ mod tests {
     }
 
     fn wait(api: &LocalEngine, job: &JobId) -> JobStatus {
+        wait_for(api, job, std::time::Duration::from_secs(10))
+    }
+
+    /// As `wait`, with a given time limit. A clip render on the real model needs more than
+    /// 10 s, because it runs the encoder and loads the voice again before the render.
+    fn wait_for(api: &LocalEngine, job: &JobId, limit: std::time::Duration) -> JobStatus {
         let started = std::time::Instant::now();
         loop {
             let status = api.job(job).unwrap();
             if matches!(status.state, JobState::Done | JobState::Failed | JobState::Cancelled) {
                 return status;
             }
-            assert!(started.elapsed() < std::time::Duration::from_secs(10), "the job does not finish");
+            assert!(started.elapsed() < limit, "the job does not finish in {limit:?}");
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
@@ -1456,6 +1462,67 @@ mod tests {
         assert!(part.audio_s > 6.0 && part.audio_s < 10.0, "the part is {:.2} s long", part.audio_s);
         assert_eq!(part.language, "tr");
         assert!(!part.text.is_empty(), "the part carries its text");
+
+        api.unload().expect("the card is freed");
+        assert!(!api.health().unwrap().model_loaded);
+    }
+
+    /// The real model renders s1 from the reference clip, with no prompt file. The worker must
+    /// unload the voice, run the encoder, free the encoder and load the voice again. A second
+    /// render checks that the voice is on the card again and that the swap repeats.
+    /// `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels --release --bin jeuvoice-app -- --ignored --nocapture the_real_voice_renders_from_a_clip`
+    #[test]
+    #[ignore = "needs the GPU, the main model, the tokenizer weights and the prompt fixture"]
+    fn the_real_voice_renders_from_a_clip() {
+        use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
+
+        crate::services::clone_prompt::register_card_family();
+        let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())
+            .expect("the main model folder");
+        let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/reference/omnivoice/prompt8.wav");
+        assert!(clip.is_file(), "{} is missing", clip.display());
+        let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../jeuvoice-omnivoice/tests/data/text_vectors.json");
+        let data: serde_json::Value = serde_json::from_slice(&std::fs::read(&vectors).expect("the text vectors")).expect("the vectors parse");
+        let script = data["scripts"].as_array().expect("scripts").iter().find(|s| s["id"] == "s1").expect("s1");
+        let text = script["text"].as_str().expect("the s1 text");
+        let ref_text = data["ref_text"].as_str().unwrap_or("");
+
+        let api = LocalEngine::start(|| Ok(Box::new(RustVoice::new()) as Box<dyn LocalVoice>));
+        api.load_now(dir.to_string_lossy().as_ref(), None).expect("the model loads");
+
+        let out_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/local-engine-clip");
+        let _ = std::fs::remove_dir_all(&out_dir);
+        std::fs::create_dir_all(&out_dir).expect("the output folder");
+        let mut preset = jeuvoice_engine_client::Preset { num_step: 32, guidance: 2.5, ..Default::default() };
+        preset.ref_audio = Some(clip.to_string_lossy().into_owned());
+        preset.ref_text = Some(ref_text.to_string());
+        let req = RenderRequest {
+            script: text.to_string(),
+            paragraphs: None,
+            preset,
+            terms: Default::default(),
+            base_seed: 1,
+            part_overrides: HashMap::new(),
+            out_dir: out_dir.clone(),
+        };
+
+        for round in 1..=2 {
+            let started = std::time::Instant::now();
+            let job = api.render(&req).expect("the render starts");
+            let status = wait_for(&api, &job, std::time::Duration::from_secs(120));
+            let secs = started.elapsed().as_secs_f64();
+            assert_eq!(status.state, JobState::Done, "round {round}: {:?}", status.error);
+            let result = status.render_result().expect("a render result");
+            assert_eq!(result.parts.len(), 1, "s1 is one part");
+            let part = &result.parts[0];
+            eprintln!("round {round}: the clip render takes {secs:.2} s, {:.2} s of audio", part.audio_s);
+            assert!(Path::new(&part.file).is_file(), "{} is missing", part.file);
+            assert!(part.audio_s > 6.0 && part.audio_s < 10.0, "the part is {:.2} s long", part.audio_s);
+            // After the render, the voice is on the card again and the encoder is not.
+            assert!(api.health().unwrap().model_loaded, "round {round}: the voice is not loaded again");
+            assert_eq!(card::owner().holder(), Some(Family::Voice), "round {round}: the card holder");
+            assert!(!jeuvoice_omnivoice::audio_encode::encoder_holds_card(), "round {round}: the encoder stays on the card");
+        }
 
         api.unload().expect("the card is freed");
         assert!(!api.health().unwrap().model_loaded);
