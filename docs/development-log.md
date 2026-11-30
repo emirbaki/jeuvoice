@@ -1842,7 +1842,7 @@ The deterministic tokens agree on only 328 of 1712 positions (19.2%), as the Pha
 
 > Each side renders the three seeds 42, 43 and 44. The median of the three draws is within 1 dB of the engine's RMS and within 5% of the engine's duration. The frame count equals the engine's for every script. The ear check on the WAV pairs passes.
 
-**Why the median.** The two sides draw different tokens (torch's Philox stream against xorshift64*), so the content, the duration and the level move from draw to draw. One draw of s1 seed 43 is 2.35 dB low, and one draw of s2 seed 43 is 5.60% long, while the medians of the same script sit at -0.56 dB and +0.53%. A single-seed rule cannot survive that scatter. The median of three does.
+**Why the median.** The two sides draw different tokens (torch's Philox stream against xorshift64*), so the content, the duration and the level move from draw to draw. One draw of s1 seed 43 is 2.35 dB low, and one draw of s2 seed 43 is 5.60% long, while the medians of those scripts sit at -0.75 dB and +0.53%. A single-seed rule cannot survive that scatter. The median of three does.
 
 **The tool.** `scripts\compare-voice.ps1` keeps its timing table (5 warm runs at seed 42) and now reports the sound in three rows:
 
@@ -1868,3 +1868,38 @@ The frames are 214/214/214, 193/193/193 and 196/196/196 on both sides, so every 
 
 **The nine draws do not change.** The Rust and the engine seed statistics equal the WP-5 run of the same day to the second decimal, so the harness work below did not touch the model. The Rust RMS is lower in 8 of 9 draws, the paired median is -0.59 dB, and the three per-script medians are -0.75, -0.56 and -0.75 dB. The duration signs stay mixed. The verdict of WP-5 stands: a small bias, and A2 absorbs it.
 
+
+### Phase 5, WP-11: the Gumbel and top-k parity (2026-11-30)
+
+**Why.** The seed fix (`54ee4a0`) left a level gap of -0.59 dB at the median, with the Rust side lower in 8 of 9 draws. The decoder is clean (0.001 dB on the same tokens) and the deterministic control has no gap, so the product-mode token sampling was the suspect. This package compares the sampling rule of `decode.rs` with the engine, point by point, and then draws both rules with a fixed noise vector.
+
+**The rule, point by point.** The engine path is `_predict_tokens_with_scoring` (line 1429), the step of `_decode` (line 1407), `_filter_top_k` (line 1624) and `_gumbel_sample` (line 1632).
+
+| Point | Engine | `decode.rs` | Match |
+|---|---|---|---|
+| the guided distribution | `log_softmax(c_lp + g(c_lp - u_lp))` on the two log-softmaxes | `log_softmax((1+g)c - g u)`; the inner normalisers cancel exactly | yes |
+| the position score | `log_probs.max(-1)` with the mask at -inf: the max skips the mask and the normaliser keeps it | `BEST - (log(sum exp) + top)`, the mask in the sum and not in the max (`guide_peak`, `product_topk`) | yes |
+| the layer penalty | `scores - arange(C) * 5.0` | `conf - codebook * 5.0` | yes |
+| the position noise | `scores / 5.0 + Gumbel`, drawn for the whole `[C, T]` at every step | `scores / 5.0 + Gumbel` for the masked pairs only | rule yes, draw count no |
+| the mask | after the noise: `masked_fill(token != mask_id, -inf)` | the masked pairs are the candidates | yes |
+| the k | `ceil(1712 * dt)` per step, the last step takes the rest | the same; the f32 and the f64 span give equal counts for T = 1 to 399 | yes |
+| the flat order | `scores.flatten()` = `c * T + t` | `index = c * target_len + p` | yes |
+| the tie | CUDA `topk` does not order equal values by index; the set follows the lower index | `total_cmp` then the lower index, for the set and the order | set yes, order no (harmless) |
+| the class filter | `_filter_top_k(0.1)`: k = ceil(0.1 * 1025) = 103, the mask at -inf | k = ceil(0.1 * V) = 103, the mask out of the set | yes |
+| the class noise | `filtered / T + Gumbel`, one draw per token of the row, argmax | `y[v] / T + noise[v]`, one draw per kept token, argmax | rule yes, draw count no |
+| the confidence | `log_probs.max(-1)` after the mask | `best - lse`, the same value | yes |
+
+**The harness.** `tools/reference/sampling_parity.py` writes two case files and calls two new host modes of the example, `compare_voice.exe select` and `compare_voice.exe sample`. The engine side calls the engine's own `_filter_top_k`, `_gumbel_sample` and `torch.topk` through a patched `torch.rand_like`, so the code under test is the engine's. The Rust side calls `pick_positions`, `select_positions_with_noise` and `sample_row_with_noise`; the decode now uses `pick_positions` itself, so the harness tests the code that renders.
+
+| Rule | Cases | Shape | Result |
+|---|---|---|---|
+| position | 10000 | 8 x 8, and 4 rows of 8 x 214 | 0 set mismatches; 163 orders differ, all among equal scores, 12 of them with a tie at the selection boundary |
+| token | 1000 | V = 1025 | 0 mismatches; the confidence is within 1.1e-05 |
+
+The position cases use temperature 5.0 in 4 of 5 rows and 0.0 in the rest, k from 1 to the masked count, and a quarter of the rows round the scores to 0.25 to force ties. The token cases use guidance 2.5 and temperature 0.7, 1.0 or 5.0, and one row in three has the mask id as the best logit. The engine `topk` on CUDA returns equal values in no fixed order, so 163 position rows come back in a different order with the same set. The decode reads the set, so the order cannot change a token.
+
+**Tests.** Three plain tests in `decode.rs` pin the seam: the noised order, the tie to the lower flat index, the noise by flat pair and the zero temperature. `tests/decode.rs` now gives the token noise by token id, as `torch.rand_like` does. The two ignored GPU tests of `decode_gpu.rs` pass on the model after the move to `pick_positions`: `the_product_mode_keeps_the_frame_count` and `tokens_match_the_deterministic_reference`.
+
+**Verdict: the rule matches. There is no discrepancy to fix and no model change.** The two sides differ only in the random stream (torch's Philox against xorshift64*) and in the number of draws per step (the engine draws `C*T` position values and `V` token values, the Rust host the masked pairs and the kept tokens). A fixed noise vector gives the same token in 1000 of 1000 rows and the same position set in 10000 of 10000 rows.
+
+**Effect on the level gap.** None, because the rule is the same: the tokens differ because the noise differs, and the fixed-noise harness shows that the rule cannot be the cause. The A2 table above is the measurement.
