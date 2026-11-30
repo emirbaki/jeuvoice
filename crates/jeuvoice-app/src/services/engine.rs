@@ -101,6 +101,9 @@ pub struct Fallback {
     local: Arc<dyn EngineApi>,
     python: Arc<dyn EngineApi>,
     target: Arc<Mutex<Target>>,
+    /// The card owner. The Python engine is not one of its families, so the switch frees the
+    /// card before a Python load.
+    card: Arc<crate::services::card::CardOwner>,
 }
 
 impl Fallback {
@@ -109,7 +112,17 @@ impl Fallback {
     }
 
     pub fn with_decision(local: Arc<dyn EngineApi>, python: Arc<dyn EngineApi>, target: Arc<Mutex<Target>>) -> Self {
-        Self { local, python, target }
+        Self::with_card(local, python, target, crate::services::card::owner().clone())
+    }
+
+    /// As `with_decision`, under the given card owner. A test passes its own owner.
+    pub fn with_card(
+        local: Arc<dyn EngineApi>,
+        python: Arc<dyn EngineApi>,
+        target: Arc<Mutex<Target>>,
+        card: Arc<crate::services::card::CardOwner>,
+    ) -> Self {
+        Self { local, python, target, card }
     }
 
     /// The engine in use. A test reads it.
@@ -158,16 +171,27 @@ impl EngineApi for Fallback {
         if self.is_local() { self.local.health() } else { self.python.health() }
     }
 
+    /// Every load tries the Rust engine first. One failure (a busy card, for example) sends this
+    /// load to the Python engine, and the next load tries the Rust engine again.
     fn load(&self, model: &str, adapter_dir: Option<&str>, device: &str) -> Result<JobId, EngineError> {
-        if self.is_local() {
-            match self.local.load(model, adapter_dir, device) {
-                Ok(job) => match wait_done(self.local.as_ref(), &job) {
-                    Ok(()) => return Ok(job),
-                    Err(e) => self.use_python(e),
-                },
+        let was_python = !self.is_local();
+        match self.local.load(model, adapter_dir, device) {
+            Ok(job) => match wait_done(self.local.as_ref(), &job) {
+                Ok(()) => {
+                    *self.target.lock().unwrap_or_else(|e| e.into_inner()) = Target::Local;
+                    if was_python {
+                        // The Python engine held the card for the last renders. Free it.
+                        let _ = self.python.unload();
+                    }
+                    return Ok(job);
+                }
                 Err(e) => self.use_python(e),
-            }
+            },
+            Err(e) => self.use_python(e),
         }
+        // The Python engine is outside the card owner's rule: free the card for it first, so
+        // Whisper and the encoder do not stay beside its model.
+        self.card.acquire(crate::services::card::Family::Voice).map_err(EngineError::Failed)?;
         self.python.load(model, adapter_dir, device)
     }
 
@@ -223,7 +247,8 @@ pub struct EngineService {
     rust_voice: bool,
     /// The Rust engine, built on the first render that needs it.
     local: Mutex<Option<Arc<dyn EngineApi>>>,
-    /// Which engine the switch uses. A failed Rust load keeps the Python engine for the run.
+    /// Which engine the switch uses. A failed Rust load sends that load to the Python engine,
+    /// and the next load tries the Rust engine again.
     target: Arc<Mutex<Target>>,
     /// A test double that answers instead of the process (tests only).
     #[cfg(test)]
@@ -762,9 +787,94 @@ mod tests {
         engine.render(&request()).unwrap();
         assert_eq!(Stub::count(&python.renders), 1, "the Python engine renders");
         assert_eq!(Stub::count(&local.renders), 0);
-        // The next load goes straight to Python: the decision sticks.
+        // The next load tries the Rust engine again: one failure (a busy card, for example)
+        // must not keep the Python engine for the rest of the run.
         engine.load("k2-fsa/OmniVoice", None, "auto").unwrap();
-        assert_eq!(Stub::count(&local.loads), 1, "the Rust engine is not tried again");
+        assert_eq!(Stub::count(&local.loads), 2, "the Rust engine is tried again on the next load");
+    }
+
+    /// An engine whose first load fails and whose later loads work, as a card that is busy for
+    /// a moment does.
+    struct Flaky {
+        loads: std::sync::atomic::AtomicUsize,
+    }
+
+    impl EngineApi for Flaky {
+        fn health(&self) -> Result<Health, EngineError> {
+            Stub::new("local", false).health()
+        }
+        fn load(&self, _m: &str, _a: Option<&str>, _d: &str) -> Result<JobId, EngineError> {
+            let n = self.loads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(format!("local-load-{n}"))
+        }
+        fn unload(&self) -> Result<(), EngineError> {
+            Ok(())
+        }
+        fn render(&self, _r: &RenderRequest) -> Result<JobId, EngineError> {
+            Ok("local-render".into())
+        }
+        fn job(&self, id: &JobId) -> Result<JobStatus, EngineError> {
+            let failed = id == "local-load-0";
+            Ok(JobStatus {
+                state: if failed { JobState::Failed } else { JobState::Done },
+                progress: 1.0,
+                message: String::new(),
+                result: None,
+                error: failed.then(|| "The graphics card is busy.".to_string()),
+            })
+        }
+        fn cancel(&self, _id: &JobId) -> Result<(), EngineError> {
+            Ok(())
+        }
+        fn fetch_adapter(&self, _r: &str, _s: Option<&str>, _t: Option<&str>) -> Result<std::path::PathBuf, EngineError> {
+            Err(EngineError::Failed("no".into()))
+        }
+    }
+
+    #[test]
+    fn a_later_good_rust_load_moves_back_from_python() {
+        let local = Arc::new(Flaky { loads: Default::default() });
+        let python = Stub::new("python", false);
+        let target = decision();
+        let card = Arc::new(crate::services::card::CardOwner::new(Vec::new()));
+        let engine = Fallback::with_card(local.clone(), python.clone(), target.clone(), card);
+        assert!(engine.load("m", None, "auto").unwrap().starts_with("python-"), "the first load falls back");
+        assert_eq!(*target.lock().unwrap(), Target::Python);
+        let job = engine.load("m", None, "auto").unwrap();
+        assert!(job.starts_with("local-"), "the second load must use the Rust engine: {job}");
+        assert_eq!(*target.lock().unwrap(), Target::Local);
+        assert_eq!(Stub::count(&python.unloads), 1, "the Python engine frees the card for the Rust one");
+    }
+
+    /// A family that holds the card until the owner unloads it.
+    struct Held(std::sync::atomic::AtomicBool, crate::services::card::Family);
+
+    impl crate::services::card::CardFamily for Held {
+        fn family(&self) -> crate::services::card::Family {
+            self.1
+        }
+        fn holds_card(&self) -> bool {
+            self.0.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn unload(&self) -> Result<(), String> {
+            self.0.store(false, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_python_load_frees_the_card_first() {
+        // The Python engine is not a card family, so the switch frees the card for it: Whisper
+        // and the encoder unload before its 2 GB model loads.
+        use crate::services::card::{CardFamily, CardOwner, Family};
+        let whisper = Arc::new(Held(true.into(), Family::Whisper));
+        let encoder = Arc::new(Held(true.into(), Family::Encoder));
+        let card = Arc::new(CardOwner::new(vec![whisper.clone(), encoder.clone()]));
+        let engine = Fallback::with_card(Stub::new("local", true), Stub::new("python", false), decision(), card.clone());
+        engine.load("m", None, "auto").unwrap();
+        assert!(!whisper.holds_card(), "Whisper stays on the card beside the Python engine");
+        assert!(!encoder.holds_card(), "the encoder stays on the card beside the Python engine");
+        assert_eq!(card.holder(), Some(Family::Voice));
     }
 
     /// A machine with no Python engine at all: the Rust path answers alone, also when its
