@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use jeuvoice_core::model_download::{
-    MODEL_FILES, MODEL_REPO, ModelError, ModelProgress, disk_message, disk_ok, ensure_model_with,
-    is_complete, total_bytes,
+    MODEL_FILES, MODEL_REPO, ModelError, ModelProgress, PINNED_REVISION, bytes_to_download, disk_message, disk_ok,
+    ensure_model_with, is_complete, total_bytes,
 };
 use jeuvoice_core::train_prep::{FetchError, FileBody, Hub, RepoFile, Snapshot};
 
@@ -223,6 +223,40 @@ fn an_already_present_model_skips_the_hub() {
     let out = ensure_model_with(&hub, &cache(tmp.path()), None, None, &mut |_| {}).expect("the model");
     assert_eq!(out, dir);
     assert!(hub.untouched(), "a complete snapshot needs no request");
+}
+
+#[test]
+fn a_resume_counts_only_the_missing_bytes() {
+    // F7: the disk check of a resumed download. Two files are done, one is half there, one
+    // is missing: only the rest of the half file and the missing file need new space.
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("snap");
+    std::fs::create_dir_all(dir.join("audio_tokenizer")).unwrap();
+    std::fs::write(dir.join("config.json"), vec![0u8; 10]).unwrap();
+    std::fs::write(dir.join("tokenizer.json"), vec![0u8; 20]).unwrap();
+    std::fs::write(dir.join("model.safetensors.part"), vec![0u8; 30]).unwrap();
+    let files = [("config.json", 10), ("tokenizer.json", 20), ("model.safetensors", 100), ("audio_tokenizer/model.safetensors", 40)];
+    assert_eq!(bytes_to_download(&dir, &files), 70 + 40);
+    // A final file of another size counts in full: the download removes it and starts again.
+    std::fs::write(dir.join("config.json"), vec![0u8; 9]).unwrap();
+    assert_eq!(bytes_to_download(&dir, &files), 10 + 70 + 40);
+    // A part file longer than the file counts in full too.
+    std::fs::write(dir.join("model.safetensors.part"), vec![0u8; 101]).unwrap();
+    assert_eq!(bytes_to_download(&dir, &files), 10 + 100 + 40);
+    assert_eq!(bytes_to_download(&tmp.path().join("nothing"), &files), 170);
+}
+
+#[test]
+fn a_pinned_snapshot_with_wrong_sizes_is_downloaded_again() {
+    // F8: the pinned revision has known sizes. A snapshot of it with a short file (a crash, a
+    // copy that stopped) is not trusted: the setup asks the hub instead of handing a broken
+    // file to the loader.
+    let tmp = tempfile::tempdir().unwrap();
+    write_complete(&snapshot_dir(tmp.path(), PINNED_REVISION));
+    let hub = FakeHub::new();
+    let out = ensure_model_with(&hub, &cache(tmp.path()), None, None, &mut |_| {}).expect("the download");
+    assert!(!hub.untouched(), "a pinned snapshot with wrong sizes skipped the hub");
+    assert_eq!(out, snapshot_dir(tmp.path(), "abc123"));
 }
 
 #[test]

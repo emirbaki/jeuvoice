@@ -41,6 +41,10 @@ pub struct ModelFile {
     pub size: u64,
 }
 
+/// The revision whose sizes `MODEL_FILES` holds. A snapshot of this revision must have these
+/// exact sizes to count as complete.
+pub const PINNED_REVISION: &str = "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1";
+
 /// The files the Rust loaders open, in download order. The small ones come first.
 pub const MODEL_FILES: [ModelFile; 4] = [
     ModelFile { path: "config.json", size: 2_238 },
@@ -220,13 +224,23 @@ unsafe extern "system" {
     ) -> i32;
 }
 
+/// True when a snapshot of the pinned revision has the pinned size of every file. A snapshot of
+/// another revision has no sizes to compare offline, so it passes: the Hugging Face library and
+/// this downloader both write a file under its final name only after the whole file is there.
+fn pinned_sizes_ok(dir: &Path) -> bool {
+    if dir.file_name().and_then(|n| n.to_str()) != Some(PINNED_REVISION) {
+        return true;
+    }
+    MODEL_FILES.iter().all(|f| std::fs::metadata(dir.join(f.path)).is_ok_and(|m| m.len() == f.size))
+}
+
 /// The snapshot the loaders would use now, or `None` when the cache holds no complete one.
 fn existing_snapshot(cache_root: &Path) -> Option<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(repo_dir(cache_root).join("snapshots"))
         .ok()?
         .flatten()
         .map(|e| e.path())
-        .filter(|p| is_complete(p))
+        .filter(|p| is_complete(p) && pinned_sizes_ok(p))
         .collect();
     found.sort();
     found.pop()
@@ -272,10 +286,13 @@ pub fn ensure_model_with(
     let total: u64 = wanted.iter().map(|(_, size)| *size).sum();
     let dir = snapshot_dir(cache_root, &snapshot.revision);
 
-    // The first byte waits for this check. The probe reads the disk of the cache folder.
+    // The first byte waits for this check. The probe reads the disk of the cache folder. A
+    // resumed download needs room only for the bytes that are not on the disk yet.
+    let sizes: Vec<(&str, u64)> = wanted.iter().map(|(f, size)| (f.path, *size)).collect();
+    let need = bytes_to_download(&dir, &sizes);
     let free = free_bytes(&repo_dir(cache_root).join("snapshots"));
-    if !disk_ok(free, total) {
-        return Err(ModelError::Disk { need: total + total * DISK_MARGIN / 100, free: free.unwrap_or(0), dir });
+    if !disk_ok(free, need) {
+        return Err(ModelError::Disk { need: need + need * DISK_MARGIN / 100, free: free.unwrap_or(0), dir });
     }
 
     let mut done = 0u64;
@@ -306,6 +323,24 @@ pub fn ensure_model_with(
 pub fn ensure_model(cache_root: &Path, token: Option<&str>, on_progress: &mut dyn FnMut(ModelProgress)) -> Result<PathBuf, ModelError> {
     let env = std::env::var(ENV_MODEL).ok();
     ensure_model_with(&HttpHub::default(), cache_root, env.as_deref(), token, on_progress)
+}
+
+/// The bytes that a download into `dir` still has to write: a final file of the right size
+/// counts 0, a `.part` file counts the rest of its file, and anything else counts in full.
+pub fn bytes_to_download(dir: &Path, files: &[(&str, u64)]) -> u64 {
+    files
+        .iter()
+        .map(|&(path, size)| {
+            let dest = dir.join(path);
+            if std::fs::metadata(&dest).is_ok_and(|m| m.is_file() && m.len() == size) {
+                return 0;
+            }
+            match std::fs::metadata(part_path(&dest)) {
+                Ok(m) if m.len() <= size => size - m.len(),
+                _ => size,
+            }
+        })
+        .sum()
 }
 
 /// The half file of `dest`.
