@@ -2103,6 +2103,7 @@ dependencies = [
  "hound",
  "jeuvoice-core",
  "jeuvoice-gpu",
+ "realfft",
  "safetensors",
  "serde_json",
  "tempfile",

@@ -1,10 +1,11 @@
 //! Turn the token file of `render_tokens` into a 24 kHz WAV on the Rust kernels (Phase 3).
 //!
 //!     scripts\cargo.cmd oxide build -- --features cuda-kernels -p jeuvoice-omnivoice --release --example render_wav
-//!     target\release\examples\render_wav.exe out\s1.bin out\s1.wav
+//!     target\release\examples\render_wav.exe out\s1.bin out\s1.wav [semitones]
 //!
 //! The token file is little-endian i32, 8 codebooks by the number of frames. The decoder
-//! weights come from the `audio_tokenizer` folder of the OmniVoice checkpoint.
+//! weights come from the `audio_tokenizer` folder of the OmniVoice checkpoint. The optional
+//! semitone count runs the engine's pitch shift (P4); the default 0 leaves the wave as it is.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -36,6 +37,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let wave = decode_wave(&gpu, &blas, &weights, &tokens, frames)?;
     eprintln!("decoded {frames} frames in {:.2} s", started.elapsed().as_secs_f64());
     let wave = post_process(&wave, None);
+    let semitones: f32 = match std::env::args().nth(3) {
+        Some(text) => text.parse().map_err(|_| format!("{text} is not a number of semitones"))?,
+        None => 0.0,
+    };
+    let wave = jeuvoice_omnivoice::pitch::shift(&wave, 24_000, semitones);
 
     let spec = hound::WavSpec {
         channels: 1,

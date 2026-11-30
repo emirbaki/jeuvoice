@@ -63,6 +63,8 @@ pub struct PartJob {
     /// The decode settings: the seed, the guidance, the step count and the two temperatures.
     pub params: Params,
     pub speed: f32,
+    /// The preset's pitch shift in semitones. 0 leaves the wave untouched.
+    pub pitch: f32,
 }
 
 /// Why a part stopped.
@@ -541,6 +543,7 @@ fn render_job(
             instruct: req.preset.instruct.clone(),
             params,
             speed: req.preset.speed,
+            pitch: req.preset.pitch_shift,
         };
         update(&table, job, |s| {
             s.state = JobState::Running;
@@ -556,6 +559,9 @@ fn render_job(
             Err(RenderStop::Cancelled) => break,
             Err(RenderStop::Failed(e)) => return Err(e),
         };
+        // The engine shifts the pitch after the post-process and before the part file
+        // (`jobs.py`, line 180). 0 semitones returns the wave untouched.
+        let wave = jeuvoice_omnivoice::pitch::shift(&wave, RATE, work.pitch);
         let file = req.out_dir.join(format!("part_{}.wav", part.index));
         write_wav(&file, &wave)?;
         done.push(PartResult {
@@ -941,6 +947,29 @@ mod tests {
         assert!(dir.path().join("part_2.wav").is_file());
         assert_eq!(first.seed, 7, "no prompt, so the seed stays");
         assert!((first.audio_s - 0.02).abs() < 1e-6, "{}", first.audio_s);
+    }
+
+    #[test]
+    fn the_pitch_shift_reaches_the_voice_and_zero_keeps_the_wav() {
+        let dir = tempfile::tempdir().unwrap();
+        let (api, _loads, seen) = engine_with(FakeVoice::new());
+        api.load("k", None, "auto").unwrap();
+
+        let status = wait(&api, &api.render(&request(dir.path())).unwrap());
+        assert_eq!(status.state, JobState::Done, "{:?}", status.error);
+        assert_eq!(seen.lock().unwrap()[0].pitch, 0.0, "the default preset has no shift");
+        let plain = dir.path().join("plain.wav");
+        write_wav(&plain, &vec![0.1f32; 480]).unwrap();
+        assert_eq!(
+            std::fs::read(dir.path().join("part_1.wav")).unwrap(),
+            std::fs::read(&plain).unwrap(),
+            "0 semitones must not change a sample"
+        );
+
+        let mut req = request(dir.path());
+        req.preset.pitch_shift = -3.0;
+        assert_eq!(wait(&api, &api.render(&req).unwrap()).state, JobState::Done);
+        assert_eq!(seen.lock().unwrap()[2].pitch, -3.0, "the preset reaches the voice");
     }
 
     #[test]

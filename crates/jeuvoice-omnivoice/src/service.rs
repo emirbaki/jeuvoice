@@ -216,6 +216,8 @@ pub struct ScriptSettings {
     pub base_seed: u64,
     /// The style instruction of the preset, or `None`.
     pub instruct: Option<String>,
+    /// The pitch shift of the preset in semitones. 0 leaves the wave untouched.
+    pub pitch: f32,
 }
 
 /// Render every part, write `part_<index>.wav`, and stop when `cancel` is set.
@@ -277,6 +279,9 @@ pub fn render_parts_with(
             }
             Err(e) => return Err(e),
         };
+        // The engine shifts the pitch after the post-process and before the file (`jobs.py`,
+        // line 180). 0 semitones returns the wave untouched.
+        let wave = crate::pitch::shift(&wave, RATE, settings.pitch);
         let file = out_dir.join(format!("part_{}.wav", part.index));
         write_wav(&file, &wave, RATE)?;
         done.push(RenderedPart {
@@ -350,7 +355,7 @@ mod tests {
     }
 
     fn settings() -> ScriptSettings {
-        ScriptSettings { params: Params::default(), speed: 1.0, pause: 0.1, para_pause: 0.3, base_seed: 3, instruct: None }
+        ScriptSettings { params: Params::default(), speed: 1.0, pause: 0.1, para_pause: 0.3, base_seed: 3, instruct: None, pitch: 0.0 }
     }
 
     fn two_parts() -> Vec<Part> {
@@ -378,6 +383,39 @@ mod tests {
         assert_eq!(seen, vec![(1, 4), (2, 5)], "the seed counts up with a prompt");
         assert_eq!(progress, vec![(1, 2), (2, 2)]);
         assert!((out[0].seconds - 480.0 / RATE as f64).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_pitch_shift_of_zero_leaves_the_part_file_identical() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let tone = a_tone();
+        let out = render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone())).unwrap();
+        let plain = dir.path().join("plain.wav");
+        write_wav(&plain, &tone, RATE).unwrap();
+        assert_eq!(
+            std::fs::read(&out[0].file).unwrap(),
+            std::fs::read(&plain).unwrap(),
+            "0 semitones must not change a sample"
+        );
+    }
+
+    #[test]
+    fn a_pitch_shift_changes_the_part_and_keeps_its_length() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let tone = a_tone();
+        let mut shifted = settings();
+        shifted.pitch = 3.0;
+        let out = render_parts_with(&two_parts()[..1], &shifted, true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone())).unwrap();
+        let plain = dir.path().join("plain.wav");
+        write_wav(&plain, &tone, RATE).unwrap();
+        assert_ne!(std::fs::read(&out[0].file).unwrap(), std::fs::read(&plain).unwrap(), "+3 semitones must change the wave");
+        assert_eq!(out[0].seconds, tone.len() as f64 / RATE as f64, "the length stays");
+    }
+
+    fn a_tone() -> Vec<f32> {
+        (0..RATE as usize).map(|i| (2.0 * std::f64::consts::PI * 440.0 * i as f64 / RATE as f64).sin() as f32 * 0.4).collect()
     }
 
     #[test]

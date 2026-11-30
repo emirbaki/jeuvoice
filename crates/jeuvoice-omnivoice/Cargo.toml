@@ -12,6 +12,7 @@ unicode-normalization = "0.1"
 unicode-general-category = "1"
 half.workspace = true
 hound.workspace = true
+realfft.workspace = true
 jeuvoice-core = { path = "../jeuvoice-core" }
 jeuvoice-gpu = { path = "../jeuvoice-gpu", optional = true }
 

@@ -19,6 +19,7 @@ pub mod instruct;
 mod lang;
 pub mod lora;
 pub mod parts;
+pub mod pitch;
 pub mod prompt_file;
 pub mod text;
 pub mod trnorm;

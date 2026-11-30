@@ -21,8 +21,9 @@ It writes one file per case into `--out`:
 | `pitch_s1.safetensors` | the finished part `engine_s1.wav`, when that file is there |
 
 Every file holds the float32 arrays `wave` (the input), `plus3`, `minus3` and `zero` (the output
-of +3, -3 and 0 semitones). The tool copies `pitch_tone.safetensors` to the crate's test data
-folder, so the plain suite checks the 1e-3 tolerance without Python:
+of +3, -3 and 0 semitones, where 0 is the input copied because the engine returns it untouched).
+The tool copies the two tone fixtures to the crate's test data folder, so the plain suite checks
+the 1e-3 tolerance without Python:
 
     copy <out>\\pitch_tone.safetensors crates\\jeuvoice-omnivoice\\tests\\data\\pitch_tone.safetensors
 
@@ -105,9 +106,10 @@ def main() -> int:
     fixture = out / "pitch_tone.safetensors"
     data = Path(args.data)
     if data.is_dir():
-        target = data / "pitch_tone.safetensors"
-        shutil.copyfile(fixture, target)
-        print(f"copied {fixture} to {target}")
+        for name in ("pitch_tone.safetensors", "pitch_two_tone.safetensors"):
+            target = data / name
+            shutil.copyfile(out / name, target)
+            print(f"copied {out / name} to {target}")
     else:
         print(f"SKIP the copy to {data}: the folder is not there")
     return 0
