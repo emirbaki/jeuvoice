@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use jeuvoice_core::preset::{AdapterRef, Preset, save_preset_with_prompt};
-use jeuvoice_engine_client::{EngineApi, JobId};
+use crate::services::engine_api::{EngineApi, JobId};
 
 use crate::i18n::{tr, trf};
 use crate::state::{App, Tab};
@@ -151,13 +151,13 @@ fn render_checkpoint(
     crate::services::clone_prompt::release()?;
     let load = api.load(&preset.model.base, Some(ck_dir), "auto").map_err(|e| e.to_string())?;
     wait_job(api, &load)?;
-    let mut wire: jeuvoice_engine_client::Preset =
+    let mut wire: crate::services::engine_api::Preset =
         serde_json::from_value(jeuvoice_core::preset::to_engine_json(preset, None, None))
             .map_err(|_| tr!("The preset is broken.", "Hazır ayar bozuk.").to_string())?;
     wire.ref_audio = ref_audio;
     wire.ref_prompt = ref_prompt;
     wire.ref_text = preset.ref_text.clone();
-    let req = jeuvoice_engine_client::RenderRequest {
+    let req = crate::services::engine_api::RenderRequest {
         script: TEST_TEXT.into(),
         paragraphs: None,
         preset: wire,
@@ -180,11 +180,11 @@ fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId) -> Result<(), String> {
     loop {
         match api.job(job) {
             Ok(s) => match s.state {
-                jeuvoice_engine_client::JobState::Done => return Ok(()),
-                jeuvoice_engine_client::JobState::Failed => {
+                crate::services::engine_api::JobState::Done => return Ok(()),
+                crate::services::engine_api::JobState::Failed => {
                     return Err(s.error.unwrap_or_else(|| tr!("The voice engine failed. Try again.", "Ses motoru başarısız oldu. Tekrar deneyin.").into()));
                 }
-                jeuvoice_engine_client::JobState::Cancelled => return Err(tr!("The test stopped.", "Deneme durdu.").into()),
+                crate::services::engine_api::JobState::Cancelled => return Err(tr!("The test stopped.", "Deneme durdu.").into()),
                 _ => std::thread::sleep(std::time::Duration::from_millis(200)),
             },
             Err(e) => return Err(e.to_string()),

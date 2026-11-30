@@ -1,4 +1,4 @@
-//! The engine's training data preparation (`engine/jeuvoice_engine/dataprep.py`).
+//! The engine's training data preparation (`tools/reference/engine_ref/dataprep.py`).
 //!
 //! The Train tab sends clips to the engine for cleaning, for a Hugging Face dataset read and
 //! for the two manifests. This module does the same work in Rust: it reads a clip as mono at

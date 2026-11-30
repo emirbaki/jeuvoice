@@ -182,7 +182,7 @@ pub struct StartRequest {
     pub settings: jeuvoice_core::train::TrainSettings,
     pub train_template: serde_json::Value,
     pub owner: String,
-    pub engine: Arc<dyn jeuvoice_engine_client::EngineApi>,
+    pub engine: Arc<dyn crate::services::engine_api::EngineApi>,
     pub kaggle: Arc<dyn KaggleClient>,
     pub poll_interval: Duration,
 }
@@ -211,13 +211,13 @@ pub fn build_bundle_flow(
     sources: &[(String, u32)],
     settings: &jeuvoice_core::train::TrainSettings,
     train_template: &serde_json::Value,
-    engine: &Arc<dyn jeuvoice_engine_client::EngineApi>,
+    engine: &Arc<dyn crate::services::engine_api::EngineApi>,
 ) -> Result<BuiltBundle, String> {
     let run_dir = project_dir.join("runs").join(run_name);
     let out_dir = run_dir.join("manifests");
-    let prep: Vec<jeuvoice_engine_client::PrepClip> = clips
+    let prep: Vec<crate::services::engine_api::PrepClip> = clips
         .iter()
-        .map(|c| jeuvoice_engine_client::PrepClip {
+        .map(|c| crate::services::engine_api::PrepClip {
             id: c.id.clone(),
             audio: c.audio.clone(),
             duration_s: 0.0,
@@ -456,15 +456,15 @@ fn stage_clips(clips: &[ClipRef], audio_src: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn wait_engine_job(engine: &Arc<dyn jeuvoice_engine_client::EngineApi>, job: &jeuvoice_engine_client::JobId) -> Result<(), String> {
+fn wait_engine_job(engine: &Arc<dyn crate::services::engine_api::EngineApi>, job: &crate::services::engine_api::JobId) -> Result<(), String> {
     loop {
         match engine.job(job) {
             Ok(s) => match s.state {
-                jeuvoice_engine_client::JobState::Done => return Ok(()),
-                jeuvoice_engine_client::JobState::Failed => {
+                crate::services::engine_api::JobState::Done => return Ok(()),
+                crate::services::engine_api::JobState::Failed => {
                     return Err(s.error.unwrap_or_else(|| crate::i18n::tr!("Preparing the data failed. Try again.", "Veri hazırlanamadı. Tekrar deneyin.").into()));
                 }
-                jeuvoice_engine_client::JobState::Cancelled => return Err(crate::i18n::tr!("Preparing the data stopped.", "Veri hazırlama durdu.").into()),
+                crate::services::engine_api::JobState::Cancelled => return Err(crate::i18n::tr!("Preparing the data stopped.", "Veri hazırlama durdu.").into()),
                 _ => std::thread::sleep(Duration::from_millis(500)),
             },
             Err(e) => return Err(e.to_string()),

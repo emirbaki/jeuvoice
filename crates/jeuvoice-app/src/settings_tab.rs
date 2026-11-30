@@ -360,10 +360,8 @@ fn adapter_block(s: &App) -> El {
 fn engine_block(app: &App) -> El {
     let t = crate::style::theme();
     let state = app.transcribe.engine_state();
-    let repair = matches!(&state, EngineState::Failed(e) if crate::version::is_version_mismatch(e));
     let (status, bad) = match state {
         EngineState::Off => (tr!("Voice engine: off", "Ses motoru: kapalı").to_string(), false),
-        EngineState::Starting => (tr!("Voice engine: starting…", "Ses motoru: başlıyor…").to_string(), false),
         EngineState::Ready(h) => (tr!("Voice engine: ready ({})", "Ses motoru: hazır ({})", h.device), false),
         EngineState::Failed(e) => {
             let e = crate::core_text::message(&e);
@@ -379,14 +377,7 @@ fn engine_block(app: &App) -> El {
                 .color(if bad { red() } else { t.text })
                 .wrap(),
         )
-        .child(if repair {
-            button("repair-engine", tr!("Repair", "Onar"), true, |s, _| {
-                s.setup.repair();
-                s.tab = crate::state::Tab::Voice;
-            })
-        } else {
-            button("restart-engine", tr!("Restart engine", "Motoru yeniden başlat"), true, |s, _| s.transcribe.restart_engine())
-        })
+        .child(button("restart-engine", tr!("Restart engine", "Motoru yeniden başlat"), true, |s, _| s.transcribe.restart_engine()))
 }
 
 #[cfg(test)]

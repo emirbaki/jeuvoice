@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use jeuvoice_core::preset::{AdapterRef, BUILTIN_PRESET, ModelRef, Preset, PresetKind, default_preset, list_presets, save_preset};
 use jeuvoice_core::transcript::{Transcript, Word};
-use jeuvoice_engine_client::{EngineApi, EngineError, FakeEngineApi, Health, JobId, JobState, JobStatus, RenderRequest};
+use crate::services::engine_api::{EngineApi, EngineError, FakeEngineApi, Health, JobId, JobState, JobStatus, RenderRequest};
 use jeuvoice_whisper::FakeTranscriber;
 use rune::{Env, Runtime};
 
@@ -530,24 +530,15 @@ fn snap_voices() {
     println!("wrote {out}");
 }
 
-/// The real flow with the dev engine (`engine/.venv`, GPU, the tr2 adapter in the
+/// The real flow with the Rust voice engine (GPU, the base model, the tr2 adapter in the
 /// app data folder). About 5 minutes. Keeps the picked tries in `target/voices-real/`.
-/// `scripts\cargo.cmd test -p jeuvoice-app --release real_voices_flow -- --ignored --nocapture`
+/// `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels --release --bin jeuvoice-app -- --ignored --nocapture real_voices_flow`
+#[cfg(feature = "cuda-kernels")]
 #[test]
 #[ignore]
 fn real_voices_flow() {
-    use jeuvoice_engine_client::{EngineConfig, EngineProcess};
-
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let data = directories::ProjectDirs::from("com", "Jeu", "JeuVoice").unwrap().data_dir().to_path_buf();
-    let proc = EngineProcess::start(&EngineConfig {
-        python: repo.join("engine/.venv/Scripts/python.exe"),
-        engine_dir: repo.join("engine"),
-        data_dir: data,
-        backend: "omnivoice".into(),
-    })
-    .expect("the engine starts");
-    let api: Arc<dyn EngineApi> = Arc::new(proc.api());
+    let api: Arc<dyn EngineApi> = crate::services::local_engine::rust_engine().expect("the Rust voice engine starts");
     let keep = repo.join("target/voices-real");
     let _ = std::fs::remove_dir_all(&keep);
     std::fs::create_dir_all(&keep).unwrap();
@@ -624,7 +615,7 @@ fn real_voices_flow() {
         println!("{name}: {secs:.1} s of audio");
         assert!(secs > 1.0, "{name} made audio");
     }
-    proc.stop();
+    api.unload().expect("the card is freed");
 }
 
 // -- final review fixes --

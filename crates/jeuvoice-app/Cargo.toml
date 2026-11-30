@@ -7,11 +7,9 @@ license.workspace = true
 [dependencies]
 rune = { workspace = true, features = ["native-file-dialog"] }
 arboard = "3"
-sha2 = "0.10"
 hound = "3"
 jeuvoice-core = { path = "../jeuvoice-core" }
 jeuvoice-whisper = { path = "../jeuvoice-whisper" }
-jeuvoice-engine-client = { path = "../jeuvoice-engine-client" }
 jeuvoice-kaggle = { path = "../jeuvoice-kaggle" }
 jeuvoice-omnivoice = { path = "../jeuvoice-omnivoice", optional = true }
 cpal = "0.15"

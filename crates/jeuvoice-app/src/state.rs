@@ -360,7 +360,7 @@ impl App {
             &self.gpu,
             crate::services::gpu::GpuProbe::Nvidia { vram_gb, .. } if *vram_gb < 8.0
         );
-        let cpu = small || crate::services::engine::whisper_must_use_cpu(&self.transcribe.engine_state());
+        let cpu = small;
         self.transcribe.drop_loaded_model();
         let store = self.token_store();
         let settings = self.settings.clone();
@@ -385,20 +385,15 @@ impl App {
             s.gpu_rx = None;
             changed = true;
         }
-        if changed && s.setup.ready() {
-            // Setup just made the env the engine service was built without.
-            s.transcribe.refresh_engine_config();
-        }
-        let voice_busy = s.voice.is_busy();
         changed |= s.transcribe.animate(_clock);
-        changed |= s.transcribe.poll(tx, &s.settings, voice_busy);
+        changed |= s.transcribe.poll(tx, &s.settings);
         // A seek starts a matched-pill flight and a scroll glide. Keep frames
         // coming for a moment; otherwise a paused window draws only its end.
         if s.transcribe.keep_drawing() {
             tx.wake_after(std::time::Duration::from_millis(16));
             changed = true;
         }
-        // The Train tab shares the Voice engine once it is ready.
+        // The Train tab shares the engine service: the voice and the training data jobs.
         if s.train.engine_api.is_none() {
             s.train.engine_api = s.transcribe.engine_api();
         }
@@ -409,14 +404,10 @@ impl App {
             changed = true;
         }
         changed |= s.train.poll(&s.settings, tx);
-        // The voice tab uses the shared engine client once it is ready.
-        if matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {
-            s.voice.engine_api = s.transcribe.engine_api();
-        }
+        // The Voice and Voices tabs ask the engine service when they have no engine of their
+        // own, so the poll does not hand them one.
         changed |= s.voice.poll();
-        // The Voices tab uses the same engine client.
         if matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {
-            s.voices.engine_api = s.transcribe.engine_api();
             if s.voices.has_pending() {
                 match s.voices.take_pending() {
                     Some((_, Some(name))) => s.voices_listen(&name),

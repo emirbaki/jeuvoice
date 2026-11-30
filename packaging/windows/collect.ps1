@@ -88,15 +88,6 @@ foreach ($dll in $CrtDlls) {
     Copy-Item -LiteralPath $src -Destination $OutDir
 }
 
-# Engine source without the dev venv, caches and tests. A machine that made a Python
-# env with an earlier version keeps it, and the Python engine stays the fallback. The
-# dev venv and the tests never leak into the bundle. robocopy skips the venv instead of
-# copying and deleting it.
-$engineSrc = Join-Path $Repo 'engine'
-$engineOut = Join-Path $OutDir 'engine'
-$null = robocopy $engineSrc $engineOut /E /XD .venv __pycache__ .pytest_cache .mypy_cache tests /NFL /NDL /NJH /NJS
-if ($LASTEXITCODE -ge 8) { throw "robocopy failed with exit code $LASTEXITCODE" }
-
 # Presets, recipes and the Kaggle template.
 Copy-Item -LiteralPath (Join-Path $Repo 'assets') -Destination (Join-Path $OutDir 'assets') -Recurse
 
@@ -104,8 +95,6 @@ $required = @(
     'jeuvoice-app.exe',
     'cublas64_13.dll',
     'cublasLt64_13.dll',
-    'engine\jeuvoice_engine\__main__.py',
-    'engine\overrides.txt',
     'assets\presets',
     'assets\recipes'
 )
@@ -113,11 +102,9 @@ foreach ($rel in $required) {
     $p = Join-Path $OutDir $rel
     if (-not (Test-Path -LiteralPath $p)) { throw "the bundle is incomplete: $rel is missing" }
 }
-foreach ($gone in @('python-3.12.16-20261110.tar.gz', 'uv.exe', 'requirements-win-cu126.txt')) {
+foreach ($gone in @('python-3.12.16-20261110.tar.gz', 'uv.exe', 'requirements-win-cu126.txt', 'engine')) {
     if (Test-Path -LiteralPath (Join-Path $OutDir $gone)) { throw "the bundle still ships $gone" }
 }
-if (Test-Path -LiteralPath (Join-Path $engineOut '.venv')) { throw 'the dev venv leaked into the bundle' }
-if (Test-Path -LiteralPath (Join-Path $engineOut 'tests')) { throw 'the engine tests leaked into the bundle' }
 
 $size = (Get-ChildItem -LiteralPath $OutDir -Recurse -File | Measure-Object -Property Length -Sum).Sum
 Write-Host ("Bundle ready: {0} ({1:N0} MB)" -f $OutDir, ($size / 1MB))

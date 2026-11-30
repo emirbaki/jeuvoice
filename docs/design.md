@@ -81,7 +81,7 @@ Anti-goals (the MVP fails if one of these is true, even when it works):
 ### 4.1 Rust app
 
 - One Cargo workspace. New git repo at `D:\MLProjelerim\jeuvoice`. **[call]** `tts_lab` stays the lab and is not changed.
-- Crates **[call]**: `jeuvoice-app` (Rune UI), `jeuvoice-core` (project model, edit list, audio splice, script diff), `jeuvoice-whisper`, `jeuvoice-kaggle`, `jeuvoice-engine-client`.
+- Crates **[call]**: `jeuvoice-app` (Rune UI), `jeuvoice-core` (project model, edit list, audio splice, script diff), `jeuvoice-whisper`, `jeuvoice-kaggle`, `jeuvoice-omnivoice`, `jeuvoice-gpu`.
 - Audio playback and decode: `cpal` + `symphonia` (no ffmpeg). **[call]** For video input (mp4, mov), use symphonia for the audio track if it can. If it cannot, the engine decodes with PyAV, as tts_lab does today. **[call]**
 - Secrets (the Kaggle API key) go in the OS keychain (`keyring` crate). **[call]**
 

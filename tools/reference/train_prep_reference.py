@@ -1,6 +1,6 @@
 """Write the engine's training data prep reference for Phase 5 work package P6.
 
-Developer tool only. It runs the engine's own helpers from `jeuvoice_engine.dataprep` on a
+Developer tool only. It runs the engine's own helpers from `tools/reference/engine_ref/dataprep.py` on a
 small clip set that this file makes, so the Rust port has values to compare with. There is
 no model, no GPU and no network: the Hugging Face case reads a dataset folder on this disk.
 
@@ -37,9 +37,9 @@ from scipy.ndimage import maximum_filter1d, uniform_filter1d
 from scipy.signal import butter, sosfiltfilt
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "engine"))
+sys.path.insert(0, str(ROOT / "tools" / "reference"))
 
-from jeuvoice_engine import dataprep  # noqa: E402
+from engine_ref import dataprep  # noqa: E402
 
 RATE = dataprep.TARGET_SR
 OUT = ROOT / "target/reference/omnivoice/train"

@@ -23,7 +23,6 @@ mod transcribe_tab;
 #[allow(dead_code)]
 mod voice;
 mod voices;
-mod version;
 mod view;
 mod waveform;
 

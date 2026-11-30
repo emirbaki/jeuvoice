@@ -6,6 +6,7 @@
 pub mod card;
 pub mod clone_prompt;
 pub mod engine;
+pub mod engine_api;
 pub mod gpu;
 #[cfg(feature = "cuda-kernels")]
 pub mod local_engine;

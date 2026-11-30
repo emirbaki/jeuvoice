@@ -1,6 +1,6 @@
 """Write the engine's `plan_parts` reference for Phase 5 work package P2.
 
-Developer tool only. It runs the installed `jeuvoice_engine.text.plan_parts`, no model and no
+Developer tool only. It runs the engine's `plan_parts` (`tools/reference/engine_ref/text.py`), no model and no
 GPU, and writes the parts as JSON:
 
     engine\\.venv\\Scripts\\python.exe -I tools\\reference\\parts_reference.py
@@ -17,10 +17,10 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, "engine")
-from jeuvoice_engine.text import plan_parts  # noqa: E402
+sys.path.insert(0, "tools/reference")
+from engine_ref.text import plan_parts  # noqa: E402
 
-ROOT = Path("engine/tests/fixtures")
+ROOT = Path("tools/reference/engine_ref/fixtures")
 
 
 def read(name: str) -> str:

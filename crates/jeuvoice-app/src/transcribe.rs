@@ -21,7 +21,7 @@ use jeuvoice_whisper::TranscribeOptions;
 use rune::{FileDialogOptions, Latest, TextEdit, Tx, Waker};
 
 use crate::cache;
-use crate::services::engine::{EngineService, unload_for_transcribe, whisper_must_use_cpu};
+use crate::services::engine::EngineService;
 use crate::services::player::{PlayerOwner, SharedPlayer};
 use crate::services::speech::{JobTicket, ServiceEvent, SpeechJob, SpeechService};
 use crate::settings::Settings;
@@ -144,7 +144,6 @@ pub struct TranscribeTab {
 impl TranscribeTab {
     pub(crate) fn new(deps: Deps) -> Self {
         let (events_tx, events) = std::sync::mpsc::channel();
-        let paths = crate::runtime_paths::detect();
         Self {
             queue: Queue::default(),
             selected: None,
@@ -163,7 +162,7 @@ impl TranscribeTab {
             tickets: HashMap::new(),
             speech: SpeechService::new(deps.transcriber.clone(), deps.ensure_model.clone(), deps.cache_dir.clone()),
             player: SharedPlayer::new(deps.sound),
-            engine: EngineService::from_paths(paths.clone(), paths.engine_config(), Arc::new(|| {})),
+            engine: EngineService::new(Arc::new(|| {})),
             deps,
             waker: Arc::new(|| {}),
             events_tx,
@@ -526,7 +525,7 @@ impl TranscribeTab {
     }
 
     /// The shared engine client, once the engine is ready.
-    pub(crate) fn engine_api(&self) -> Option<Arc<dyn jeuvoice_engine_client::EngineApi>> {
+    pub(crate) fn engine_api(&self) -> Option<Arc<dyn crate::services::engine_api::EngineApi>> {
         self.engine.api()
     }
 
@@ -535,16 +534,10 @@ impl TranscribeTab {
         self.engine.restart();
     }
 
-    /// Setup just made the env; point the shared engine service at it.
-    pub(crate) fn refresh_engine_config(&mut self) {
-        let config = self.engine.paths().engine_config();
-        self.engine.set_config(config);
-    }
-
     /// Start the next waiting file when nothing runs and no cache lookup is out. While the
     /// voice engine holds a small GPU, Whisper runs on the CPU — and the engine unloads
     /// first when no Voice job runs, so Whisper gets the whole card.
-    fn start_next(&mut self, settings: &Settings, voice_busy: bool) -> bool {
+    fn start_next(&mut self, settings: &Settings) -> bool {
         if !self.speech.ready() {
             return false;
         }
@@ -552,15 +545,13 @@ impl TranscribeTab {
             return false;
         }
         let Some(i) = self.queue.take_next() else { return false };
-        self.speech.set_force_cpu(whisper_must_use_cpu(&self.engine.state()));
-        unload_for_transcribe(self.engine.api().as_deref(), &self.engine.state(), voice_busy);
         let opts = TranscribeOptions { language: settings.whisper_language.clone(), use_gpu: settings.use_gpu };
         let ticket = self.speech.submit(SpeechJob::File { path: self.queue.items[i].0.clone(), opts });
         self.tickets.insert(ticket, i);
         true
     }
 
-    pub(crate) fn poll(&mut self, tx: &mut Tx, settings: &Settings, voice_busy: bool) -> bool {
+    pub(crate) fn poll(&mut self, tx: &mut Tx, settings: &Settings) -> bool {
         let mut changed = false;
         // Service news first: a job sends all its download events before its first update.
         for e in self.speech.drain_events() {
@@ -622,7 +613,7 @@ impl TranscribeTab {
             self.refresh_model();
             changed = true;
         }
-        changed |= self.start_next(settings, voice_busy);
+        changed |= self.start_next(settings);
         changed |= self.follow_playback(tx);
         changed
     }

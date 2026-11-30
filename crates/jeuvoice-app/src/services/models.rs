@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use jeuvoice_core::preset::AdapterRef;
-use jeuvoice_engine_client::EngineApi;
+use crate::services::engine_api::EngineApi;
 
 use crate::settings::{HF_TOKEN_KEY, Settings, TokenStore};
 
@@ -108,7 +108,7 @@ mod tests {
 
     #[test]
     fn remote_adapter_uses_the_fake_engine() {
-        use jeuvoice_engine_client::FakeEngineApi;
+        use crate::services::engine_api::FakeEngineApi;
 
         let settings = Settings::default();
         let store = MemStore::default();

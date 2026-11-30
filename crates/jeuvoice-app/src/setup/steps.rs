@@ -55,8 +55,8 @@ where
     download_models(req, on_progress)?;
 
     // The marker says this version checked this machine. A repair removes it.
-    let marker = paths.engine_env.join(".jeuvoice-ok");
-    std::fs::create_dir_all(&paths.engine_env)
+    let marker = paths.setup_marker();
+    std::fs::create_dir_all(&paths.data)
         .map_err(|e| crate::i18n::trf!("The check could not be finished: {e}. Close other programs and click Try again.", "Denetim tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
     std::fs::write(&marker, crate::setup::state::setup_marker())
         .map_err(|e| crate::i18n::trf!("The check could not be finished: {e}. Close other programs and click Try again.", "Denetim tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;

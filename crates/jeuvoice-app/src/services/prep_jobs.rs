@@ -15,13 +15,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use jeuvoice_core::train_prep::{self as prep, HfQuery, HttpViewer, Viewer};
-use jeuvoice_engine_client::{EngineApi, EngineError, Health, HfPrep, JobId, JobState, JobStatus, PrepClip, RenderRequest};
+use crate::services::engine_api::{EngineApi, EngineError, Health, HfPrep, JobId, JobState, JobStatus, PrepClip, RenderRequest};
 
 /// The id prefix of a prep job. A voice job never starts with it.
 const PREFIX: &str = "prep-";
 
 struct Job {
     status: JobStatus,
+    /// Set by `EngineApi::cancel`. No tab calls it yet.
+    #[allow(dead_code)]
     cancel: Arc<AtomicBool>,
 }
 
@@ -45,6 +47,7 @@ impl PrepJobs {
     }
 
     /// True for the id of a prep job.
+    #[cfg(test)]
     pub fn owns(id: &str) -> bool {
         id.starts_with(PREFIX)
     }
@@ -120,6 +123,7 @@ impl PrepJobs {
     }
 
     /// Ask a prep job to stop. False for an id that this runner did not give.
+    #[allow(dead_code)]
     pub fn cancel(&self, id: &str) -> bool {
         match self.table.lock().unwrap_or_else(|e| e.into_inner()).get(id) {
             Some(job) => {
@@ -262,7 +266,7 @@ impl EngineApi for WithPrep {
 mod tests {
     use super::*;
     use jeuvoice_core::train_prep::ViewerError;
-    use jeuvoice_engine_client::{FakeEngineApi, parse_prep_clips, parse_prep_manifest};
+    use crate::services::engine_api::{FakeEngineApi, parse_prep_clips, parse_prep_manifest};
 
     fn wait(api: &dyn EngineApi, id: &JobId) -> JobStatus {
         let started = std::time::Instant::now();

@@ -38,13 +38,7 @@ fn installed_paths(tmp: &Path) -> crate::runtime_paths::RuntimePaths {
     std::fs::write(&exe, b"x").unwrap();
     let data = tmp.join("data");
     std::fs::create_dir_all(&data).unwrap();
-    let mut p = detect_from(&exe, &data);
-    p.lock_file = tmp.join("requirements-win-cu126.txt");
-    std::fs::write(&p.lock_file, b"lock-v1").unwrap();
-    p.engine_src = tmp.join("dist").join("JeuVoice").join("engine");
-    std::fs::create_dir_all(&p.engine_src).unwrap();
-    std::fs::write(p.engine_src.join("overrides.txt"), b"").unwrap();
-    p
+    detect_from(&exe, &data)
 }
 
 fn collect(states: &Mutex<Vec<SetupState>>) -> Vec<SetupState> {
@@ -136,7 +130,7 @@ fn happy_path_reaches_done_and_writes_the_ok_file() {
     for step in [SetupStep::CheckDisk, SetupStep::CheckGpu, SetupStep::DownloadModels] {
         assert!(seen.contains(&step), "step {step:?} ran");
     }
-    assert_eq!(std::fs::read_to_string(paths.engine_env.join(".jeuvoice-ok")).unwrap(), crate::setup::state::setup_marker());
+    assert_eq!(std::fs::read_to_string(paths.setup_marker()).unwrap(), crate::setup::state::setup_marker());
     let calls = runner.calls.lock().unwrap();
     assert!(calls.iter().any(|(c, _)| c.contains("nvidia-smi")), "the GPU check ran: {calls:?}");
     assert!(
@@ -202,32 +196,15 @@ fn a_build_without_the_voice_models_says_so() {
     assert!(runner.calls.lock().unwrap().is_empty(), "a build with no voice models runs no command");
 }
 
-/// Setup must not touch a Python env that an earlier version made: the Python engine is
-/// still the fallback on that machine.
-#[test]
-fn setup_keeps_a_python_env_it_did_not_make() {
-    let tmp = tempfile::tempdir().unwrap();
-    let paths = installed_paths(tmp.path());
-    let python = paths.python.clone();
-    std::fs::create_dir_all(python.parent().unwrap()).unwrap();
-    std::fs::write(&python, b"x").unwrap();
-    let runner = FakeRunner::new();
-    let states = run_with(paths.clone(), &runner);
-    assert!(python.is_file(), "the Python env stays");
-    assert!(paths.engine_env.join(".jeuvoice-ok").is_file(), "the marker is written");
-    assert!(matches!(states.last(), Some(SetupState::Done)), "{states:?}");
-}
-
 #[test]
 fn a_new_version_needs_setup() {
     let tmp = tempfile::tempdir().unwrap();
     let paths = installed_paths(tmp.path());
-    std::fs::create_dir_all(&paths.engine_env).unwrap();
-    std::fs::write(paths.engine_env.join(".jeuvoice-ok"), b"old-version").unwrap();
+    std::fs::write(paths.setup_marker(), b"old-version").unwrap();
     assert!(needs_setup(&paths), "another version means setup");
-    std::fs::write(paths.engine_env.join(".jeuvoice-ok"), crate::setup::state::setup_marker()).unwrap();
+    std::fs::write(paths.setup_marker(), crate::setup::state::setup_marker()).unwrap();
     assert!(!needs_setup(&paths), "the same version skips setup");
-    std::fs::remove_file(paths.engine_env.join(".jeuvoice-ok")).unwrap();
+    std::fs::remove_file(paths.setup_marker()).unwrap();
     assert!(needs_setup(&paths), "a fresh install needs setup");
 }
 
@@ -238,7 +215,6 @@ fn a_turkish_path_works() {
     std::fs::create_dir_all(&base).unwrap();
     let mut paths = installed_paths(tmp.path());
     paths.data = base.clone();
-    paths.engine_env = base.join("engine-env");
     let runner = FakeRunner::new();
     let states = run_with(paths, &runner);
     assert!(matches!(states.last(), Some(SetupState::Done)), "{states:?}");
@@ -254,12 +230,10 @@ fn the_driver_waits_only_for_an_installed_env_that_needs_it() {
     assert_eq!(driver.state(), &SetupState::Checking);
     assert!(!driver.ready());
 
-    // A dev checkout: scripts/engine-dev.cmd owns engine/.venv.
+    // A dev checkout runs from the cargo target folder and needs no setup.
     let root = tmp.path().join("ws");
-    let engine_env = root.join("engine").join(".venv");
-    let python = crate::runtime_paths::env_python_for(&engine_env, cfg!(windows));
-    std::fs::create_dir_all(python.parent().unwrap()).unwrap();
-    std::fs::write(&python, b"x").unwrap();
+    std::fs::create_dir_all(root.join("crates")).unwrap();
+    std::fs::write(root.join("Cargo.toml"), b"[workspace]").unwrap();
     let exe = root.join("target").join("debug").join(if cfg!(windows) { "jeuvoice-app.exe" } else { "jeuvoice-app" });
     std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
     std::fs::write(&exe, b"x").unwrap();
@@ -274,8 +248,8 @@ fn the_driver_waits_only_for_an_installed_env_that_needs_it() {
 
 /// A ready install: the marker with the current version.
 fn make_ready_env(paths: &crate::runtime_paths::RuntimePaths) {
-    std::fs::create_dir_all(&paths.engine_env).unwrap();
-    std::fs::write(paths.engine_env.join(".jeuvoice-ok"), crate::setup::state::setup_marker()).unwrap();
+    std::fs::create_dir_all(&paths.data).unwrap();
+    std::fs::write(paths.setup_marker(), crate::setup::state::setup_marker()).unwrap();
 }
 
 #[test]
@@ -293,41 +267,17 @@ fn an_update_of_the_same_version_skips_setup_and_keeps_user_files() {
     }
     // The update: new resources over the old ones, the same version.
     let new = tmp.path().join("new-bundle");
-    std::fs::create_dir_all(new.join("engine")).unwrap();
-    std::fs::write(new.join("engine").join("server.py"), b"v2").unwrap();
+    std::fs::create_dir_all(new.join("assets")).unwrap();
+    std::fs::write(new.join("assets").join("recipe.json"), b"v2").unwrap();
     std::fs::write(new.join("jeuvoice-app.exe"), b"v2").unwrap();
-    for name in ["engine/server.py", "jeuvoice-app.exe"] {
+    for name in ["assets/recipe.json", "jeuvoice-app.exe"] {
         let to = paths.resources.join(name);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
         std::fs::copy(new.join(name), to).unwrap();
     }
     assert!(!needs_setup(&paths), "the same version keeps the marker");
     assert!(preset.is_file() && project.is_file(), "presets and projects stay");
-    assert!(paths.engine_env.join(".jeuvoice-ok").is_file());
-}
-
-#[test]
-fn repair_clears_the_ok_marker_so_setup_runs_again() {
-    let tmp = tempfile::tempdir().unwrap();
-    let paths = installed_paths(tmp.path());
-    make_ready_env(&paths);
-    let mut driver = SetupDriver::new(Some(paths.clone()));
-    assert!(driver.ready(), "a ready install needs no setup");
-    driver.repair();
-    assert!(needs_setup(&paths), "repair makes setup run again");
-    assert!(!driver.ready(), "the Voice tab waits for setup after Repair");
-}
-
-#[test]
-fn repair_in_dev_never_touches_the_dev_venv() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut paths = installed_paths(tmp.path());
-    paths.mode = crate::runtime_paths::RuntimeMode::Dev;
-    make_ready_env(&paths);
-    let mut driver = SetupDriver::new(Some(paths.clone()));
-    driver.repair();
-    assert!(paths.engine_env.join(".jeuvoice-ok").is_file(), "dev keeps engine/.venv as it is");
-    assert!(driver.ready());
+    assert!(paths.setup_marker().is_file());
 }
 
 #[test]

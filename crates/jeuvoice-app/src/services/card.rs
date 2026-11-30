@@ -16,9 +16,11 @@ use std::time::{Duration, Instant};
 pub enum Family {
     /// The transcription model (whisper.cpp or the Rust Whisper).
     Whisper,
-    /// The main voice model with its audio decoder.
+    /// The main voice model with its audio decoder. Only a GPU build has it.
+    #[cfg_attr(not(feature = "cuda-kernels"), allow(dead_code))]
     Voice,
-    /// The clone encoder that turns a reference clip into prompt ids.
+    /// The clone encoder that turns a reference clip into prompt ids. Only a GPU build has it.
+    #[cfg_attr(not(feature = "cuda-kernels"), allow(dead_code))]
     Encoder,
 }
 
@@ -76,7 +78,8 @@ impl CardOwner {
         self.families.lock().unwrap_or_else(|e| e.into_inner()).push(family);
     }
 
-    /// The family that holds the card, if any.
+    /// The family that holds the card, if any. The voice worker of a GPU build reads it.
+    #[cfg_attr(not(feature = "cuda-kernels"), allow(dead_code))]
     pub fn holder(&self) -> Option<Family> {
         *self.holder.lock().unwrap_or_else(|e| e.into_inner())
     }

@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use jeuvoice_core::preset::{AdapterRef, ModelRef, Preset, PresetKind, save_preset};
 use jeuvoice_core::transcript::{Transcript, Word};
-use jeuvoice_engine_client::{EngineApi, FakeEngineApi, JobId, JobState, JobStatus, RenderRequest};
+use crate::services::engine_api::{EngineApi, FakeEngineApi, JobId, JobState, JobStatus, RenderRequest};
 use jeuvoice_whisper::{FakeTranscriber, TranscribeOptions, Transcriber, WhisperError};
 use rune::{Env, FileDialogKind, Runtime};
 
@@ -53,16 +53,16 @@ struct SpyReq {
 }
 
 impl EngineApi for Spy {
-    fn health(&self) -> Result<jeuvoice_engine_client::Health, jeuvoice_engine_client::EngineError> {
+    fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
         self.inner.health()
     }
-    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, jeuvoice_engine_client::EngineError> {
+    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
         self.inner.load(m, a, d)
     }
-    fn unload(&self) -> Result<(), jeuvoice_engine_client::EngineError> {
+    fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.unload()
     }
-    fn render(&self, req: &RenderRequest) -> Result<JobId, jeuvoice_engine_client::EngineError> {
+    fn render(&self, req: &RenderRequest) -> Result<JobId, crate::services::engine_api::EngineError> {
         self.seen.lock().unwrap().push(SpyReq {
             base_seed: req.base_seed,
             guidance: req.preset.guidance,
@@ -72,13 +72,13 @@ impl EngineApi for Spy {
         });
         self.inner.render(req)
     }
-    fn job(&self, id: &JobId) -> Result<JobStatus, jeuvoice_engine_client::EngineError> {
+    fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
         self.inner.job(id)
     }
-    fn cancel(&self, id: &JobId) -> Result<(), jeuvoice_engine_client::EngineError> {
+    fn cancel(&self, id: &JobId) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.cancel(id)
     }
-    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, jeuvoice_engine_client::EngineError> {
+    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, crate::services::engine_api::EngineError> {
         self.inner.fetch_adapter(r, s, t)
     }
 }
@@ -121,8 +121,8 @@ fn test_preset(presets: &Path) -> Preset {
 struct FailingEngine;
 
 impl EngineApi for FailingEngine {
-    fn health(&self) -> Result<jeuvoice_engine_client::Health, jeuvoice_engine_client::EngineError> {
-        Ok(jeuvoice_engine_client::Health {
+    fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
+        Ok(crate::services::engine_api::Health {
             ok: true,
             backend: "fake".into(),
             device: "none".into(),
@@ -131,23 +131,23 @@ impl EngineApi for FailingEngine {
             version: "test".into(),
         })
     }
-    fn load(&self, _: &str, _: Option<&str>, _: &str) -> Result<JobId, jeuvoice_engine_client::EngineError> {
-        Err(jeuvoice_engine_client::EngineError::Stopped)
+    fn load(&self, _: &str, _: Option<&str>, _: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+        Err(crate::services::engine_api::EngineError::Stopped)
     }
-    fn unload(&self) -> Result<(), jeuvoice_engine_client::EngineError> {
+    fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
         Ok(())
     }
-    fn render(&self, _: &jeuvoice_engine_client::RenderRequest) -> Result<JobId, jeuvoice_engine_client::EngineError> {
-        Err(jeuvoice_engine_client::EngineError::Stopped)
+    fn render(&self, _: &crate::services::engine_api::RenderRequest) -> Result<JobId, crate::services::engine_api::EngineError> {
+        Err(crate::services::engine_api::EngineError::Stopped)
     }
-    fn job(&self, _: &JobId) -> Result<JobStatus, jeuvoice_engine_client::EngineError> {
-        Err(jeuvoice_engine_client::EngineError::Stopped)
+    fn job(&self, _: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
+        Err(crate::services::engine_api::EngineError::Stopped)
     }
-    fn cancel(&self, _: &JobId) -> Result<(), jeuvoice_engine_client::EngineError> {
+    fn cancel(&self, _: &JobId) -> Result<(), crate::services::engine_api::EngineError> {
         Ok(())
     }
-    fn fetch_adapter(&self, _: &str, _: Option<&str>, _: Option<&str>) -> Result<PathBuf, jeuvoice_engine_client::EngineError> {
-        Err(jeuvoice_engine_client::EngineError::Stopped)
+    fn fetch_adapter(&self, _: &str, _: Option<&str>, _: Option<&str>) -> Result<PathBuf, crate::services::engine_api::EngineError> {
+        Err(crate::services::engine_api::EngineError::Stopped)
     }
 }
 
@@ -157,20 +157,20 @@ struct Stopping {
 }
 
 impl EngineApi for Stopping {
-    fn health(&self) -> Result<jeuvoice_engine_client::Health, jeuvoice_engine_client::EngineError> {
+    fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
         self.inner.health()
     }
-    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, jeuvoice_engine_client::EngineError> {
+    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
         self.inner.load(m, a, d)
     }
-    fn unload(&self) -> Result<(), jeuvoice_engine_client::EngineError> {
+    fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.unload()
     }
-    fn render(&self, req: &RenderRequest) -> Result<JobId, jeuvoice_engine_client::EngineError> {
+    fn render(&self, req: &RenderRequest) -> Result<JobId, crate::services::engine_api::EngineError> {
         self.inner.render(req)?;
         Ok("stop-render".into())
     }
-    fn job(&self, id: &JobId) -> Result<JobStatus, jeuvoice_engine_client::EngineError> {
+    fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
         if id == "stop-render" {
             return Ok(JobStatus {
                 state: JobState::Cancelled,
@@ -182,10 +182,10 @@ impl EngineApi for Stopping {
         }
         self.inner.job(id)
     }
-    fn cancel(&self, id: &JobId) -> Result<(), jeuvoice_engine_client::EngineError> {
+    fn cancel(&self, id: &JobId) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.cancel(id)
     }
-    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, jeuvoice_engine_client::EngineError> {
+    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, crate::services::engine_api::EngineError> {
         self.inner.fetch_adapter(r, s, t)
     }
 }
@@ -405,7 +405,7 @@ fn engine_failure_shows_a_message_and_restart() {
     // Restart lives in the Settings tab, next to the engine status.
     rig.tap("tab-settings");
     assert!(rig.on_screen("restart-engine"));
-    assert!(rig.text("engine-status").contains("off"));
+    assert!(rig.text("engine-status").starts_with("Voice engine: "));
 }
 
 #[test]

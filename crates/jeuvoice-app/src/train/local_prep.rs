@@ -1,21 +1,17 @@
 //! Local training data preparation: the Rust port of the engine's `/prep/*` and
 //! `/fetch_adapter` calls.
 //!
-//! The Train tab sends these jobs to the Python engine today. Phase 5 keeps the trait and
-//! the calls, and the local engine answers them from here, so no tab changes. Everything
-//! below is `jeuvoice_core::train_prep` plus the app's own job shapes
-//! ([`jeuvoice_engine_client::PrepClip`]).
-//!
-//! The P5 follow-up overrides `EngineApi::prep_clean`, `EngineApi::prep_hf`,
-//! `EngineApi::prep_manifest` and `EngineApi::fetch_adapter` with these calls and wraps each
-//! in a job, as the Python engine does.
+//! Everything below is `jeuvoice_core::train_prep` plus the app's own job shapes
+//! ([`crate::services::engine_api::PrepClip`]). The jobs that the Train tab polls are in
+//! [`crate::services::prep_jobs`]. `clean` and `hf` stay for their tests: the job runner
+//! cleans one clip at a time, so that the progress moves.
 
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 
 use jeuvoice_core::train_prep as prep;
-use jeuvoice_engine_client::PrepClip;
+use crate::services::engine_api::PrepClip;
 
 /// Clean the clips of a `/prep/clean` request. Answers the engine's clip list.
 pub fn clean(clips: &[prep::ClipSpec], out_dir: &Path) -> Result<Vec<PrepClip>, String> {

@@ -2,8 +2,6 @@
 //!
 //! The Transcribe tab submits `SpeechJob::File`, the Voice tab (Plan 2) submits
 //! `SpeechJob::Samples`. Jobs run one at a time, in order, on a worker thread.
-//! `set_force_cpu` takes effect before the next job and drops the loaded model,
-//! like the GPU switch does.
 
 use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
@@ -58,7 +56,6 @@ pub struct SpeechService {
     updates_tx: mpsc::Sender<(usize, Update)>,
     updates: mpsc::Receiver<(usize, Update)>,
     next: usize,
-    force_cpu: bool,
     unload_pending: bool,
 }
 
@@ -77,7 +74,6 @@ impl SpeechService {
             updates_tx,
             updates,
             next: 0,
-            force_cpu: false,
             unload_pending: false,
         }
     }
@@ -95,16 +91,10 @@ impl SpeechService {
         self.jobs.is_some()
     }
 
-    /// Queue one job. The CPU flag applies to this and later jobs until it changes.
+    /// Queue one job.
     pub fn submit(&mut self, job: SpeechJob) -> JobTicket {
         let ticket = self.next;
         self.next += 1;
-        let mut job = job;
-        if self.force_cpu {
-            match &mut job {
-                SpeechJob::File { opts, .. } | SpeechJob::Samples { opts, .. } => opts.use_gpu = false,
-            }
-        }
         let core_job = self.build(job);
         // `ready` is checked by the caller: the channel only closes when the app does.
         let _ = self.jobs.as_ref().expect("SpeechService::setup ran").send((ticket, core_job));
@@ -119,14 +109,6 @@ impl SpeechService {
     /// Download progress and notices since the last call.
     pub fn drain_events(&mut self) -> Vec<ServiceEvent> {
         self.events.try_iter().collect()
-    }
-
-    /// Force the CPU from the next job on. Drops the loaded model, like the GPU switch.
-    pub fn set_force_cpu(&mut self, on: bool) {
-        if self.force_cpu != on {
-            self.force_cpu = on;
-            self.unload_pending = true;
-        }
     }
 
     /// Drop the loaded model before the next job (the GPU choice changed).
@@ -217,17 +199,5 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
-
-    #[test]
-    fn force_cpu_unloads_once_per_change() {
-        let mut s = SpeechService::new(Arc::new(FakeTranscriber(Transcript::default())), None, None);
-        assert!(!s.take_unload_pending());
-        s.set_force_cpu(true);
-        assert!(s.take_unload_pending());
-        assert!(!s.take_unload_pending());
-        s.set_force_cpu(true);
-        assert!(!s.take_unload_pending(), "no change, no unload");
-        s.set_force_cpu(false);
-        assert!(s.take_unload_pending());
-    }
 }
+

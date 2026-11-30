@@ -2025,7 +2025,6 @@ dependencies = [
  "directories",
  "hound",
  "jeuvoice-core",
- "jeuvoice-engine-client",
  "jeuvoice-kaggle",
  "jeuvoice-omnivoice",
  "jeuvoice-whisper",
@@ -2033,7 +2032,6 @@ dependencies = [
  "rune",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "winresource",
 ]
@@ -2054,18 +2052,6 @@ dependencies = [
  "tempfile",
  "ureq",
  "zip",
-]
-
-[[package]]
-name = "jeuvoice-engine-client"
-version = "0.0.1"
-dependencies = [
- "hound",
- "jeuvoice-core",
- "serde",
- "serde_json",
- "tempfile",
- "ureq",
 ]
 
 [[package]]

@@ -74,8 +74,8 @@ Measured on Windows with an NVIDIA RTX 3050 Ti Laptop GPU (4 GB) and the release
 | Task | Result |
 |---|---|
 | Transcribe 69 s of Turkish speech (3 files) | 4.3 s, about 16 minutes of sound for each minute of work |
-| Start the engine and load the voice model | 25.5 s, 2.4 GB of video memory |
-| Read 2 paragraphs aloud (5.6 s of sound) | 12.1 s |
+| Load the voice model | about 9 s |
+| Read one paragraph aloud (8.3 s of sound) | 2.9 s |
 | Kaggle training on 2 × T4 | about 1 hour for each 1,000 steps |
 
 ## Build from the source
@@ -88,7 +88,7 @@ Install these:
 2. Visual Studio 2022 with the **Desktop development with C++** workload.
 3. The [CUDA toolkit](https://developer.nvidia.com/cuda-downloads) and [CMake](https://cmake.org/).
 4. LLVM (`libclang`), for `bindgen`.
-5. [uv](https://docs.astral.sh/uv/), only to work on the Python engine.
+5. [uv](https://docs.astral.sh/uv/), only for the reference environment of the developer tools in `tools/reference`.
 
 ### Build and run
 
@@ -112,17 +112,13 @@ On the first start, the app checks the free space and the graphics card, then it
 scripts\cargo.cmd test --workspace
 ```
 
-To test the Python engine, make its environment once, then run `pytest`:
+Some tests need the real models, a GPU or a Kaggle key. They are marked `#[ignore]`, and a normal test run skips them.
+
+The tools in `tools/reference` write the reference values that the Rust ports are compared with. They need a Python environment with OmniVoice and PyTorch. Make it once:
 
 ```
-scripts\engine-dev.cmd
+scripts\reference-env.cmd
 ```
-
-```
-engine\.venv\Scripts\python -m pytest engine/tests -q
-```
-
-Some tests need the real models, a GPU or a Kaggle key. They are marked `#[ignore]` (Rust) or `gpu` (Python), and a normal test run skips them.
 
 ### Make the installer
 
@@ -139,9 +135,10 @@ This makes `dist\windows\jeuvoice-app_<version>_x64-setup.exe`. The installer in
 | `crates/jeuvoice-app` | The desktop app: the tabs, the state and the views |
 | `crates/jeuvoice-core` | Audio decode, transcripts, presets, projects and the Kaggle bundle |
 | `crates/jeuvoice-whisper` | Whisper speech-to-text (Rust CUDA kernels on the GPU, whisper.cpp on the CPU) |
-| `crates/jeuvoice-engine-client` | The HTTP client for the voice engine, and the engine process |
+| `crates/jeuvoice-omnivoice` | The voice: OmniVoice on the Rust CUDA kernels, the text rules and the render service |
+| `crates/jeuvoice-gpu` | All GPU kernels, in Rust |
 | `crates/jeuvoice-kaggle` | The Kaggle API client (datasets, notebooks, outputs) |
-| `engine` | The Python voice engine: OmniVoice, the render jobs and the data preparation |
+| `tools/reference` | Developer tools in Python that write the reference values for the tests |
 | `assets/presets` | The built-in voice Sami |
 | `packaging`, `scripts` | The installers and the build scripts |
 | `docs` | The [user guide](docs/user-guide.md), the [design](docs/design.md) and the [development log](docs/development-log.md) |

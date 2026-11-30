@@ -18,7 +18,7 @@ use jeuvoice_core::script_diff::{DiffOp, script_diff, script_word_for};
 use jeuvoice_core::splice::{plan_splice, timeline};
 use jeuvoice_core::subtitles::to_srt;
 use jeuvoice_core::transcript::{Transcript, Word};
-use jeuvoice_engine_client::{EngineApi, JobId};
+use crate::services::engine_api::{EngineApi, JobId};
 use jeuvoice_whisper::{TranscribeOptions, Transcriber};
 use rune::{FileDialogOptions, TextEdit, Tx, Waker};
 
@@ -232,7 +232,6 @@ impl VoiceTab {
             return;
         }
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
-            engine.ensure_started();
             self.status = VoiceStatus::StartingEngine;
             self.pending_generate = true;
             return;
@@ -464,7 +463,6 @@ impl VoiceTab {
         regions: Vec<(usize, (f64, f64))>,
     ) {
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
-            engine.ensure_started();
             self.status = VoiceStatus::StartingEngine;
             self.pending_generate = true;
             return;
@@ -1062,7 +1060,7 @@ fn run_generate(
         return fail(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
     }
     let render = project.render.clone();
-    let mut wire = match serde_json::from_value::<jeuvoice_engine_client::Preset>(jeuvoice_core::preset::to_engine_json(
+    let mut wire = match serde_json::from_value::<crate::services::engine_api::Preset>(jeuvoice_core::preset::to_engine_json(
         &preset,
         None,
         None,
@@ -1074,7 +1072,7 @@ fn run_generate(
     wire.ref_audio = ref_audio;
     wire.ref_prompt = ref_prompt;
     wire.ref_text = preset.ref_text.clone();
-    let req = jeuvoice_engine_client::RenderRequest {
+    let req = crate::services::engine_api::RenderRequest {
         script: project.script.clone(),
         paragraphs: None,
         preset: wire,
@@ -1218,7 +1216,7 @@ fn run_retakes(
             let take_id = next_id;
             next_id += 1;
             let base = ov.seed.unwrap_or_else(|| project.render.base_seed + 1000 * take_id as u64);
-            let mut wire = match serde_json::from_value::<jeuvoice_engine_client::Preset>(
+            let mut wire = match serde_json::from_value::<crate::services::engine_api::Preset>(
                 jeuvoice_core::preset::to_engine_json(&preset, None, None),
             ) {
                 Ok(w) => w,
@@ -1228,7 +1226,7 @@ fn run_retakes(
             wire.ref_audio = ref_audio.clone();
             wire.ref_prompt = ref_prompt.clone();
             wire.ref_text = preset.ref_text.clone();
-            let req = jeuvoice_engine_client::RenderRequest {
+            let req = crate::services::engine_api::RenderRequest {
                 script: project.script.clone(),
                 paragraphs: Some(vec![para_no]),
                 preset: wire,
@@ -1338,9 +1336,9 @@ pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration)
             Ok(s) => {
                 read_errors = 0;
                 match s.state {
-                    jeuvoice_engine_client::JobState::Done => return JobEnd::Done,
-                    jeuvoice_engine_client::JobState::Cancelled => return JobEnd::Cancelled,
-                    jeuvoice_engine_client::JobState::Failed => return JobEnd::Failed,
+                    crate::services::engine_api::JobState::Done => return JobEnd::Done,
+                    crate::services::engine_api::JobState::Cancelled => return JobEnd::Cancelled,
+                    crate::services::engine_api::JobState::Failed => return JobEnd::Failed,
                     _ => {}
                 }
             }
