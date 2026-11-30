@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use jeuvoice_engine_client::{
     EngineApi, EngineError, Health, JobId, JobState, JobStatus, PartResult, RenderRequest, RenderResult,
 };
+use jeuvoice_core::train_prep::{FetchError, Hub, HttpHub, fetch_adapter_with};
 use jeuvoice_omnivoice::decode::{Mode, Params};
 use jeuvoice_omnivoice::parts::{Part, plan_parts, seed_for};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
@@ -134,6 +135,48 @@ fn update(table: &Mutex<Table>, id: &JobId, f: impl FnOnce(&mut JobStatus)) {
     table.lock().unwrap_or_else(|e| e.into_inner()).update(id, f);
 }
 
+/// The adapter download the local engine uses. A test swaps in a fake hub.
+pub trait AdapterDownloads: Send + Sync {
+    /// Download `repo` and answer the folder that holds `adapter_config.json`.
+    fn fetch(&self, repo: &str, subfolder: Option<&str>, token: Option<&str>) -> Result<PathBuf, FetchError>;
+}
+
+/// The real download: over HTTPS, into the app data folder.
+pub struct Downloads {
+    /// The app data folder. The adapter lands in its `models` folder.
+    data_dir: PathBuf,
+    hub: Box<dyn Hub + Send + Sync>,
+}
+
+impl Downloads {
+    /// The HTTPS download into `data_dir`.
+    pub fn http(data_dir: PathBuf) -> Self {
+        Self { data_dir, hub: Box::new(HttpHub::default()) }
+    }
+
+    /// The same layout with another hub, for tests and developer tools.
+    pub fn with_hub(data_dir: PathBuf, hub: Box<dyn Hub + Send + Sync>) -> Self {
+        Self { data_dir, hub }
+    }
+}
+
+impl AdapterDownloads for Downloads {
+    fn fetch(&self, repo: &str, subfolder: Option<&str>, token: Option<&str>) -> Result<PathBuf, FetchError> {
+        fetch_adapter_with(self.hub.as_ref(), &self.data_dir, repo, subfolder, token)
+    }
+}
+
+/// The app data folder, as `runtime_paths` finds it: `JEUVOICE_DATA_DIR`, then the
+/// `ProjectDirs` folder.
+pub fn app_data_dir() -> PathBuf {
+    if let Some(dir) = std::env::var("JEUVOICE_DATA_DIR").ok().map(PathBuf::from).filter(|d| !d.as_os_str().is_empty()) {
+        return dir;
+    }
+    directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
+        .map(|d| d.data_dir().to_path_buf())
+        .unwrap_or_else(std::env::temp_dir)
+}
+
 /// The Rust voice engine: the app sees [`EngineApi`], the model lives on one worker thread.
 pub struct LocalEngine {
     table: Arc<Mutex<Table>>,
@@ -141,12 +184,22 @@ pub struct LocalEngine {
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// True while the worker holds the model on the card.
     holds: Arc<AtomicBool>,
+    /// The adapter download. A test passes a fake hub.
+    downloads: Arc<dyn AdapterDownloads>,
 }
 
 impl LocalEngine {
     /// Start the worker. `make_voice` runs on the worker thread, because the voice is not
     /// `Send`: the real factory opens the card there and a test hands over a fake.
     pub fn start(make_voice: impl FnOnce() -> Result<Box<dyn LocalVoice>, String> + Send + 'static) -> Self {
+        Self::start_with_downloads(make_voice, Arc::new(Downloads::http(app_data_dir())))
+    }
+
+    /// Start the worker with the given adapter download. A test passes a fake hub.
+    pub fn start_with_downloads(
+        make_voice: impl FnOnce() -> Result<Box<dyn LocalVoice>, String> + Send + 'static,
+        downloads: Arc<dyn AdapterDownloads>,
+    ) -> Self {
         let table = Arc::new(Mutex::new(Table::default()));
         let (tx, rx) = mpsc::channel();
         let shared = table.clone();
@@ -165,7 +218,7 @@ impl LocalEngine {
                 worker_loop(voice, rx, shared, worker_holds);
             })
             .expect("the voice worker starts");
-        let engine = Self { table, tx, worker: Mutex::new(Some(worker)), holds: holds.clone() };
+        let engine = Self { table, tx, worker: Mutex::new(Some(worker)), holds: holds.clone(), downloads };
         // The encoder unloads the voice before it loads, so the two never share a 4 GB card.
         card::owner().register(Arc::new(VoiceCard { holds, tx: engine.tx.clone() }));
         engine
@@ -267,14 +320,8 @@ impl EngineApi for LocalEngine {
         Ok(())
     }
 
-    fn fetch_adapter(&self, _repo: &str, _subfolder: Option<&str>, _token: Option<&str>) -> Result<PathBuf, EngineError> {
-        Err(EngineError::Failed(
-            crate::i18n::tr!(
-                "The Rust voice engine cannot download a voice yet. Choose a voice that is already on this computer.",
-                "Rust ses motoru henüz ses indiremiyor. Bu bilgisayarda bulunan bir sesi seçin."
-            )
-            .into(),
-        ))
+    fn fetch_adapter(&self, repo: &str, subfolder: Option<&str>, token: Option<&str>) -> Result<PathBuf, EngineError> {
+        self.downloads.fetch(repo, subfolder, token).map_err(|e| EngineError::Failed(e.to_string()))
     }
 }
 
@@ -749,6 +796,54 @@ mod tests {
     fn engine_with(fake: FakeVoice) -> (LocalEngine, Arc<AtomicUsize>, Arc<Mutex<Vec<PartJob>>>) {
         let (loads, seen) = (fake.loads.clone(), fake.seen.clone());
         (engine(fake), loads, seen)
+    }
+
+    /// A hub for the adapter tests. It writes each file and never touches the network.
+    struct FakeHub {
+        files: Vec<String>,
+        fail: Option<FetchError>,
+    }
+
+    impl Hub for FakeHub {
+        fn files(&self, _repo: &str, _token: Option<&str>) -> Result<Vec<String>, FetchError> {
+            match &self.fail {
+                Some(e) => Err(e.clone()),
+                None => Ok(self.files.clone()),
+            }
+        }
+
+        fn download(&self, _repo: &str, file: &str, _token: Option<&str>, dest: &Path) -> Result<(), FetchError> {
+            std::fs::create_dir_all(dest.parent().expect("a parent")).map_err(|e| FetchError::Save(e.to_string()))?;
+            std::fs::write(dest, file.as_bytes()).map_err(|e| FetchError::Save(e.to_string()))?;
+            Ok(())
+        }
+    }
+
+    fn engine_with_hub(hub: FakeHub, data_dir: &Path) -> LocalEngine {
+        let downloads = Arc::new(Downloads::with_hub(data_dir.to_path_buf(), Box::new(hub)));
+        LocalEngine::start_with_downloads(|| Ok(Box::new(FakeVoice::new()) as Box<dyn LocalVoice>), downloads)
+    }
+
+    #[test]
+    fn the_local_engine_downloads_an_adapter_with_no_python() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = FakeHub {
+            files: vec!["lora/adapter_config.json".into(), "lora/adapter_model.safetensors".into()],
+            fail: None,
+        };
+        let api = engine_with_hub(hub, tmp.path());
+        let dir = api.fetch_adapter("org/repo", Some("lora"), Some("tok")).expect("the download");
+        assert_eq!(dir, tmp.path().join("models/org__repo/lora"));
+        assert!(dir.join("adapter_config.json").is_file());
+    }
+
+    #[test]
+    fn a_refused_token_is_a_plain_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = FakeHub { files: Vec::new(), fail: Some(FetchError::Token) };
+        let api = engine_with_hub(hub, tmp.path());
+        let err = api.fetch_adapter("org/repo", None, Some("bad")).unwrap_err().to_string();
+        assert_eq!(err, "Add your Hugging Face token in Settings.");
     }
 
     #[test]

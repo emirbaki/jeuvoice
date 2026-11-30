@@ -107,7 +107,11 @@ const MESSAGES: &[(&str, &str)] = &[
     ("This engine cannot prepare training data.", "Bu motor eğitim verisi hazırlayamaz."),
     ("The voice engine gave a bad answer.", "Ses motoru geçersiz bir yanıt verdi."),
     ("The voice engine refused the call.", "Ses motoru isteği reddetti."),
+    ("The model files could not be downloaded. Check the connection and try again.", "Model dosyaları indirilemedi. Bağlantıyı denetleyip tekrar deneyin."),
     ("The model files could not be downloaded.", "Model dosyaları indirilemedi."),
+    ("Add your Hugging Face token in Settings.", "Ayarlar'da Hugging Face jetonunuzu ekleyin."),
+    ("The model repository {} was not found. Check the name.", "{} model deposu bulunamadı. Adını denetleyin."),
+    ("The adapter files could not be saved: {}", "Adaptör dosyaları kaydedilemedi: {0}"),
     ("No such job.", "Böyle bir iş yok."),
     ("The clip could not be read.", "Klip okunamadı."),
     // jeuvoice-kaggle

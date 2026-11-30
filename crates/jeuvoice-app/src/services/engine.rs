@@ -189,14 +189,15 @@ impl EngineApi for Fallback {
     }
 
     fn fetch_adapter(&self, repo: &str, subfolder: Option<&str>, token: Option<&str>) -> Result<std::path::PathBuf, EngineError> {
-        // The Rust engine cannot download yet, and the Python engine can. A failed Python
-        // call gives the Rust engine's plain error, which says what to do.
-        let downloaded = self.python.fetch_adapter(repo, subfolder, token);
-        match downloaded {
-            Ok(path) => Ok(path),
-            Err(_) if self.is_local() => self.local.fetch_adapter(repo, subfolder, token),
-            Err(e) => Err(e),
+        // The Rust engine downloads first when it is in use. A failed Rust download tries the
+        // Python engine, so a machine that still has it keeps working.
+        if self.is_local() {
+            return match self.local.fetch_adapter(repo, subfolder, token) {
+                Ok(path) => Ok(path),
+                Err(rust) => self.python.fetch_adapter(repo, subfolder, token).map_err(|_| rust),
+            };
         }
+        self.python.fetch_adapter(repo, subfolder, token)
     }
 }
 
@@ -612,6 +613,58 @@ mod tests {
         fn fetch_adapter(&self, _repo: &str, _subfolder: Option<&str>, _token: Option<&str>) -> Result<std::path::PathBuf, EngineError> {
             Err(EngineError::Failed("This engine cannot download a model.".into()))
         }
+    }
+
+    /// One engine double for the adapter route: it answers a download or fails it.
+    struct FetchStub {
+        inner: jeuvoice_engine_client::FakeEngineApi,
+        answer: &'static str,
+        works: bool,
+    }
+
+    impl EngineApi for FetchStub {
+        fn health(&self) -> Result<Health, EngineError> {
+            self.inner.health()
+        }
+        fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, EngineError> {
+            self.inner.load(m, a, d)
+        }
+        fn unload(&self) -> Result<(), EngineError> {
+            self.inner.unload()
+        }
+        fn render(&self, r: &RenderRequest) -> Result<JobId, EngineError> {
+            self.inner.render(r)
+        }
+        fn job(&self, id: &JobId) -> Result<JobStatus, EngineError> {
+            self.inner.job(id)
+        }
+        fn cancel(&self, id: &JobId) -> Result<(), EngineError> {
+            self.inner.cancel(id)
+        }
+        fn fetch_adapter(&self, _repo: &str, _subfolder: Option<&str>, _token: Option<&str>) -> Result<std::path::PathBuf, EngineError> {
+            if self.works {
+                Ok(std::path::PathBuf::from(self.answer))
+            } else {
+                Err(EngineError::Failed(format!("{} cannot download.", self.answer)))
+            }
+        }
+    }
+
+    #[test]
+    fn the_rust_download_runs_first_and_python_covers_a_failure() {
+        let local = Arc::new(FetchStub { inner: jeuvoice_engine_client::FakeEngineApi::new(), answer: "local", works: true });
+        let python = Arc::new(FetchStub { inner: jeuvoice_engine_client::FakeEngineApi::new(), answer: "python", works: true });
+        let fallback = Fallback::new(local.clone(), python.clone());
+        assert_eq!(fallback.fetch_adapter("r", None, None).unwrap(), std::path::PathBuf::from("local"));
+
+        let local = Arc::new(FetchStub { inner: jeuvoice_engine_client::FakeEngineApi::new(), answer: "local", works: false });
+        let fallback = Fallback::new(local, python.clone());
+        assert_eq!(fallback.fetch_adapter("r", None, None).unwrap(), std::path::PathBuf::from("python"));
+
+        let python = Arc::new(FetchStub { inner: jeuvoice_engine_client::FakeEngineApi::new(), answer: "python", works: false });
+        let local = Arc::new(FetchStub { inner: jeuvoice_engine_client::FakeEngineApi::new(), answer: "local", works: false });
+        let err = Fallback::new(local, python).fetch_adapter("r", None, None).unwrap_err().to_string();
+        assert!(err.contains("local cannot download"), "{err}");
     }
 
     fn decision() -> Arc<Mutex<Target>> {
