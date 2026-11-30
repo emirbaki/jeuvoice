@@ -4,12 +4,23 @@
 //!
 //!     compare_voice.exe [runs] [out_dir]                    the render table
 //!     compare_voice.exe compare <candidate.wav> <reference>  the wave comparison, as JSON
+//!     compare_voice.exe stats <wave.wav>                     the level statistics, as JSON
+//!     compare_voice.exe decode <tokens.bin> <out.raw>        the raw wave of a token file
 //!     compare_voice.exe probe [runs]                        the R1 probes
 //!
 //! The render table loads `service::Voice` once, makes one warm-up render of each script, then
 //! `runs` timed renders (default 5). It prints the medians of the total, the token stage and the
 //! decoder with the post-process, and the frame count against the fixture's `target_len`. It
 //! writes the last wave of each script to `<out_dir>\rust_<id>.wav`.
+//!
+//! It also renders seeds 42, 43 and 44 once each, for the level-gap work package (WP-5). For
+//! every seed it writes `<out_dir>\tokens_rust_<id>_s<seed>.bin` (the `[8, T]` tokens as
+//! little-endian i32, codebook-major), `<out_dir>\rust_<id>_s<seed>.wav` (the finished wave) and
+//! the level statistics of that wave in `rust.json`.
+//!
+//! `decode` reads the same token format and writes the decoder output **before the post-process**
+//! as little-endian f32 samples with no header (`<out>.raw`). The swap table of WP-5 needs one
+//! post-process for all four waves, so this mode must not apply it.
 //!
 //! The app's settings: the product mode, `position_temperature` 5.0, `class_temperature` 0.0,
 //! guidance 2.5 and 32 steps. The text, the prompt ids, the reference text, the language and the
@@ -18,10 +29,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use jeuvoice_gpu::blas::Blas;
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu};
-use jeuvoice_omnivoice::compare::{compare, RATE};
+use jeuvoice_omnivoice::audio_decode::decode_wave;
+use jeuvoice_omnivoice::audio_weights::AudioWeights;
+use jeuvoice_omnivoice::compare::{compare, stats, WaveStats, RATE};
 use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
-use jeuvoice_omnivoice::decode::{Mode, Params};
+use jeuvoice_omnivoice::decode::{Mode, Params, Tokens};
 use jeuvoice_omnivoice::paths::{adapter_dir, data_models_dir};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
 use jeuvoice_omnivoice::service::{write_wav, PartRequest, Voice};
@@ -33,6 +47,10 @@ const PROMPT_RMS: f32 = 0.1260;
 /// The decode seed. The engine side uses the same seed.
 const SEED: u64 = 42;
 
+/// The seeds of the level-gap table (WP-5). The first one is the criterion seed.
+const SEEDS: [u64; 3] = [42, 43, 44];
+
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
@@ -42,6 +60,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let c = compare(&read_wav(Path::new(candidate))?, &read_wav(Path::new(reference))?);
             println!("{}", comparison_json(&c));
             Ok(())
+        }
+        Some("stats") => {
+            let wave = args.get(1).ok_or("usage: compare_voice stats <wave.wav>")?;
+            println!("{}", stats_json(&stats(&read_wav(Path::new(wave))?)));
+            Ok(())
+        }
+        Some("decode") => {
+            let tokens = args.get(1).ok_or("usage: compare_voice decode <tokens.bin> <out.raw>")?;
+            let out = args.get(2).ok_or("usage: compare_voice decode <tokens.bin> <out.raw>")?;
+            raw_decode(Path::new(tokens), Path::new(out))
         }
         Some("probe") => {
             let runs = parse_runs(args.get(1))?;
@@ -181,6 +209,41 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
 
         let wav = out.join(format!("rust_{id}.wav"));
         write_wav(&wav, &wave, RATE)?;
+
+        // The level-gap table (WP-5): one render for each of the three seeds. The token file is
+        // the `[8, T]` tokens as little-endian i32, codebook-major, so the Python side and the
+        // `decode` mode read the same bytes that this render used.
+        let mut seed_rows = Vec::new();
+        for seed in SEEDS {
+            let req = PartRequest {
+                text,
+                language,
+                prompt: Some(&prompt),
+                instruct: None,
+                params: Params { seed, ..app_params(5.0) },
+                speed,
+            };
+            let seed_tokens = voice.render_tokens(&req, &mut |_, _| {}, None)?;
+            let token_file = out.join(format!("tokens_rust_{id}_s{seed}.bin"));
+            write_token_file(&token_file, &seed_tokens)?;
+            let seed_wave = voice.wave_from_tokens(&seed_tokens, Some(prompt.rms))?;
+            let seed_wav = out.join(format!("rust_{id}_s{seed}.wav"));
+            write_wav(&seed_wav, &seed_wave, RATE)?;
+            let s = stats(&seed_wave);
+            println!(
+                "{id} seed {seed}: {} frames, {:.2} s, RMS {:.2} dBFS, crest {:.2}, speech RMS {:.2} dBFS",
+                seed_tokens.len, s.seconds, s.rms_db, s.crest, s.speech_rms_db
+            );
+            seed_rows.push(serde_json::json!({
+                "seed": seed,
+                "frames": seed_tokens.len,
+                "audio_s": s.seconds,
+                "tokens": token_file.display().to_string(),
+                "wav": seed_wav.display().to_string(),
+                "stats": stats_json_value(&s),
+            }));
+        }
+
         let row = serde_json::json!({
             "id": id,
             "frames": frames,
@@ -199,6 +262,7 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
             "total_runs_s": total_s,
             "clock": clocks,
             "wav": wav.display().to_string(),
+            "seeds": seed_rows,
         });
         rows.push(row);
     }
@@ -310,20 +374,61 @@ fn read_wav(path: &Path) -> Result<Vec<f32>, Box<dyn std::error::Error>> {
     Ok(wave)
 }
 
+/// Write the `[8, T]` tokens as little-endian i32, codebook-major: row 0 first.
+fn write_token_file(path: &Path, tokens: &Tokens) -> Result<(), Box<dyn std::error::Error>> {
+    if tokens.ids.len() != tokens.codebooks * tokens.len {
+        return Err(format!("{}: {} ids do not fill {} codebooks of {} frames", path.display(), tokens.ids.len(), tokens.codebooks, tokens.len).into());
+    }
+    let bytes: Vec<u8> = tokens.ids.iter().flat_map(|v| v.to_le_bytes()).collect();
+    std::fs::write(path, bytes)?;
+    Ok(())
+}
+
+/// Decode a token file with the Rust decoder and write the raw wave: little-endian f32 samples,
+/// no header, no post-process. The swap table applies one post-process to all four waves.
+fn raw_decode(tokens_path: &Path, out: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = std::fs::read(tokens_path).map_err(|e| format!("{}: {e}", tokens_path.display()))?;
+    let ids: Vec<i32> = bytes.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    let frames = ids.len() / 8;
+    if frames == 0 || ids.len() != frames * 8 {
+        return Err(format!("{} does not hold whole codebook rows", tokens_path.display()).into());
+    }
+    let gpu = Gpu::open(0)?;
+    let blas = Blas::load(&gpu)?;
+    let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())?;
+    let weights = AudioWeights::load(&gpu, &dir)?;
+    let wave = decode_wave(&gpu, &blas, &weights, &ids, frames)?;
+    let bytes: Vec<u8> = wave.iter().flat_map(|v| v.to_le_bytes()).collect();
+    std::fs::write(out, bytes).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("{}: {frames} frames, {} raw f32 samples, written to {}", tokens_path.display(), wave.len(), out.display());
+    Ok(())
+}
+
+/// The level statistics of one wave as JSON, with the step 1 numbers of WP-5.
+fn stats_json_value(s: &WaveStats) -> serde_json::Value {
+    serde_json::json!({
+        "samples": s.samples,
+        "seconds": s.seconds,
+        "rms": s.rms,
+        "rms_db": s.rms_db,
+        "peak": s.peak,
+        "peak_db": s.peak_db,
+        "crest": s.crest,
+        "speech_rms": s.speech_rms,
+        "speech_rms_db": s.speech_rms_db,
+        "lead_silence": s.lead_silence,
+        "trail_silence": s.trail_silence,
+    })
+}
+
+fn stats_json(s: &WaveStats) -> String {
+    serde_json::to_string(&stats_json_value(s)).expect("the stats are JSON")
+}
+
 fn comparison_json(c: &jeuvoice_omnivoice::compare::Comparison) -> String {
-    let stats = |s: &jeuvoice_omnivoice::compare::WaveStats| {
-        serde_json::json!({
-            "samples": s.samples,
-            "seconds": s.seconds,
-            "rms": s.rms,
-            "rms_db": s.rms_db,
-            "lead_silence": s.lead_silence,
-            "trail_silence": s.trail_silence,
-        })
-    };
     serde_json::to_string(&serde_json::json!({
-        "candidate": stats(&c.candidate),
-        "reference": stats(&c.reference),
+        "candidate": stats_json_value(&c.candidate),
+        "reference": stats_json_value(&c.reference),
         "duration_pct": c.duration_pct,
         "rms_db": c.rms_db,
         "lead_silence_diff": c.lead_silence_diff,
