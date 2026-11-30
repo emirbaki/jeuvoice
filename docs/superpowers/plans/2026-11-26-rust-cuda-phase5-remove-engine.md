@@ -4,7 +4,7 @@
 install, no HTTP job server. The Rust crates hold the models, the text pipeline, the audio
 post-process and the job control. Training stays on Kaggle.
 
-Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1, P2, P3, P4, P5 and P6 are done, P7 remains. Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passes, the ear check included. The status table and the measured criteria are below.
+Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1 to P6 are done. P7 is done on branch `phase5-setup` (2026-11-30) and waits for the supervisor merge. Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passes, the ear check included. The status table and the measured criteria are below.
 
 ## Status (2026-11-27)
 
@@ -16,7 +16,7 @@ Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27).
 | P4, pitch shift | done | 4.5e-6 against librosa at +3 and -3 semitones; 0 leaves the wave bit for bit |
 | P5, render service and the app | core and the app swap done, behind `JEUVOICE_RUST_VOICE=1` | `LocalEngine` implements `EngineApi`; the real render writes `part_1.wav` |
 | P6, training helpers | done | manifests byte-identical, cleaned WAVs identical |
-| P7, setup and packaging | not started | waits for criterion 4 and the ear check |
+| P7, setup and packaging | done, on `phase5-setup` | setup runs two checks in a few seconds; the bundle is 678 MB against 747 MB; the installer is 525.5 MiB against 582.4 MiB |
 
 Criteria on the merged branch, medians of five warm runs:
 
@@ -27,7 +27,7 @@ Criteria on the merged branch, medians of five warm runs:
 | 4, rule A2 | 5%, 1 dB and equal frames | 3 of 3 scripts inside both, frames equal (2026-11-30); the ear check passed on 2026-11-30 | pass |
 | 5, cancel within 1 s | 1 s | 0.064 s | pass |
 | 6, the suites and an end-to-end test | all pass | five suites pass, the real render test exists | pass |
-| 7, no Python on the first start | — | P7 not started | open |
+| 7, no Python on the first start | — | setup installs no Python; the base voice model still comes from the Hugging Face cache | pass, one gap |
 
 Criterion 4 failed under the old rule because the two sides draw different tokens (torch's Philox stream against xorshift64*), so the content, and with it the duration and the RMS, move by more than one draw can promise. **The user approved rule A2 on 2026-11-30:**
 

@@ -1938,3 +1938,24 @@ The warm-up adds 0.33 to 0.46 s to the load and takes 0.48 to 0.85 s off the fir
 
 **The accepted difference from `soxr_hq`.** The engine's production default is `soxr_hq`. On the same part the pinned path differs by an RMS of 7.0e-4 at +3 semitones (SNR 41.5 dB) and 3.8e-3 at -3 (SNR 26.6 dB, largest sample difference 5.0e-2). The difference is spread over the file and is larger on the downshift. The default pitch is 0, so only a render that the user shifts on purpose reaches it.
 
+
+### Phase 5, WP-9: the setup and the default switch (2026-11-30)
+
+**The first start installs nothing.** `setup/steps.rs` keeps the two checks that matter: 8 GB of free space and the graphics card probe. The Python step, `uv venv`, `uv pip install` and the engine verify are gone. The marker `<data>\engine-env\.jeuvoice-ok` holds the app version, so a new version runs the quick check again and a fresh install runs it once. Setup never deletes the folder: a machine that made a Python env with an earlier version keeps it for the fallback.
+
+**A build with no voice path says so.** Without the `cuda-kernels` feature, `SetupState::Unavailable` shows one plain sentence: "This build has no voice engine, so it cannot read text aloud. Install the release build." The screen has no Try again button, because a retry cannot fix the build.
+
+**The bundle.** `packaging\windows\collect.ps1` no longer copies the Python archive, `uv.exe` or `requirements-win-cu126.txt`, and `[package.metadata.packager]` no longer lists them. The bundle keeps the app, the cuBLAS DLLs, the Visual C++ runtime, the engine source (the fallback) and the assets. The script fails when one of the removed files is back in the folder.
+
+| Item | Before | After | Difference |
+|---|---|---|---|
+| Bundle `dist\windows\JeuVoice` | 747 MB | 678 MB | -69 MB |
+| Installer | 610,715,657 bytes (582.4 MiB) | 550,992,507 bytes (525.5 MiB) | -59.7 MiB |
+
+The removed files are 79.4 MB (the Python archive 47.4 MB, `uv.exe` 31.8 MB and the lock 0.2 MB). The new exe is 7.1 MB larger than the old one because it has the Phase 5 code, so the net drop is 69 MB. The build machine had 27.5 GB free before the bundle and the installer, and 25.3 GB after.
+
+**The Rust voice is the default.** `rust_voice_requested` now answers true unless the value is `0` or `false`. `JEUVOICE_RUST_VOICE=1` stays accepted. The Rust load runs first and the Python engine takes over when it fails, as before. The tests cover the cases: no variable, `1` with a good load, a failed load, `0` with and without a Python engine, and no Python process at all. The last one calls `EngineService::api` on the feature build and checks the `Rust` backend.
+
+**Tests.** `scripts\cargo.cmd test`: 65 suites, all pass (the app has 255 tests). `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels`: 274 pass, 23 ignored. The ignored real-model tests were not run in this package.
+
+**Still needs Python on a fresh install: nothing, but the voice model is not downloaded.** The app reads the base OmniVoice checkpoint from the Hugging Face cache (`%USERPROFILE%\.cache\huggingface\hub\models--k2-fsa--OmniVoice`), and no Rust downloader fills it yet; `fetch_adapter` downloads only the LoRA adapter. A fresh Windows profile with an empty cache, no Python env and no `JEUVOICE_OMNIVOICE_MODEL` folder fails the voice load in plain words. A model downloader for the base checkpoint is the next item.
