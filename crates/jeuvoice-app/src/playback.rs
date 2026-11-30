@@ -137,6 +137,14 @@ impl Playback {
         self.mirror.publish(&st.cursor);
     }
 
+    /// Stop and forget the loaded clip, so a new project does not revive the old sound.
+    pub fn clear(&mut self) {
+        let mut st = self.state.lock().unwrap();
+        st.cursor = Cursor::new(0, self.rate);
+        st.samples = Arc::new(Vec::new());
+        self.mirror.publish(&st.cursor);
+    }
+
     pub fn play(&mut self) {
         let mut st = self.state.lock().unwrap();
         if st.cursor.pos >= st.cursor.len {

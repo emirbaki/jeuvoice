@@ -361,6 +361,31 @@ fn the_play_button_takes_the_player_and_plays_the_timeline() {
 }
 
 #[test]
+fn a_new_project_clears_the_old_timeline() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.is_some());
+
+    rig.tap("voice-new");
+    let voice = &rig.rt.state.voice;
+    assert!(voice.timeline.is_none(), "the old waveform and player are gone");
+    let project = voice.project.as_ref().expect("a project is open");
+    assert!(project.paragraphs.iter().all(|p| p.takes.is_empty()), "no old takes");
+}
+
+#[test]
+fn a_new_project_needs_no_name() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.rt.state.voice.name_field = rune::TextEdit::new("");
+
+    rig.tap("voice-new");
+    let project = rig.rt.state.voice.project.as_ref().expect("New opens a project even without a name");
+    assert_eq!(project.name, "Untitled", "the fallback name");
+}
+
+#[test]
 fn reopening_restores_the_timeline() {
     let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
     rig.paste_script("Birinci paragraf burada bitiyor.\n\nİkinci paragraf şimdi başlıyor.");

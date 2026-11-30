@@ -285,11 +285,8 @@ impl VoiceTab {
 
     /// New project with the name field. The script comes from the script field.
     pub fn new_project(&mut self) {
-        let name = self.name_field.text.trim().to_string();
-        if name.is_empty() {
-            self.notice = Some(crate::i18n::tr!("Name the project first.", "Önce projeye bir ad verin.").into());
-            return;
-        }
+        // A new project needs no typed name: an empty field becomes Untitled, as Generate does.
+        let name = nonempty(&self.name_field.text, crate::i18n::tr!("Untitled", "Adsız"));
         let script = self.script_field.text.clone();
         let preset = self.presets.iter().find(|p| p.name == self.preset_name).cloned();
         let (preset_name, render) = match preset {
@@ -310,6 +307,20 @@ impl VoiceTab {
                 .collect(),
         });
         self.history = History::default();
+        // Forget the old project's audio, waveform and selections, so the tab shows a new project.
+        self.timeline = None;
+        self.diff.clear();
+        self.para_starts.clear();
+        self.view = WaveView { start: 0.0, span: 1.0, selection: None, playhead: 0.0 };
+        self.synced_playhead = 0.0;
+        self.timeline_in_player = false;
+        self.was_playing = false;
+        self.active_para = None;
+        self.picked_take = None;
+        self.retake_regions.clear();
+        self.fix_word = None;
+        self.term_suggest = None;
+        self.status = VoiceStatus::Ready;
         self.sync_advanced_fields();
         self.save_project_async();
         self.notice = Some(crate::i18n::trf!("New project {name}.", "Yeni proje: {name}."));

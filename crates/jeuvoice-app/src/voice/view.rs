@@ -200,7 +200,10 @@ fn main_column(s: &App) -> El {
         .gap(space::S1)
         .child(text(title).key("voice-project").font(type_::TITLE).color(t.text).grow(1.0).truncate())
         .child(button("voice-open", tr!("Open…", "Aç…"), true, |s, tx| s.voice.open_dialog(tx)))
-        .child(button("voice-new", tr!("New", "Yeni"), true, |s, _| s.voice.new_project()))
+        .child(button("voice-new", tr!("New", "Yeni"), true, |s, _| {
+            s.voice.new_project();
+            s.transcribe.player_mut().clear(crate::services::player::PlayerOwner::Voice);
+        }))
         .child(crate::style::button_kind("voice-generate", tr!("Generate", "Üret"), crate::style::ButtonKind::Main, (v.project.is_some() || !v.script_field.text.trim().is_empty()) && !s.voices.is_busy(), |s, _| {
             s.generate_voice()
         }))
