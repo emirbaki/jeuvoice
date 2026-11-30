@@ -78,7 +78,7 @@ fn happy_path_reaches_done_and_writes_the_ok_file() {
     for step in [SetupStep::CheckDisk, SetupStep::CheckGpu] {
         assert!(seen.contains(&step), "step {step:?} ran");
     }
-    assert_eq!(std::fs::read_to_string(paths.engine_env.join(".jeuvoice-ok")).unwrap(), crate::version::ENGINE_VERSION);
+    assert_eq!(std::fs::read_to_string(paths.engine_env.join(".jeuvoice-ok")).unwrap(), crate::setup::state::setup_marker());
     let calls = runner.calls.lock().unwrap();
     assert!(calls.iter().any(|(c, _)| c.contains("nvidia-smi")), "the GPU check ran: {calls:?}");
     assert!(
@@ -129,7 +129,7 @@ fn a_new_version_needs_setup() {
     std::fs::create_dir_all(&paths.engine_env).unwrap();
     std::fs::write(paths.engine_env.join(".jeuvoice-ok"), b"old-version").unwrap();
     assert!(needs_setup(&paths), "another version means setup");
-    std::fs::write(paths.engine_env.join(".jeuvoice-ok"), crate::version::ENGINE_VERSION).unwrap();
+    std::fs::write(paths.engine_env.join(".jeuvoice-ok"), crate::setup::state::setup_marker()).unwrap();
     assert!(!needs_setup(&paths), "the same version skips setup");
     std::fs::remove_file(paths.engine_env.join(".jeuvoice-ok")).unwrap();
     assert!(needs_setup(&paths), "a fresh install needs setup");
@@ -179,7 +179,7 @@ fn the_driver_waits_only_for_an_installed_env_that_needs_it() {
 /// A ready install: the marker with the current version.
 fn make_ready_env(paths: &crate::runtime_paths::RuntimePaths) {
     std::fs::create_dir_all(&paths.engine_env).unwrap();
-    std::fs::write(paths.engine_env.join(".jeuvoice-ok"), crate::version::ENGINE_VERSION).unwrap();
+    std::fs::write(paths.engine_env.join(".jeuvoice-ok"), crate::setup::state::setup_marker()).unwrap();
 }
 
 #[test]

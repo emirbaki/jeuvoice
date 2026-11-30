@@ -53,7 +53,7 @@ where
     let marker = paths.engine_env.join(".jeuvoice-ok");
     std::fs::create_dir_all(&paths.engine_env)
         .map_err(|e| crate::i18n::trf!("The check could not be finished: {e}. Close other programs and click Try again.", "Denetim tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
-    std::fs::write(&marker, crate::version::ENGINE_VERSION)
+    std::fs::write(&marker, crate::setup::state::setup_marker())
         .map_err(|e| crate::i18n::trf!("The check could not be finished: {e}. Close other programs and click Try again.", "Denetim tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
     Ok(())
 }

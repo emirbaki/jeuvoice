@@ -89,6 +89,11 @@ pub struct SetupRequest {
     pub voice_available: bool,
 }
 
+/// The value of the setup marker: the version of this app.
+pub(crate) fn setup_marker() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
 /// Whether setup must run: this version never checked this machine, or the last
 /// check was from another version.
 ///
@@ -97,7 +102,7 @@ pub fn needs_setup(paths: &RuntimePaths) -> bool {
     let Ok(ok) = std::fs::read_to_string(paths.engine_env.join(".jeuvoice-ok")) else {
         return true;
     };
-    ok.trim() != crate::version::ENGINE_VERSION
+    ok.trim() != setup_marker()
 }
 
 /// The setup run as the app sees it: a state, a worker and a channel.
