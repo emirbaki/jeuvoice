@@ -10,6 +10,7 @@
 
 mod adapter;
 mod band;
+mod hf_viewer;
 mod manifest;
 mod rng;
 mod sos;
@@ -20,6 +21,7 @@ pub use adapter::{
     DOWNLOAD_FAILED, FetchError, FileBody, HF_TOKEN_MESSAGE, Hub, HttpHub, RepoFile, Snapshot,
     adapter_dir, fetch_adapter, fetch_adapter_with,
 };
+pub use hf_viewer::{HfQuery, HttpViewer, PAGE, VIEWER_ENDPOINT, Viewer, ViewerError, read_rows};
 pub use manifest::{ManifestClip, Row, manifest_rows, prep_manifest, write_manifests};
 
 /// Rate of every cleaned clip. The tokenizer and the trainer both read 24 kHz.
