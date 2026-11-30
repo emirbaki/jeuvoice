@@ -4,7 +4,7 @@
 install, no HTTP job server. The Rust crates hold the models, the text pipeline, the audio
 post-process and the job control. Training stays on Kaggle.
 
-Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1, P2, P3, P5 and P6 are done, P4 and P7 remain. Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passes, the ear check included. The status table and the measured criteria are below.
+Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1, P2, P3, P4, P5 and P6 are done, P7 remains. Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passes, the ear check included. The status table and the measured criteria are below.
 
 ## Status (2026-11-27)
 
@@ -13,7 +13,7 @@ Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27).
 | P1, post-process | done | 1e-8 against the engine on 50400 samples |
 | P2, parts | done | 6 of 6 engine cases, digits now covered |
 | P3, `trnorm` | done | 1271 of 1271 engine cases |
-| P4, pitch shift | not started | the preset default is 0, so nothing changes today |
+| P4, pitch shift | done | 4.5e-6 against librosa at +3 and -3 semitones; 0 leaves the wave bit for bit |
 | P5, render service and the app | core and the app swap done, behind `JEUVOICE_RUST_VOICE=1` | `LocalEngine` implements `EngineApi`; the real render writes `part_1.wav` |
 | P6, training helpers | done | manifests byte-identical, cleaned WAVs identical |
 | P7, setup and packaging | not started | waits for criterion 4 and the ear check |
@@ -219,8 +219,35 @@ small work, so a kernel is not needed unless a measurement says so.
 
 **The accepted difference from `soxr_hq`.** Measured on `target/compare/voice/engine_s1.wav`
 (8.5 s): the two resamplers differ by an RMS of 7.0e-4 at +3 semitones (SNR 41.5 dB) and 3.8e-3 at
--3 semitones (SNR 26.6 dB). The -3 case is larger because the Fourier method rings at the file
-edges. The default pitch is 0, so few renders take this path.
+-3 semitones (SNR 26.6 dB). The difference is spread over the file and is larger on the downshift.
+The default pitch is 0, so few renders take this path.
+
+#### P4 result
+
+**Where the code lives.** `crates/jeuvoice-omnivoice/src/pitch.rs` holds the STFT, the phase
+vocoder, the ISTFT, the Fourier resampler and the length fix, with three plain unit tests.
+`tests/pitch.rs` compares against the librosa reference: the two tone fixtures in `tests/data/`,
+which the plain suite reads, and the rendered part `target/compare/voice/pitch_s1.safetensors`,
+which the ignored test reads. `service::render_parts_with` and the app's `render_job` apply the
+shift after the post-process and before the part file, as `jobs.py` line 180 does.
+`ScriptSettings::pitch` and `PartJob::pitch` carry `preset.pitch_shift` from the app.
+
+**The tests.** A 440 Hz tone at +3 semitones peaks at 523.00 Hz against 523.25 Hz wanted (0.048%
+error), and at -3 semitones it peaks at 370.00 Hz against 369.99 Hz (0.002%). The length equals
+the input length exactly. 0 semitones returns the input bit for bit, and the part file on disk is
+byte-identical to a direct `write_wav` of the wave.
+
+**The 1e-3 comparison.** The largest sample error against `librosa.effects.pitch_shift(...,
+res_type="scipy")` is 3.6e-7 and 4.5e-7 on the tones, and 4.2e-6 and 4.5e-6 on the 8.52 s rendered
+part. The tolerance is 1e-3.
+
+**The added time.** Release build: 0.159 s at +3 semitones and 0.089 s at -3 on the 8.52 s part,
+against a part render of about 2 s. Debug build: 1.31 s and 0.77 s. A kernel is not needed.
+
+**The accepted difference.** The pinned `res_type="scipy"` differs from the engine's production
+default `soxr_hq` by an RMS of 7.0e-4 at +3 semitones and 3.8e-3 at -3 (SNR 41.5 dB and 26.6 dB,
+largest sample difference 8.1e-3 and 5.0e-2). The difference is spread over the file. The default
+pitch is 0, so this difference reaches only a render that the user shifts on purpose.
 
 ### P5. The render service in the app
 

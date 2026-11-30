@@ -1923,3 +1923,18 @@ The position cases use temperature 5.0 in 4 of 5 rows and 0.0 in the rest, k fro
 | warm-up, warm cache | 4.59 s | 0.33 s | 4.92 s | 0.81 s | 0.73 s |
 
 The warm-up adds 0.33 to 0.46 s to the load and takes 0.48 to 0.85 s off the first part. The load column moves with the OS file cache after the first run, so the comparison is row 1 against row 2, and row 3 against row 4. The first part saves more than the load pays in both pairs, so the warm-up is on by default. It renders one short text with one step after the model load. `LocalEngine::set_warm_up(false)` skips it, and a test proves that the skip works.
+
+### Phase 5, WP-8: P4, the pitch shift (2026-11-30)
+
+**The rule.** The engine shifts the pitch of a part after the post-process (`jobs.py`, line 180). It calls `librosa.effects.pitch_shift` with the default arguments: a phase vocoder time stretch at `rate = 2 ** (-n_steps / 12)` with n_fft 2048, hop 512 and a periodic Hann window, then a resample and `fix_length` to the input length. The plan section P4 has the full rule, read from librosa 1.0.0 in `engine/.venv`.
+
+**The pinned resampler.** Part C, point 3 picks option 2: match librosa with a simpler resampler that the test pins. The pinned type is `res_type="scipy"`. The brief names `res_type="polyphase"` as the example, but librosa refuses it at 24 kHz: `orig_sr = 24000 * 2 ** (n_steps / 12)` is not an integer for a nonzero shift, and a rational polyphase ratio drifts out of phase over a part (measured: 0.6 correlation at mid-file with 861/1024). The reference tool and the tests therefore call `librosa.effects.pitch_shift(..., res_type="scipy")`, the exact Fourier method that the Rust code ports.
+
+**The port.** `crates/jeuvoice-omnivoice/src/pitch.rs` holds the STFT, the phase vocoder, the ISTFT, the Fourier resampler and the length fix on the CPU with `realfft`. The phase vocoder is the simplified librosa 1.0 version: no unwrap and no hop correction. One detail mattered: scipy's `interp1d` extrapolates the magnitude at the last output frame with the last slope, so the port does too. `service::render_parts_with` and the app's `render_job` apply the shift after the post-process and before the part file. `ScriptSettings::pitch` and `PartJob::pitch` carry `preset.pitch_shift`, and `render_wav` takes an optional semitone count.
+
+**The tests.** The plain suite reads `tests/data/pitch_tone.safetensors` and `pitch_two_tone.safetensors`; the tool is `tools/reference/pitch_reference.py`. A 440 Hz tone at +3 semitones peaks at 523.00 Hz against 523.25 Hz (0.048% error) and at -3 semitones at 370.00 Hz against 369.99 Hz (0.002%). The output length equals the input length exactly. 0 semitones returns the input bit for bit, and the part file is byte-identical to a direct `write_wav`. The largest sample error against librosa is 4.5e-7 on the tones and 4.5e-6 on the 8.52 s rendered part, against a 1e-3 tolerance.
+
+**The added time.** Release build, the 8.52 s part: 0.159 s at +3 semitones and 0.089 s at -3, against a part render of about 2 s. Debug build: 1.31 s and 0.77 s. A kernel is not needed.
+
+**The accepted difference from `soxr_hq`.** The engine's production default is `soxr_hq`. On the same part the pinned path differs by an RMS of 7.0e-4 at +3 semitones (SNR 41.5 dB) and 3.8e-3 at -3 (SNR 26.6 dB, largest sample difference 5.0e-2). The difference is spread over the file and is larger on the downshift. The default pitch is 0, so only a render that the user shifts on purpose reaches it.
+
