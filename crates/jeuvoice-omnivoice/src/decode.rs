@@ -128,6 +128,12 @@ fn guided_peak(c: &[f32], u: &[f32], guidance: f32, mask_id: usize, y: &mut [f32
 /// makes our product mode repeatable.
 struct Rng(u64);
 
+/// The stream for a seed. Xorshift cannot start from zero, so zero becomes one and every other
+/// seed is used as written. The earlier `seed | 1` made seeds 42 and 43 the same stream.
+fn rng_for(seed: u64) -> Rng {
+    Rng(seed.max(1))
+}
+
 impl Rng {
     fn next_u32(&mut self) -> u32 {
         let mut x = self.0;
@@ -282,7 +288,7 @@ mod gpu {
 
         let counts = schedule(target_len, codebooks, params);
         let width = w.act.logits.shape()[1];
-        let mut rng = Rng(params.seed | 1);
+        let mut rng = rng_for(params.seed);
         let mut scores = vec![f32::NEG_INFINITY; codebooks * target_len];
         let mut picks = vec![0i32; codebooks * target_len];
         let target = prefix + prompt_len;
@@ -563,5 +569,18 @@ mod tests {
             assert_eq!(a.gumbel(), b.gumbel(), "draw {draw}");
         }
         assert!(Rng(1).gumbel().is_finite());
+    }
+
+    #[test]
+    fn neighbouring_seeds_do_not_collapse() {
+        // `seed | 1` made 42 and 43 the same stream, so the product mode offered 6 draws
+        // instead of 9 on three seeds.
+        let mut a = rng_for(42);
+        let mut b = rng_for(43);
+        let first: Vec<f32> = (0..4).map(|_| a.gumbel()).collect();
+        let second: Vec<f32> = (0..4).map(|_| b.gumbel()).collect();
+        assert_ne!(first, second, "seed 42 and seed 43 must not share a stream");
+        assert!(rng_for(0).gumbel().is_finite(), "a zero seed still starts xorshift");
+        assert!(rng_for(1).gumbel().is_finite());
     }
 }
