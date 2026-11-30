@@ -279,6 +279,22 @@ impl jeuvoice_core::train_prep::Hub for FakeHub {
         std::fs::create_dir_all(dest.parent().unwrap()).ok();
         std::fs::write(dest, format!("fake {file}")).map_err(|e| jeuvoice_core::train_prep::FetchError::Save(e.to_string()))
     }
+
+    // This fake serves the adapter path only.
+    fn snapshot(&self, _repo: &str, _token: Option<&str>) -> Result<jeuvoice_core::train_prep::Snapshot, jeuvoice_core::train_prep::FetchError> {
+        Err(jeuvoice_core::train_prep::FetchError::Download)
+    }
+
+    fn open_file(
+        &self,
+        _repo: &str,
+        _revision: &str,
+        _file: &str,
+        _token: Option<&str>,
+        _offset: u64,
+    ) -> Result<jeuvoice_core::train_prep::FileBody, jeuvoice_core::train_prep::FetchError> {
+        Err(jeuvoice_core::train_prep::FetchError::Download)
+    }
 }
 
 #[test]

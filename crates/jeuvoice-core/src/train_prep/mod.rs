@@ -17,8 +17,8 @@ mod sos;
 use std::path::{Path, PathBuf};
 
 pub use adapter::{
-    DOWNLOAD_FAILED, FetchError, HF_TOKEN_MESSAGE, Hub, HttpHub, adapter_dir, fetch_adapter,
-    fetch_adapter_with,
+    DOWNLOAD_FAILED, FetchError, FileBody, HF_TOKEN_MESSAGE, Hub, HttpHub, RepoFile, Snapshot,
+    adapter_dir, fetch_adapter, fetch_adapter_with,
 };
 pub use manifest::{ManifestClip, Row, manifest_rows, prep_manifest, write_manifests};
 

@@ -865,6 +865,15 @@ mod tests {
             std::fs::write(dest, file.as_bytes()).map_err(|e| FetchError::Save(e.to_string()))?;
             Ok(())
         }
+
+        // This fake serves the adapter path only.
+        fn snapshot(&self, _repo: &str, _token: Option<&str>) -> Result<jeuvoice_core::train_prep::Snapshot, FetchError> {
+            Err(FetchError::Download)
+        }
+
+        fn open_file(&self, _repo: &str, _revision: &str, _file: &str, _token: Option<&str>, _offset: u64) -> Result<jeuvoice_core::train_prep::FileBody, FetchError> {
+            Err(FetchError::Download)
+        }
     }
 
     fn engine_with_hub(hub: FakeHub, data_dir: &Path) -> LocalEngine {

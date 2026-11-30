@@ -158,7 +158,9 @@ pub fn model_dir(cache_root: &Path, env: Option<&str>) -> Result<PathBuf> {
 }
 
 /// The Hugging Face cache folder of this user.
+///
+/// `jeuvoice_core::model_download` uses the same folder to put the base model there, so the
+/// download and the loader agree.
 pub fn default_cache_root() -> PathBuf {
-    let home = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_default();
-    PathBuf::from(home).join(".cache").join("huggingface").join("hub")
+    jeuvoice_core::model_download::cache_root()
 }

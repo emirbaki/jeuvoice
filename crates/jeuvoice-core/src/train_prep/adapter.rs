@@ -49,6 +49,30 @@ pub fn adapter_dir(data_dir: &Path, repo: &str, subfolder: Option<&str>) -> Path
     }
 }
 
+/// One file of a repo with its size, as the Hub API reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RepoFile {
+    /// The path inside the repo, with `/` between the folders.
+    pub path: String,
+    /// The bytes. Zero when the Hub API gives no size.
+    pub size: u64,
+}
+
+/// One repo revision and the files it holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Snapshot {
+    /// The commit sha of the revision.
+    pub revision: String,
+    pub files: Vec<RepoFile>,
+}
+
+/// One file body, read from a byte offset.
+pub struct FileBody {
+    pub reader: Box<dyn std::io::Read + Send>,
+    /// True when the server ignored the range and sent the whole file from byte 0.
+    pub restarted: bool,
+}
+
 /// What the download needs from Hugging Face: the file list of a repo, and one file.
 ///
 /// The trait keeps the tests off the network and lets the app hold the token in one place.
@@ -57,6 +81,13 @@ pub trait Hub {
     fn files(&self, repo: &str, token: Option<&str>) -> Result<Vec<String>, FetchError>;
     /// Download one repo file to `dest`, which the caller has not made yet.
     fn download(&self, repo: &str, file: &str, token: Option<&str>, dest: &Path) -> Result<(), FetchError>;
+    /// The revision of the repo and every file with its size.
+    fn snapshot(&self, repo: &str, token: Option<&str>) -> Result<Snapshot, FetchError>;
+    /// The body of one file of `revision`, from `offset` to the end.
+    ///
+    /// The caller resumes a half file with `offset`. A server without range support answers
+    /// 200 with the whole file, and then `restarted` is true.
+    fn open_file(&self, repo: &str, revision: &str, file: &str, token: Option<&str>, offset: u64) -> Result<FileBody, FetchError>;
 }
 
 /// The download over plain HTTPS, against `endpoint` (`https://huggingface.co`).
@@ -122,6 +153,52 @@ impl Hub for HttpHub {
         let mut out = std::fs::File::create(dest).map_err(|e| FetchError::Save(e.to_string()))?;
         std::io::copy(&mut reader, &mut out).map_err(|e| FetchError::Save(e.to_string()))?;
         Ok(())
+    }
+
+    fn snapshot(&self, repo: &str, token: Option<&str>) -> Result<Snapshot, FetchError> {
+        // `blobs=true` adds the size of each file to the answer.
+        let url = format!("{}/api/models/{}?blobs=true", self.endpoint.trim_end_matches('/'), repo);
+        let (status, mut body) = self.get(&url, token)?;
+        match status {
+            200..=299 => {}
+            401 | 403 => return Err(FetchError::Token),
+            404 => return Err(FetchError::NotFound(repo.to_string())),
+            _ => return Err(FetchError::Download),
+        }
+        let bytes = body.read_to_vec().map_err(|_| FetchError::Download)?;
+        let json: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| FetchError::Download)?;
+        let revision = json.get("sha").and_then(|v| v.as_str()).ok_or(FetchError::Download)?.to_string();
+        let siblings = json.get("siblings").and_then(|v| v.as_array()).ok_or(FetchError::Download)?;
+        let files = siblings
+            .iter()
+            .filter_map(|s| {
+                let path = s.get("rfilename").and_then(|v| v.as_str())?.to_string();
+                let size = s.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+                Some(RepoFile { path, size })
+            })
+            .collect();
+        Ok(Snapshot { revision, files })
+    }
+
+    fn open_file(&self, repo: &str, revision: &str, file: &str, token: Option<&str>, offset: u64) -> Result<FileBody, FetchError> {
+        let url = format!("{}/{}/resolve/{}/{}", self.endpoint.trim_end_matches('/'), repo, revision, file);
+        let mut req = agent().get(&url);
+        if let Some(token) = token.map(str::trim).filter(|t| !t.is_empty()) {
+            req = req.header("Authorization", &format!("Bearer {token}"));
+        }
+        if offset > 0 {
+            req = req.header("Range", &format!("bytes={offset}-"));
+        }
+        let res = req.call().map_err(|_| FetchError::Download)?;
+        let status = res.status().as_u16();
+        let restarted = status == 200 && offset > 0;
+        match status {
+            // 206 is the range answer, 200 the whole file from byte 0.
+            200 | 206 => Ok(FileBody { reader: Box::new(res.into_body().into_reader()), restarted }),
+            401 | 403 => Err(FetchError::Token),
+            404 => Err(FetchError::NotFound(repo.to_string())),
+            _ => Err(FetchError::Download),
+        }
     }
 }
 
@@ -216,6 +293,15 @@ mod tests {
             std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
             std::fs::write(dest, file.as_bytes()).map_err(|e| FetchError::Save(e.to_string()))?;
             Ok(())
+        }
+
+        // This fake serves the adapter path only.
+        fn snapshot(&self, _repo: &str, _token: Option<&str>) -> Result<Snapshot, FetchError> {
+            Err(FetchError::Download)
+        }
+
+        fn open_file(&self, _repo: &str, _revision: &str, _file: &str, _token: Option<&str>, _offset: u64) -> Result<FileBody, FetchError> {
+            Err(FetchError::Download)
         }
     }
 
