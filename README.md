@@ -38,7 +38,8 @@ JeuVoice is an early version (0.0.1). It is tested on Windows 11 with an NVIDIA 
 ### Transcribe
 
 - Drop many audio or video files (`.mp4`, `.ogg`, `.wav`, `.mp3` and more). The app needs no ffmpeg.
-- The app uses Whisper `large-v3-turbo` (about 1.6 GB, downloaded on the first use).
+- The app uses Whisper `large-v3-turbo` (about 1.6 GB, downloaded on the first use). It runs on
+  the graphics card with the Rust kernels, and on the CPU when no card works.
 - Each word has a start and end time. Click a word to play from it. Double-click a word to fix it.
 - Paste or open a script. The app marks the words that are missing, added or changed.
 - Export SRT, VTT or plain text.
@@ -91,7 +92,7 @@ Install these:
 
 ### Build and run
 
-Use `scripts\cargo.cmd` in place of `cargo`. The script sets the Visual Studio, CMake and CUDA settings that `whisper-rs` needs.
+Use `scripts\cargo.cmd` in place of `cargo`. The script sets the Visual Studio, CMake and CUDA settings that the build needs.
 
 ```
 scripts\cargo.cmd build --release -p jeuvoice-app
@@ -101,7 +102,7 @@ scripts\cargo.cmd build --release -p jeuvoice-app
 target\release\jeuvoice-app.exe
 ```
 
-The first release build takes about 11 minutes. The script builds CUDA code for Turing, Ampere and Ada cards (`CMAKE_CUDA_ARCHITECTURES=75;86;89`). Set `CMAKE_CUDA_ARCHITECTURES` first to change this.
+The first release build takes about 11 minutes. The script builds the kernel PTX for Turing cards (`sm_75`), the target of this project. whisper.cpp builds without CUDA.
 
 On the first start, the app checks the free space and the graphics card. It takes a few seconds. There is no Python step and nothing is installed: the voice runs in the app. The app downloads the Whisper model on the first transcription and the voice adapter on the first render. The base voice model comes from the Hugging Face cache, or from the folder in **Settings → Voice model files**.
 
@@ -137,7 +138,7 @@ This makes `dist\windows\jeuvoice-app_<version>_x64-setup.exe`. The installer in
 |---|---|
 | `crates/jeuvoice-app` | The desktop app: the tabs, the state and the views |
 | `crates/jeuvoice-core` | Audio decode, transcripts, presets, projects and the Kaggle bundle |
-| `crates/jeuvoice-whisper` | Whisper speech-to-text (whisper.cpp with CUDA) |
+| `crates/jeuvoice-whisper` | Whisper speech-to-text (Rust CUDA kernels on the GPU, whisper.cpp on the CPU) |
 | `crates/jeuvoice-engine-client` | The HTTP client for the voice engine, and the engine process |
 | `crates/jeuvoice-kaggle` | The Kaggle API client (datasets, notebooks, outputs) |
 | `engine` | The Python voice engine: OmniVoice, the render jobs and the data preparation |

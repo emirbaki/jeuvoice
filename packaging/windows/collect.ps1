@@ -26,8 +26,9 @@ $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 if (-not $OutDir) { $OutDir = Join-Path $here '..\..\dist\windows\JeuVoice' }
 if (-not $Repo) { $Repo = (Resolve-Path (Join-Path $here '..\..')).Path }
 
-# The CUDA DLLs the exe loads (dumpbin /dependents: cublas64_13.dll, which
-# imports cublasLt64_13.dll). Both are on the CUDA EULA redistributable list.
+# The CUDA DLLs the voice loads at run time (dumpbin /dependents does not name them:
+# `libloading` opens them on the first GPU use). cublas64_13.dll loads cublasLt64_13.dll.
+# Both are on the CUDA EULA redistributable list.
 $CudaDlls = @('cublas64_13.dll', 'cublasLt64_13.dll')
 # The Visual C++ runtime the exe imports; copied from the VS redist folder.
 $CrtDlls = @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
@@ -43,7 +44,7 @@ Write-Host "JeuVoice Windows bundle -> $OutDir"
 $exe = Join-Path $Repo 'target\release\jeuvoice-app.exe'
 if (-not $SkipBuild) {
     # The oxide command, so the PTX of the Rust GPU kernels goes into the exe. The app then
-    # runs CudaWhisper with JEUVOICE_CUDA_WHISPER=1 and whisper.cpp otherwise.
+    # transcribes with CudaWhisper, and whisper.cpp on the CPU is the fallback.
     & (Join-Path $Repo 'scripts\cargo.cmd') oxide build -- -p jeuvoice-app --release --features cuda-kernels
     if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 }

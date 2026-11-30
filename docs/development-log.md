@@ -1993,3 +1993,23 @@ The CPU row uses `use_gpu = false`. whisper.cpp prints "no GPU found" and keeps 
 
 **Verdict: time yes, WER no by the letter.** CudaWhisper is 1.22 to 1.26 times faster on the set (1.24 on the mean) and 1.14 to 1.16 times faster on the steady 27 s clip, and it uses 350 MiB less video memory. Its WER is 0.00% on two clips and 2.86% on `my_voice2.mp4`, above the 2% limit, because of the one documented near tie. It is not worse anywhere else: the word starts are 0 ms and the words are identical on 2 of 3 clips. whisper.cpp's CUDA build can be dropped on time and memory alone. To drop it on the WER criterion, the user must accept the one token as the model answer.
 
+### Phase 5, whisper.cpp CUDA dropped (2026-11-30)
+
+**The user accepted the one near tie.** `my_voice2.mp4` gives `vücudu ile` from whisper.cpp and `vücuduyla` from CudaWhisper. This is the near tie of `docs\phase1-criterion-1-tie.md`: PyTorch f32 prefers `uy` at p 0.5448 against `u` at 0.4528, and the raw CudaWhisper logits give 0.5469 against 0.4506, within 0.002 of the f32 model. So CudaWhisper matches the f32 reference there and whisper.cpp is the outlier. The token is accepted as the model answer. With that, time, memory and quality all pass, and whisper.cpp's CUDA build goes.
+
+**The build.** `crates\jeuvoice-whisper\Cargo.toml` no longer sets `features = ["cuda"]` for the Windows target, so whisper.cpp compiles for the CPU only. `cargo clean -p whisper-rs-sys` removed 3002 files (2.1 GiB). The app still builds with the `cuda-kernels` feature through the oxide backend.
+
+| Measure | whisper.cpp CUDA | CPU only |
+|---|---|---|
+| Release exe, same app code | 160,537,600 bytes (153.1 MiB) | 40,148,480 bytes (38.3 MiB) |
+| `.nv_fatb` section (`dumpbin /headers`) | 6,889,000 bytes | absent (7 sections against 8) |
+| Clean release build | 26 min on 2026-11-24 (this log) | 115.3 s |
+| App-touch release rebuild (warm) | 78.0 s | 77.4 s |
+
+The exe is 114.8 MiB smaller. The app-touch rebuild time does not change: the link is not the cost, the Rust codegen of the app is. The win is the clean build, the disk and the smaller download. The import table no longer names `cublas64_13.dll`: whisper.cpp brought it, and the voice loads cuBLAS at run time with `libloading` (`crates\jeuvoice-gpu\src\blas.rs`). The bundle still ships the two cuBLAS DLLs.
+
+**The selection.** The Rust `CudaWhisper` is the default GPU path, also when the build has the `cuda-kernels` feature. `JEUVOICE_CUDA_WHISPER=0` (or `false`) forces whisper.cpp, for a machine that needs it. `=1` stays accepted. A failed `CudaWhisper` load prints a plain line and the app transcribes with whisper.cpp on the CPU. The tests are `tests::the_cuda_path_is_the_default`, `tests::the_default_loads_the_cuda_path` and `tests::the_variable_zero_forces_whisper_cpp`, and the old fallback and GPU-setting tests stay.
+
+**What no longer works.** The whisper.cpp GPU row of `scripts\compare-whisper.ps1` cannot run: `--backend rs` now loads whisper.cpp on the CPU, so its time and VRAM rows are for the record only. The report still runs and prints the device. The CPU fallback of the app is 0.88 RTF, about 26 times slower than CudaWhisper.
+
+

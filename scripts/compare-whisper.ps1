@@ -1,7 +1,9 @@
 # Measures the Phase 1 criteria: whisper.cpp (whisper-rs) against CudaWhisper on the test
 # clips. Each backend runs in its own process. The script samples the used video memory of
 # the whole card every 100 ms and takes the peak minus the idle value before the run (the
-# per-process value is not available on the Windows WDDM driver).
+# per-process value is not available on the Windows WDDM driver). whisper.cpp has no CUDA build since
+# 2026-11-30, so the `rs` row is the CPU path: the time and VRAM criteria are for the record
+# only. CudaWhisper is the backend the app uses on the GPU.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\compare-whisper.ps1 [clip ...]
 param([string[]]$Clips = @(

@@ -17,16 +17,16 @@ GPU kernels) and the `cuda-kernels` feature. The PTX of the kernels is inside th
 file goes next to it. CUDA archs 75, 86 and 89. Use `-SkipBuild` to keep an exe that is
 already built. Use `-CudaPath` when the toolkit is not in the default folder.
 
-The exe transcribes with whisper.cpp by default. Set `JEUVOICE_CUDA_WHISPER=1` to use the
-Rust kernels on the GPU. When the GPU model does not load, the app runs whisper.cpp and the
-transcription still works.
+The exe transcribes with the Rust kernels on the graphics card by default. Set
+`JEUVOICE_CUDA_WHISPER=0` to force whisper.cpp on the CPU. When the GPU model does not load,
+the app runs whisper.cpp on the CPU and the transcription still works.
 
 ## What the bundle contains
 
 | Item | Purpose |
 |---|---|
 | `jeuvoice-app.exe` | The app. |
-| `cublas64_13.dll`, `cublasLt64_13.dll` | The CUDA libraries that the voice and Whisper load. |
+| `cublas64_13.dll`, `cublasLt64_13.dll` | The CUDA libraries that the voice and the Rust Whisper load at run time. |
 | `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` | The Visual C++ runtime. |
 | `engine\` | The engine source and `overrides.txt`. No venv and no tests. The Python engine is only a fallback. |
 | `assets\` | Presets, recipes and the Kaggle template. |

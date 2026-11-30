@@ -1,6 +1,5 @@
 //! The Phase 1 measurement tool: whisper.cpp (`WhisperRs`) against `CudaWhisper` on the
-//! same clips. Use `scripts\compare-whisper.ps1`, which runs each backend in its own process
-//! and measures the video memory.
+//! same clips. Use `scripts\compare-whisper.ps1`, which runs each backend in its own process.
 //!
 //!   compare_whisper run --backend rs|rs-cpu|cuda --out <file.json> <clip>...
 //!   compare_whisper report <rs.json> <cuda.json> [--vram-rs MiB] [--vram-cuda MiB]
@@ -8,7 +7,8 @@
 //! `run` loads the backend once, prints the load time, and transcribes each clip `RUNS`
 //! times (default 4). The time of a clip is the median of the runs after the first (the
 //! first run includes the CUDA start-up). `report` prints the six criteria of the Phase 1
-//! spec. `rs-cpu` runs whisper.cpp on the CPU to measure the load time of that path.
+//! spec. whisper.cpp has no CUDA build since 2026-11-30, so `rs` loads on the CPU here and
+//! `rs-cpu` is the same run. The flag stays, so the old scripts still work.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -55,20 +55,10 @@ fn run(args: &[String]) -> Result<(), String> {
     let on_gpu;
     let t_load = Instant::now();
     match backend.as_str() {
-        "rs" => {
-            let w = WhisperRs::load(&model_path(), true).map_err(|e| format!("{e:?}"))?;
-            if !w.on_gpu {
-                return Err("whisper-rs loaded on the CPU, not on the GPU".into());
-            }
-            on_gpu = w.on_gpu;
-            model = Box::new(w);
-            cuda = None;
-        }
-        "rs-cpu" => {
-            let w = WhisperRs::load(&model_path(), false).map_err(|e| format!("{e:?}"))?;
-            if w.on_gpu {
-                return Err("whisper-rs loaded on the GPU, not on the CPU".into());
-            }
+        "rs" | "rs-cpu" => {
+            // whisper.cpp is CPU only now, so both flags load the same model. `rs` asks for
+            // the GPU first, and whisper.cpp keeps the CPU when it finds no CUDA backend.
+            let w = WhisperRs::load(&model_path(), backend == "rs").map_err(|e| format!("{e:?}"))?;
             on_gpu = w.on_gpu;
             model = Box::new(w);
             cuda = None;
