@@ -2016,3 +2016,57 @@ The exe is 114.8 MiB smaller. The app-touch rebuild time does not change: the li
 
 
 
+
+### Phase 5, the base model download (2026-11-30)
+
+**The gap.** The WP-9 note left one item for the first start: "A fresh Windows profile with an empty cache, no Python env and no `JEUVOICE_OMNIVOICE_MODEL` folder fails the voice load in plain words. A model downloader for the base checkpoint is the next item." This package closes it. Setup now writes the model itself, so no cache made by the engine is needed.
+
+**The file list.** The Rust loaders open exactly four files of `k2-fsa/OmniVoice`. The sizes are from `/api/models/k2-fsa/OmniVoice?blobs=true` at revision `3fc979d` (2026-11-30):
+
+| File | Bytes | Opened by |
+|---|---|---|
+| `config.json` | 2,238 | `OmniVoiceConfig::from_file` (`service.rs:69`) |
+| `tokenizer.json` | 11,423,986 | `Bpe::load` (`service.rs:71`) |
+| `model.safetensors` | 2,450,344,112 (2.45 GB) | `OmniVoiceWeights::load` through `TensorIndex` |
+| `audio_tokenizer/model.safetensors` | 805,665,628 (0.81 GB) | `AudioWeights::load`, `EncoderWeights::load` |
+| **total** | **3,267,435,964 (3.27 GB)** | |
+
+`audio_tokenizer/config.json` is **not** in the list: no Rust loader reads it, because the frame rate is a constant of `chunk.rs`. The READMEs, the LICENSE and the `.gitattributes` files stay out too.
+
+**Where it is written.** `<cache>/models--k2-fsa--OmniVoice/snapshots/<sha>/<path>`, with `<cache>` = `%USERPROFILE%\.cache\huggingface\hub`. That is the folder `model_dir` already reads, so the loader finds the download with no change. The files are plain copies, not links to a `blobs/` folder: one extra copy of 3.27 GB is the cost, and a user can delete the folder with one click.
+
+**Where the code lives.** `crates/jeuvoice-core/src/model_download.rs`, a top-level module. It is not a part of `train_prep`: the base model belongs to the runtime voice, not to the training data, and the app builds the downloader without the `cuda-kernels` feature. It uses the `Hub` trait of `train_prep/adapter.rs`, so one ureq agent and one seam serve the adapter and the base model. `Hub` gains two methods: `snapshot` (the revision and the sizes, from the API) and `open_file` (one file from a byte offset). The adapter fakes answer them with a plain error, because they serve the adapter path only.
+
+**The download.**
+- **Resume.** A file lands as `<dest>.part`. The next run asks for the bytes after the part's length with `Range: bytes=<len>-` and accepts 206. A 200 on a range request means the server ignored the range, so the part is cut to zero and written again from byte 0.
+- **The size check.** The part must equal the Hub size. Else it is removed and the step fails with the name and the two sizes. A rename makes the final file only after the check.
+- **The disk check.** Before the first byte: the model total plus 10% against the free space of the cache disk. An unreadable probe never blocks. The message names the GB and the drive.
+- **The skip.** A `JEUVOICE_OMNIVOICE_MODEL` folder with the four files wins. Then a complete snapshot in the cache wins. Both make no request, so a second start shows no download.
+- **The errors.** 401 and 403 give the token sentence, 404 the repo sentence, and a network failure "The voice model could not be downloaded. Check the connection and try again." A failed first request leaves no `.part`, because the request comes before the file is made. All of them have Turkish text in `core_text.rs`.
+
+**The setup step.** `SetupStep::DownloadModels` runs after the disk and the graphics card checks. The bar moves from 0.10 to 0.98 and the text under it names the current file and its MB, for example `model.safetensors, 1200 of 2450 MB`. The view lists three steps: free space, graphics card, voice model. The note under the bar gives the size (3.3 GB). `SetupRequest` carries a `ModelSetup` with the cache root, the override and a `Box<dyn Hub + Send + Sync>`, so `setup/tests.rs` gives a fake and no test uses the network. A build without `cuda-kernels` stops at `Unavailable` before any step and downloads nothing. The model load error of a machine with no snapshot is now "The voice model is not in the Hugging Face cache (...). Download it again in Settings.", also in Turkish.
+
+**Tests.** `crates/jeuvoice-core/tests/model_download.rs` has 12 tests with a fake hub and one ignored real download:
+
+| Test | Checks |
+|---|---|
+| `the_file_list_is_the_four_files_the_loaders_open` | the four paths, the sizes and the 3.27 GB total |
+| `a_fresh_download_writes_the_snapshot_layout` | the cache layout, the bytes, no `.part`, the progress to 1.0 |
+| `a_half_file_resumes_from_its_length` | the range starts at the part's length |
+| `a_200_on_a_range_restarts_the_file` | the old bytes are cut, not appended |
+| `a_wrong_final_size_is_an_error_and_leaves_no_file` | the size error and the removed part |
+| `an_already_present_model_skips_the_hub` | no request and no snapshot call |
+| `the_env_override_wins_without_a_request` | the setting wins, with no request |
+| `an_incomplete_override_is_plain` | the plain sentence and the Settings hint |
+| `the_disk_check_keeps_10_percent_spare` | the margin, the message and the failed probe |
+| `a_refused_token_and_a_missing_repo_are_plain` | the two plain sentences |
+| `a_failed_first_request_leaves_no_part_file` | no partial file on a failed start |
+| `the_http_hub_reads_the_revision_and_sends_the_range` | the real client against a loopback server: the sha, the sizes, the range and the 206 |
+
+The setup tests add `setup_downloads_the_voice_model_once`: the step runs, the four files land in the cache, the bar rises to the end, and a second run asks the hub nothing. The ignored test `downloads_the_base_model_from_hugging_face` writes the real 3.27 GB into a temporary folder, one file name and a tenth per line.
+
+**The real download.** Run on 2026-11-30: the ignored test wrote the four files from the live Hub in 250.45 s (13 MB/s), and every final size matched the table above. The run is `scripts\cargo.cmd test -p jeuvoice-core --release --test model_download -- --ignored --nocapture`. The temporary folder goes away at the end of the test.
+
+**What still downloads by another path.** The LoRA adapter (Voice and Voices tabs, on the first render, `fetch_adapter` into the app data folder) and the Whisper `large-v3-turbo` model (Transcribe tab, on the first transcription, about 1.6 GB). The Python engine, when it is the fallback on a machine that has it, reads the same cache and downloads its own copies there.
+
+**Suites.** `scripts\cargo.cmd test`: 66 suites, all pass (638 tests pass, 42 ignored). `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels`: 277 pass, 27 ignored. The `jeuvoice-omnivoice` suite passes as it is.

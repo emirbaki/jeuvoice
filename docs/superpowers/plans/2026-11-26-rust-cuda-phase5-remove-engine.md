@@ -4,7 +4,7 @@
 install, no HTTP job server. The Rust crates hold the models, the text pipeline, the audio
 post-process and the job control. Training stays on Kaggle.
 
-Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1 to P6 are done. P7 is done on branch `phase5-setup` (2026-11-30) and waits for the supervisor merge. Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passes, the ear check included. The status table and the measured criteria are below.
+Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1 to P6 are done. P7 is done on branch `phase5-setup` (2026-11-30) and waits for the supervisor merge, and its base model download is done on `phase5-model-download` (2026-11-30). Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passes, the ear check included. The status table and the measured criteria are below.
 
 ## Status (2026-11-27)
 
@@ -17,6 +17,7 @@ Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27).
 | P5, render service and the app | core and the app swap done, behind `JEUVOICE_RUST_VOICE=1` | `LocalEngine` implements `EngineApi`; the real render writes `part_1.wav` |
 | P6, training helpers | done | manifests byte-identical, cleaned WAVs identical |
 | P7, setup and packaging | done, on `phase5-setup` | setup runs two checks in a few seconds; the bundle is 678 MB against 747 MB; the installer is 525.5 MiB against 582.4 MiB |
+| P7, the base model download | done, on `phase5-model-download` | 4 files, 3.27 GB, with resume and a disk check; 12 tests with no network; the real download wrote 3.27 GB in 250 s |
 
 Criteria on the merged branch, medians of five warm runs:
 
@@ -27,7 +28,7 @@ Criteria on the merged branch, medians of five warm runs:
 | 4, rule A2 | 5%, 1 dB and equal frames | 3 of 3 scripts inside both, frames equal (2026-11-30); the ear check passed on 2026-11-30 | pass |
 | 5, cancel within 1 s | 1 s | 0.064 s | pass |
 | 6, the suites and an end-to-end test | all pass | five suites pass, the real render test exists | pass |
-| 7, no Python on the first start | — | setup installs no Python; the base voice model still comes from the Hugging Face cache | pass, one gap |
+| 7, no Python on the first start | — | setup installs no Python and downloads the base voice model (3.27 GB) into the cache | pass |
 
 Criterion 4 failed under the old rule because the two sides draw different tokens (torch's Philox stream against xorshift64*), so the content, and with it the duration and the RMS, move by more than one draw can promise. **The user approved rule A2 on 2026-11-30:**
 
@@ -421,6 +422,62 @@ The reference clips are 24 kHz, where the two paths are identical.
 `setup/steps.rs` installs Python, a venv and the locked packages on the first start, 10 to 15
 minutes. P7 removes those steps and the `python-3.12` archive from the bundle. The CUDA and
 cuBLAS DLLs stay. The macOS build stays unsupported: the Rust path needs CUDA.
+
+#### P7 result: the base model download (2026-11-30)
+
+**The file list.** The Rust loaders open exactly four files of `k2-fsa/OmniVoice`, and no
+other file of the repo. The sizes come from the Hub API at revision `3fc979d` (2026-11-30):
+
+| File | Bytes | Opened by |
+|---|---|---|
+| `config.json` | 2,238 | `OmniVoiceConfig::from_file` (`service.rs:69`) |
+| `tokenizer.json` | 11,423,986 | `Bpe::load` (`service.rs:71`) |
+| `model.safetensors` | 2,450,344,112 (2.45 GB) | `TensorIndex::open` in `OmniVoiceWeights::load` |
+| `audio_tokenizer/model.safetensors` | 805,665,628 (0.81 GB) | `AudioWeights::load` and `EncoderWeights::load` |
+| **total** | **3,267,435,964 (3.27 GB)** | |
+
+`audio_tokenizer/config.json` stays out: no Rust loader reads it, because the frame rate is a
+constant of `chunk.rs`. The `.gitattributes`, the READMEs and the LICENSE stay out too.
+
+**Where it is written.** `<cache>/models--k2-fsa--OmniVoice/snapshots/<sha>/<path>`, where
+`<cache>` is `%USERPROFILE%\.cache\huggingface\hub`, the folder `model_dir` already reads. The
+files are plain copies, not links to a `blobs/` folder.
+
+**The downloader.** `crates/jeuvoice-core/src/model_download.rs`, a top-level module and not a
+part of `train_prep`: the base model belongs to the runtime voice, not to the training data.
+It uses the `Hub` trait of `train_prep/adapter.rs`, so one ureq agent and one seam serve both
+downloads, and a test gives a fake. `Hub` gains `snapshot` (the revision and the sizes, from
+`/api/models/<repo>?blobs=true`) and `open_file` (one file from a byte offset, with the
+`Range: bytes=<len>-` header).
+
+- **Resume.** The download writes `<dest>.part`. The next run asks for the bytes after the
+  part's length and accepts 206. A 200 on a range request means the server ignored the range,
+  so the part is cut to zero and written again from byte 0.
+- **Size check.** The part must equal the Hub's size, else it is removed and the step fails
+  with the name and the two sizes. Only then does a rename make the final file.
+- **Disk check.** Before the first byte: the model total plus 10% against the free space of
+  the cache disk. An unreadable probe never blocks. The message names the GB and the drive.
+- **Skip.** `JEUVOICE_OMNIVOICE_MODEL` that holds a complete folder wins. Then a complete
+  snapshot in the cache wins. Both make no request at all.
+- **Errors.** A 401/403 is the token sentence, a 404 the repo sentence, and a network failure
+  "The voice model could not be downloaded. Check the connection and try again." A failed first
+  request leaves no `.part` file, because the request comes before the file is made.
+
+**The setup step.** `SetupStep::DownloadModels` runs after the disk and graphics card checks.
+The bar goes from 0.10 to 0.98 and the text under it names the current file and its MB. The
+view lists three steps. `SetupRequest` carries a `ModelSetup` with the cache root and a
+`Box<dyn Hub + Send + Sync>`, so `setup/tests.rs` gives a fake. A build without `cuda-kernels`
+stops at `Unavailable` and downloads nothing.
+
+**What still downloads elsewhere.** The LoRA adapter (Voice and Voices tabs, on the first
+render, through `fetch_adapter` in the app data folder) and the Whisper `large-v3-turbo` model
+(Transcribe tab, on the first transcription, about 1.6 GB). The Python engine, when it is the
+fallback, downloads its own copies, since it reads the same cache.
+
+**The tests.** The plain suite runs 12 tests, eleven with a fake hub and one against a loopback
+server, and no network. The ignored test `downloads_the_base_model_from_hugging_face` ran on
+2026-11-30: the four files came down from the live Hub in 250.45 s (13 MB/s) and every size
+matched the table above. The setup tests add `setup_downloads_the_voice_model_once`.
 
 ### P8. Long-text chunking
 

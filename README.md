@@ -30,7 +30,7 @@ JeuVoice is an early version (0.0.1). It is tested on Windows 11 with an NVIDIA 
 | System | Windows 10 or 11, 64-bit |
 | Graphics card | NVIDIA with CUDA for the voice. 4 GB of video memory works (tested on an RTX 3050 Ti Laptop GPU). Transcribe also runs on the CPU, but slower. |
 | Disk | 8 GB of free space for the models |
-| Network | An internet connection for the model downloads (the Whisper model on the first transcription, the voice adapter on the first render) |
+| Network | An internet connection for the model downloads. The first start downloads the voice model (3.27 GB), the first transcription the Whisper model (about 1.6 GB), and the first render the voice adapter. |
 | Training | A Kaggle account with free GPU time. The app sends the data and the notebook to Kaggle. |
 
 ## Features
@@ -104,7 +104,7 @@ target\release\jeuvoice-app.exe
 
 The first release build takes about 11 minutes. The script builds the kernel PTX for Turing cards (`sm_75`), the target of this project. whisper.cpp builds without CUDA.
 
-On the first start, the app checks the free space and the graphics card. It takes a few seconds. There is no Python step and nothing is installed: the voice runs in the app. The app downloads the Whisper model on the first transcription and the voice adapter on the first render. The base voice model comes from the Hugging Face cache, or from the folder in **Settings → Voice model files**.
+On the first start, the app checks the free space and the graphics card, then it downloads the base voice model into the Hugging Face cache (`%USERPROFILE%\.cache\huggingface\hub\models--k2-fsa--OmniVoice`). The four files are 3.27 GB in total: `config.json` (2 KB), `tokenizer.json` (11.4 MB), `model.safetensors` (2.45 GB) and `audio_tokenizer/model.safetensors` (0.81 GB). A second start makes no download. There is no Python step and nothing is installed: the voice runs in the app. The app downloads the Whisper model (about 1.6 GB) on the first transcription and the voice adapter on the first render. Set `JEUVOICE_OMNIVOICE_MODEL` to a full OmniVoice folder to use a copy instead of the cache.
 
 ### Test
 

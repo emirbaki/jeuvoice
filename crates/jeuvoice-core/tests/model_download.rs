@@ -5,7 +5,7 @@
 
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use jeuvoice_core::model_download::{
     MODEL_FILES, MODEL_REPO, ModelError, ModelProgress, disk_message, disk_ok, ensure_model_with,
@@ -283,6 +283,59 @@ fn a_failed_first_request_leaves_no_part_file() {
     let err = ensure_model_with(&hub, &cache(tmp.path()), None, None, &mut |_| {}).unwrap_err();
     assert_eq!(err, ModelError::Network);
     assert!(parts(&cache(tmp.path())).is_empty(), "no partial file on a failed start");
+}
+
+/// The real HTTPS client against a loopback server: the revision, the sizes and the range.
+#[test]
+fn the_http_hub_reads_the_revision_and_sends_the_range() {
+    use std::io::{Read, Write};
+
+    use jeuvoice_core::model_download::MODEL_REPO;
+    use jeuvoice_core::train_prep::{HttpHub, Hub, RepoFile};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+    let port = listener.local_addr().expect("addr").port();
+    let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for i in 0..2 {
+            let Ok((mut sock, _)) = listener.accept() else { return };
+            let mut request = Vec::new();
+            let mut chunk = [0u8; 2048];
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                match sock.read(&mut chunk) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => request.extend_from_slice(&chunk[..n]),
+                }
+            }
+            let text = String::from_utf8_lossy(&request).into_owned();
+            log.lock().unwrap().push(text.clone());
+            let (status, body): (u16, String) = if i == 0 {
+                (200, r#"{"sha":"abc123","siblings":[{"rfilename":"config.json","size":2238}]}"#.to_string())
+            } else if text.to_ascii_lowercase().contains("range: bytes=4-") {
+                (206, "tail".to_string())
+            } else {
+                (200, "whole".to_string())
+            };
+            let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let _ = sock.write_all(head.as_bytes());
+            let _ = sock.write_all(body.as_bytes());
+        }
+    });
+
+    let hub = HttpHub { endpoint: format!("http://127.0.0.1:{port}") };
+    let snapshot = hub.snapshot(MODEL_REPO, None).expect("the snapshot");
+    assert_eq!(snapshot.revision, "abc123");
+    assert_eq!(snapshot.files, vec![RepoFile { path: "config.json".into(), size: 2_238 }]);
+
+    let mut body = hub.open_file(MODEL_REPO, &snapshot.revision, "config.json", None, 4).expect("the file");
+    assert!(!body.restarted, "a 206 keeps the range");
+    let mut text = String::new();
+    body.reader.read_to_string(&mut text).expect("read");
+    assert_eq!(text, "tail");
+
+    let second = seen.lock().unwrap()[1].clone();
+    assert!(second.contains("/k2-fsa/OmniVoice/resolve/abc123/config.json"), "{second}");
 }
 
 /// The real download, ignored: about 3.3 GB into a temporary folder.
