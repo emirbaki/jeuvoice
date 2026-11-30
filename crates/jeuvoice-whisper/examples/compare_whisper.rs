@@ -2,12 +2,13 @@
 //! same clips. Use `scripts\compare-whisper.ps1`, which runs each backend in its own process
 //! and measures the video memory.
 //!
-//!   compare_whisper run --backend rs|cuda --out <file.json> <clip>...
+//!   compare_whisper run --backend rs|rs-cpu|cuda --out <file.json> <clip>...
 //!   compare_whisper report <rs.json> <cuda.json> [--vram-rs MiB] [--vram-cuda MiB]
 //!
-//! `run` loads the backend once and transcribes each clip `RUNS` times (default 4). The
-//! time of a clip is the median of the runs after the first (the first run includes the
-//! CUDA start-up). `report` prints the six criteria of the Phase 1 spec.
+//! `run` loads the backend once, prints the load time, and transcribes each clip `RUNS`
+//! times (default 4). The time of a clip is the median of the runs after the first (the
+//! first run includes the CUDA start-up). `report` prints the six criteria of the Phase 1
+//! spec. `rs-cpu` runs whisper.cpp on the CPU to measure the load time of that path.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -33,7 +34,7 @@ fn main() {
 }
 
 fn usage() -> String {
-    "usage:\n  compare_whisper run --backend rs|cuda --out <file.json> <clip>...\n  compare_whisper report <rs.json> <cuda.json> [--vram-rs MiB] [--vram-cuda MiB]".into()
+    "usage:\n  compare_whisper run --backend rs|rs-cpu|cuda --out <file.json> <clip>...\n  compare_whisper report <rs.json> <cuda.json> [--vram-rs MiB] [--vram-cuda MiB]".into()
 }
 
 fn flag(args: &[String], name: &str) -> Option<String> {
@@ -51,22 +52,37 @@ fn run(args: &[String]) -> Result<(), String> {
 
     let (model, cuda): (Box<dyn Transcriber>, Option<&CudaWhisper>);
     let cuda_holder;
+    let on_gpu;
+    let t_load = Instant::now();
     match backend.as_str() {
         "rs" => {
             let w = WhisperRs::load(&model_path(), true).map_err(|e| format!("{e:?}"))?;
             if !w.on_gpu {
                 return Err("whisper-rs loaded on the CPU, not on the GPU".into());
             }
+            on_gpu = w.on_gpu;
+            model = Box::new(w);
+            cuda = None;
+        }
+        "rs-cpu" => {
+            let w = WhisperRs::load(&model_path(), false).map_err(|e| format!("{e:?}"))?;
+            if w.on_gpu {
+                return Err("whisper-rs loaded on the GPU, not on the CPU".into());
+            }
+            on_gpu = w.on_gpu;
             model = Box::new(w);
             cuda = None;
         }
         "cuda" => {
             cuda_holder = std::sync::Arc::new(CudaWhisper::load(&model_path()).map_err(|e| format!("{e:?}"))?);
+            on_gpu = true;
             model = Box::new(ArcT(std::sync::Arc::clone(&cuda_holder)));
             cuda = Some(&*cuda_holder);
         }
-        b => return Err(format!("unknown backend {b}: use rs or cuda")),
+        b => return Err(format!("unknown backend {b}: use rs, rs-cpu or cuda")),
     }
+    let load_s = t_load.elapsed().as_secs_f64();
+    println!("{backend}: model load {load_s:.3} s, on_gpu {on_gpu}");
 
     let opts = TranscribeOptions { language: "tr".into(), use_gpu: true };
     let mut rows = Vec::new();
@@ -100,7 +116,7 @@ fn run(args: &[String]) -> Result<(), String> {
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&out, serde_json::to_string_pretty(&json!({"backend": backend, "clips": rows})).unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(&out, serde_json::to_string_pretty(&json!({"backend": backend, "load_s": load_s, "clips": rows})).unwrap()).map_err(|e| e.to_string())?;
     Ok(())
 }
 

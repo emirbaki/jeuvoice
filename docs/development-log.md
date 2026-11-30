@@ -1959,3 +1959,37 @@ The removed files are 79.4 MB (the Python archive 47.4 MB, `uv.exe` 31.8 MB and 
 **Tests.** `scripts\cargo.cmd test`: 65 suites, all pass (the app has 255 tests). `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels`: 274 pass, 23 ignored. The ignored real-model tests were not run in this package.
 
 **Still needs Python on a fresh install: nothing, but the voice model is not downloaded.** The app reads the base OmniVoice checkpoint from the Hugging Face cache (`%USERPROFILE%\.cache\huggingface\hub\models--k2-fsa--OmniVoice`), and no Rust downloader fills it yet; `fetch_adapter` downloads only the LoRA adapter. A fresh Windows profile with an empty cache, no Python env and no `JEUVOICE_OMNIVOICE_MODEL` folder fails the voice load in plain words. A model downloader for the base checkpoint is the next item.
+
+### Phase 5, whisper.cpp against CudaWhisper (2026-11-30)
+
+**What ran.** `scripts\compare-whisper.ps1` on the three default clips, two rounds. Each backend runs in its own process and transcribes each clip 4 times. The table uses the median of the runs after the first, so the CUDA start-up is not in the time. The reference text is whisper.cpp's own word list, as `compare_words` uses it. `compare_whisper` now prints the model load time and takes `--backend rs-cpu`, so the same tool gives the CPU row.
+
+**The clips.** 69.0 s in total: `my_voice.ogg` 27.0 s, `my_voice2.mp4` 33.6 s and `ses_001_0007.wav` 8.4 s. No clip of about 60 s exists under `target\reference\whisper` or `target\reference\omnivoice` (the largest is `prompt24.wav`, 24.0 s at 48 kHz), so the run repeated the default set. The two rounds agree within 2%.
+
+Round 2, the final run:
+
+| Clip | Audio | WER | S / D / I | Start diff | whisper.cpp | CudaWhisper | Ratio | RTF whisper.cpp | RTF CudaWhisper |
+|---|---|---|---|---|---|---|---|---|---|
+| my_voice.ogg | 27.0 s | 0.00% | 0 / 0 / 0 | 0 ms | 1.172 s | 1.027 s | 1.14 | 23.0 | 26.3 |
+| my_voice2.mp4 | 33.6 s | 2.86% | 1 / 1 / 0 | 0 ms | 1.919 s | 1.612 s | 1.19 | 17.5 | 20.8 |
+| ses_001_0007.wav | 8.4 s | 0.00% | 0 / 0 / 0 | 0 ms | 0.769 s | 0.531 s | 1.45 | 10.9 | 15.8 |
+| the set | 69.0 s | worst 2.86% | | 0 ms | 3.860 s | 3.170 s | 1.22 | 17.9 | 21.8 |
+
+Round 1 gives 3.873 s against 3.074 s (ratio 1.26). The mean of the two rounds is 3.867 s against 3.122 s: ratio 1.24, so CudaWhisper uses 19.3% less time. The RTF is the audio seconds divided by the run time. The word starts are 0 ms on every clip in both rounds (limit 50 ms). CudaWhisper reports 0 fallback windows.
+
+**Load time, fresh process.** The time around `WhisperRs::load` and `CudaWhisper::load`, before any audio decode. The OS file cache is warm. The steady state is the same clip, `my_voice.ogg`.
+
+| Path | Model load | Steady state | RTF |
+|---|---|---|---|
+| whisper.cpp, CUDA | 4.47 s and 4.19 s | 1.17 to 1.19 s | 22.7 to 23.0 |
+| CudaWhisper | 3.01 s and 3.23 s | 1.02 to 1.03 s | 26.3 to 26.4 |
+| whisper.cpp, CPU | 3.12 s | 30.57 s | 0.88 |
+
+The CPU row uses `use_gpu = false`. whisper.cpp prints "no GPU found" and keeps 0 MiB above idle. Its 27 s clip takes 26.1 times the whisper.cpp GPU time and 29.9 times the CudaWhisper time.
+
+**Video memory.** Peak above the 572 MiB idle value: whisper.cpp 2149 MiB, CudaWhisper 1799 MiB. CudaWhisper uses 350 MiB less (16.3%). The value is the same in both rounds.
+
+**The one text difference.** `my_voice2.mp4` gives 70 reference words against 69 hypothesis words: `vücudu ile` against `vücuduyla`. This is the near tie of `docs\phase1-criterion-1-tie.md` (token 80, `u` against `uy`), where the CudaWhisper distribution matches PyTorch f32 within 0.002. The other two clips are word for word identical.
+
+**Verdict: time yes, WER no by the letter.** CudaWhisper is 1.22 to 1.26 times faster on the set (1.24 on the mean) and 1.14 to 1.16 times faster on the steady 27 s clip, and it uses 350 MiB less video memory. Its WER is 0.00% on two clips and 2.86% on `my_voice2.mp4`, above the 2% limit, because of the one documented near tie. It is not worse anywhere else: the word starts are 0 ms and the words are identical on 2 of 3 clips. whisper.cpp's CUDA build can be dropped on time and memory alone. To drop it on the WER criterion, the user must accept the one token as the model answer.
+
