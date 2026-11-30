@@ -1761,3 +1761,76 @@ Median: 8.04 s against 7.78 s, RMS -19.01 against -18.57 dBFS (-0.90 dB), crest 
 **The criteria file.** `scripts/compare-voice.ps1` now keeps every line in a list and writes `criteria-final.txt` with `[IO.File]::WriteAllText` and `UTF8Encoding($false)`. A run writes 166 lines, the first bytes are `buildi...` and no BOM. A stopped run still writes the lines it has. The file holds the whole run log, so the engine tables above are in it too.
 
 **Tests, and one environment break.** The 44 plain tests of `jeuvoice-omnivoice` pass, the new statistics tests included. The workspace command `scripts\cargo.cmd test` does not build on this machine today, for a reason outside this package: the script pins `CMAKE_GENERATOR=Visual Studio 17 2022` and the installed Visual Studio is now 18 (Community, `C:\Program Files\Microsoft Visual Studio\18`). `whisper-rs-sys` then stops with "could not find any instance of Visual Studio" before any test runs. The CMake on the machine is 3.26, which has no Visual Studio 18 generator, so a one-line script change is not enough. This is a tooling task for the supervisor, not a WP-5 change; the touched crate was tested on its own.
+
+
+### Phase 5, WP-5 after the seed fix (2026-11-30)
+
+**What changed.** Commit `54ee4a0` gives every seed its own stream: `rng_for(seed) = Rng(seed.max(1))` replaces `Rng(seed | 1)`. The Rust token files of the nine draws are now nine distinct files. SHA-256, first 16 digits:
+
+| script | seed 42 | seed 43 | seed 44 |
+|---|---|---|---|
+| s1 | DA6290EC4AAA9877 | E00D9E761F3F0ABA | 6CD2471E576B2318 |
+| s2 | 66220556A65B4885 | 0370BA704090ED6F | 173AAC403FAA9F21 |
+| s3 | FB7B8E872CF1BB78 | B49717A0DED52319 | 25D8090D9BFEC147 |
+
+Before the fix, seeds 42 and 43 made one file for every script (`E00D9E76...` for s1, `0370BA70...` for s2, `B49717A0...` for s3). The seed 43 stream did not change, because `43 | 1` is 43, so its wave repeats the old seed 42/43 values. Seeds 42 and 44 are new draws.
+
+**The 2x2 table with the fixed seeds**, medians of the three seeds:
+
+| script | tokens | decoder | duration s | RMS dBFS | crest | speech RMS dBFS |
+|---|---|---|---|---|---|---|
+| s1 | rust | rust | 8.69 | -19.28 | 8.99 | -17.73 |
+| s1 | rust | engine | 8.69 | -19.28 | 8.99 | -17.73 |
+| s1 | engine | rust | 8.46 | -18.54 | 8.33 | -17.38 |
+| s1 | engine | engine | 8.46 | -18.54 | 8.33 | -17.37 |
+| s2 | rust | rust | 7.62 | -18.71 | 8.33 | -17.39 |
+| s2 | rust | engine | 7.62 | -18.71 | 8.33 | -17.39 |
+| s2 | engine | rust | 7.58 | -18.15 | 8.08 | -16.83 |
+| s2 | engine | engine | 7.58 | -18.15 | 8.08 | -16.83 |
+| s3 | rust | rust | 8.04 | -19.39 | 8.99 | -17.75 |
+| s3 | rust | engine | 8.04 | -19.39 | 8.99 | -17.75 |
+| s3 | engine | rust | 7.78 | -18.64 | 8.48 | -17.27 |
+| s3 | engine | engine | 7.78 | -18.64 | 8.48 | -17.27 |
+
+The decoder column holds again. With the same tokens, the two decoders differ by at most 0.001 dB in RMS, 0.005 in crest and 0 s in duration, over all 18 pairs. The token rows differ by 0.03 to 2.72 dB in RMS. The level follows the tokens, as in the earlier run.
+
+**The nine draws with the engine's own values.** The pair is Rust tokens through the Rust decoder against engine tokens through the engine decoder, after the same post-process.
+
+| script | seed | engine RMS dBFS | engine crest | Rust RMS dBFS | Rust crest | RMS dB | crest |
+|---|---|---|---|---|---|---|---|
+| s1 | 42 | -18.54 | 8.33 | -18.07 | 8.01 | +0.46 | -0.32 |
+| s1 | 43 | -17.36 | 7.25 | -19.71 | 9.18 | -2.35 | +1.93 |
+| s1 | 44 | -18.90 | 8.80 | -19.28 | 8.99 | -0.38 | +0.19 |
+| s2 | 42 | -17.35 | 7.37 | -18.55 | 8.22 | -1.21 | +0.86 |
+| s2 | 43 | -18.64 | 8.31 | -18.71 | 8.62 | -0.06 | +0.31 |
+| s2 | 44 | -18.15 | 8.08 | -18.74 | 8.33 | -0.59 | +0.25 |
+| s3 | 42 | -18.80 | 8.71 | -19.08 | 8.99 | -0.28 | +0.28 |
+| s3 | 43 | -18.57 | 8.48 | -19.70 | 9.66 | -1.13 | +1.18 |
+| s3 | 44 | -18.64 | 8.32 | -19.39 | 8.13 | -0.75 | -0.18 |
+
+Median: 8.04 s against 7.78 s, RMS -19.08 against -18.57 dBFS (-0.59 dB), crest 8.62 against 8.32 (+0.28). The Rust RMS is lower in 8 of 9 draws and the Rust crest is higher in 7 of 9. The paired RMS difference has a mean of -0.70 dB, a standard deviation of 0.81 dB and a t of -2.6 over 8 degrees of freedom. The duration signs stay mixed (5 positive, 4 negative).
+
+**The engine's own spread.** Max minus min of the three draws per script:
+
+| script | engine RMS spread dB | engine crest spread | Rust RMS spread dB | median RMS difference dB |
+|---|---|---|---|---|
+| s1 | 1.54 | 1.55 | 1.63 | -0.74 |
+| s2 | 1.30 | 0.94 | 0.19 | -0.56 |
+| s3 | 0.23 | 0.39 | 0.62 | -0.75 |
+
+The engine's own per-script spread is larger than the median gap on s1 and s2, and about three times the gap on s3. The per-script medians on each side are steady, however: the three engine medians sit in 0.49 dB and the three Rust medians in 0.68 dB, while one draw moves by up to 2.35 dB. The gap has the same sign and almost the same size (-0.56, -0.74 and -0.75 dB) on three unrelated texts, and the duration difference does not (mixed signs). A pure content effect moves the median by the size of the draw scatter. This one does not.
+
+**The deterministic control.** `s1` with `position_temperature = 0` and `class_temperature = 0` on both sides. The engine tokens are the `s1.det.npz` fixture, which equals the `text_vectors.json` tokens on 1712 of 1712 positions. The Rust tokens come from `Voice::render_tokens` in `Mode::Deterministic` (a scratch example, not committed). Both token files go through both decoders and the one post-process:
+
+| tokens | decoder | duration s | RMS dBFS | crest | speech RMS dBFS |
+|---|---|---|---|---|---|
+| rust | rust | 8.68 | -19.22 | 8.32 | -17.81 |
+| rust | engine | 8.68 | -19.22 | 8.32 | -17.81 |
+| engine | engine | 8.67 | -19.49 | 9.05 | -18.03 |
+| engine | rust | 8.67 | -19.49 | 9.06 | -18.03 |
+
+The deterministic tokens agree on only 328 of 1712 positions (19.2%), as the Phase 2 note predicts: the trajectory is chaotic under an arithmetic change, so a token-level match is out of reach. The level gap is absent there all the same: the Rust wave is **+0.27 dB** above the engine wave, and its crest is 0.73 lower. The product mode is the stage that makes the gap.
+
+**The verdict: bias persists, weaker.** The Rust RMS is lower in 8 of 9 draws, the median is -0.59 dB and the per-script median is -0.56 to -0.75 dB on all three scripts. The paired mean is -0.70 dB with a 95% interval of -1.32 to -0.07 dB. The size of the bias is smaller than the engine's own spread on s1 and s2, so the earlier 9-of-9 figure overstated it, and one draw (s1 seed 42) is louder on the Rust side. The direction survives the fixed seeds. It is not content noise, because the per-script medians hold their sign and size while the draws scatter, and the deterministic control has no gap. The target of a fix stays the product-mode token distribution: the position Gumbel stream, the top-k filter and the class temperature.
+
+**Not measured.** The engine deterministic run was not repeated today. The control uses the Phase 2 fixture, so it tests the level of the recorded tokens, not a fresh engine render. The ear check of criterion 4 stays open.
