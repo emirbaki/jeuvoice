@@ -25,13 +25,22 @@ pub(crate) struct Gate {
     /// Every render request, to check the settings it sends.
     pub requests: Mutex<Vec<RenderRequest>>,
     pub open: AtomicBool,
+    /// While set, `job` ends a finished render as cancelled, as a user stop does.
+    pub stop: AtomicBool,
     /// While set, `job` fails as if the engine process died.
     pub broken: AtomicBool,
 }
 
 impl Gate {
     pub fn new(open: bool) -> Arc<Self> {
-        Arc::new(Self { inner: FakeEngineApi::new(), calls: Mutex::new(vec![]), requests: Mutex::new(vec![]), open: AtomicBool::new(open), broken: AtomicBool::new(false) })
+        Arc::new(Self {
+            inner: FakeEngineApi::new(),
+            calls: Mutex::new(vec![]),
+            requests: Mutex::new(vec![]),
+            open: AtomicBool::new(open),
+            stop: AtomicBool::new(false),
+            broken: AtomicBool::new(false),
+        })
     }
 }
 
@@ -56,7 +65,17 @@ impl EngineApi for Gate {
             return Err(EngineError::Failed("the engine is gone".into()));
         }
         let status = self.inner.job(id)?;
-        if !self.open.load(Ordering::SeqCst) && status.result.as_ref().is_some_and(|r| r.get("parts").is_some()) {
+        let is_render = status.result.as_ref().is_some_and(|r| r.get("parts").is_some());
+        if self.stop.load(Ordering::SeqCst) && is_render {
+            return Ok(JobStatus {
+                state: JobState::Cancelled,
+                progress: 0.5,
+                message: "Stopped.".into(),
+                result: None,
+                error: None,
+            });
+        }
+        if !self.open.load(Ordering::SeqCst) && is_render {
             return Ok(JobStatus { state: JobState::Running, progress: 0.5, message: String::new(), result: None, error: None });
         }
         Ok(status)
@@ -340,6 +359,29 @@ fn listen_loads_the_voice_model_and_renders() {
     let renders: Vec<&String> = calls.iter().filter(|c| c.starts_with("render ")).collect();
     assert_eq!(renders.len(), 1);
     assert!(renders[0].ends_with(crate::voice::preset_editor::TRY_SENTENCE));
+}
+
+#[test]
+fn a_stopped_listen_is_a_message_not_a_failure() {
+    use crate::voices::state::VoicesStatus;
+
+    let mut rig = Rig::new(Gate::new(true));
+    let plain = Preset {
+        name: "Duz".into(),
+        kind: PresetKind::Seed,
+        model: ModelRef { base: "k2-fsa/OmniVoice".into(), adapter: AdapterRef::None },
+        ..default_preset()
+    };
+    save_preset(&rig.presets(), &Preset { ref_audio: None, ref_text: None, ..plain }, None).unwrap();
+    rig.engine.stop.store(true, Ordering::SeqCst);
+    rig.rt.update(|s, _| s.voices_listen("Duz"));
+    rig.until("the stop message", |s| s.voices.notice.is_some());
+    assert_eq!(rig.rt.state.voices.status, VoicesStatus::Idle, "a stop is not a failure");
+    assert_eq!(
+        rig.rt.state.voices.notice.as_deref(),
+        Some("The render stopped. The finished parts are kept.")
+    );
+    assert!(rig.rt.state.voices.listened.is_none());
 }
 
 #[test]

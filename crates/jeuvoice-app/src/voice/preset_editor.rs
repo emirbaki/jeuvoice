@@ -352,7 +352,7 @@ pub(crate) fn load_model(api: &Arc<dyn EngineApi>, model: &ModelRef, settings: &
     let preset = Preset { model: model.clone(), ..jeuvoice_core::preset::default_preset() };
     let adapter = crate::voice::state::resolved_adapter(api, &preset, settings, store)?;
     let job = api.load(&model.base, adapter.as_deref(), "auto").map_err(|e| e.to_string())?;
-    if crate::voice::state::wait_job(api, &job, std::time::Duration::from_secs(600)) {
+    if crate::voice::state::wait_job(api, &job, std::time::Duration::from_secs(600)) == crate::voice::state::JobEnd::Done {
         Ok(())
     } else {
         Err(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into())

@@ -53,8 +53,16 @@ enum Pending {
 enum VoicesEvent {
     ClipChecked { clip: Option<PathBuf>, error: Option<String>, text: String, prompt: Option<PathBuf> },
     ModelLoaded { result: Result<(), String>, more: bool },
-    Listened(Result<PathBuf, String>),
+    Listened(Result<ListenOutcome, String>),
     Tick,
+}
+
+/// How the Listen render ended.
+enum ListenOutcome {
+    /// The part file, ready to play.
+    File(PathBuf),
+    /// The user stopped the render. The parts finished before the stop stay on disk.
+    Stopped,
 }
 
 /// What a try was made with: a save must store the same.
@@ -419,10 +427,20 @@ impl VoicesTab {
                 }
                 VoicesEvent::ModelLoaded { result: Err(e), .. } => self.status = VoicesStatus::Failed(e),
                 VoicesEvent::ModelLoaded { result: Ok(()), more } => self.start_tries(more),
-                VoicesEvent::Listened(Ok(file)) => {
+                VoicesEvent::Listened(Ok(ListenOutcome::File(file))) => {
                     self.status = VoicesStatus::Idle;
                     play_file(&file, player, &mut self.notice);
                     self.listened = Some(file);
+                }
+                VoicesEvent::Listened(Ok(ListenOutcome::Stopped)) => {
+                    self.status = VoicesStatus::Idle;
+                    self.notice = Some(
+                        tr!(
+                            "The render stopped. The finished parts are kept.",
+                            "Seslendirme durdu. Tamamlanan bölümler korundu."
+                        )
+                        .into(),
+                    );
                 }
                 VoicesEvent::Listened(Err(e)) => self.status = VoicesStatus::Failed(e),
                 VoicesEvent::Tick => {}
@@ -499,7 +517,7 @@ fn run_listen(
     out_dir: &Path,
     settings: &Settings,
     store: &dyn TokenStore,
-) -> Result<PathBuf, String> {
+) -> Result<ListenOutcome, String> {
     // The encoder and the main model share the card.
     crate::services::clone_prompt::release()?;
     load_model(api, &preset.model, settings, store)?;
@@ -517,13 +535,17 @@ fn run_listen(
         out_dir: out_dir.to_path_buf(),
     };
     let job = api.render(&req).map_err(|e| e.to_string())?;
-    if !crate::voice::state::wait_job(api, &job, Duration::from_secs(600)) {
-        return Err(tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+    match crate::voice::state::wait_job(api, &job, Duration::from_secs(600)) {
+        crate::voice::state::JobEnd::Done => {}
+        crate::voice::state::JobEnd::Cancelled => return Ok(ListenOutcome::Stopped),
+        crate::voice::state::JobEnd::Failed => {
+            return Err(tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+        }
     }
     let status = api.job(&job).map_err(|e| e.to_string())?;
     status
         .render_result()
         .and_then(|r| r.parts.into_iter().next())
-        .map(|p| PathBuf::from(p.file))
+        .map(|p| ListenOutcome::File(PathBuf::from(p.file)))
         .ok_or_else(|| tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into())
 }

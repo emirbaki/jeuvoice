@@ -63,6 +63,8 @@ enum VoiceEvent {
     Done(Box<VoiceDone>),
     TakesDone(Vec<(usize, Take)>),
     Failed(String),
+    /// The user stopped the render. The parts finished before the stop stay on disk.
+    Stopped,
     Notice(String),
 }
 
@@ -898,6 +900,16 @@ impl VoiceTab {
                     self.status = VoiceStatus::Ready;
                 }
                 VoiceEvent::Failed(e) => self.status = VoiceStatus::Failed(e),
+                VoiceEvent::Stopped => {
+                    self.status = VoiceStatus::Ready;
+                    self.notice = Some(
+                        crate::i18n::tr!(
+                            "The render stopped. The finished parts are kept.",
+                            "Seslendirme durdu. Tamamlanan bölümler korundu."
+                        )
+                        .into(),
+                    );
+                }
                 VoiceEvent::Notice(n) => self.notice = Some(n),
             }
         }
@@ -1046,7 +1058,7 @@ fn run_generate(
         Ok(job) => job,
         Err(e) => return fail(e.to_string()),
     };
-    if !wait_job(&api, &load, Duration::from_secs(600)) {
+    if wait_job(&api, &load, Duration::from_secs(600)) != JobEnd::Done {
         return fail(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
     }
     let render = project.render.clone();
@@ -1075,8 +1087,15 @@ fn run_generate(
         Ok(job) => job,
         Err(e) => return fail(e.to_string()),
     };
-    if !wait_job(&api, &render_job, Duration::from_secs(1800)) {
-        return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+    match wait_job(&api, &render_job, Duration::from_secs(1800)) {
+        JobEnd::Done => {}
+        JobEnd::Cancelled => {
+            // The parts finished before the stop are on disk. Keep the project as it is.
+            return say(VoiceEvent::Stopped);
+        }
+        JobEnd::Failed => {
+            return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+        }
     }
     let result = match api.job(&render_job).ok().and_then(|s| s.render_result()) {
         Some(r) => r,
@@ -1184,7 +1203,7 @@ fn run_retakes(
         Ok(job) => job,
         Err(e) => return fail(e.to_string()),
     };
-    if !wait_job(&api, &load, Duration::from_secs(600)) {
+    if wait_job(&api, &load, Duration::from_secs(600)) != JobEnd::Done {
         return fail(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
     }
     let audio_dir = projects_dir.join(&project.name).join(TAKE_PREFIX);
@@ -1225,8 +1244,17 @@ fn run_retakes(
                 Ok(job) => job,
                 Err(e) => return fail(e.to_string()),
             };
-            if !wait_job(&api, &job, Duration::from_secs(1800)) {
-                return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+            match wait_job(&api, &job, Duration::from_secs(1800)) {
+                JobEnd::Done => {}
+                JobEnd::Cancelled => {
+                    if !done.is_empty() {
+                        say(VoiceEvent::TakesDone(done));
+                    }
+                    return say(VoiceEvent::Stopped);
+                }
+                JobEnd::Failed => {
+                    return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+                }
             }
             let result = match api.job(&job).ok().and_then(|s| s.render_result()) {
                 Some(r) => r,
@@ -1293,8 +1321,16 @@ fn run_retakes(
     say(VoiceEvent::TakesDone(done));
 }
 
-/// Wait for an engine job. `false` when it fails or is cancelled.
-pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration) -> bool {
+/// How a waited engine job ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum JobEnd {
+    Done,
+    Cancelled,
+    Failed,
+}
+
+/// Wait for an engine job and say how it ended.
+pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration) -> JobEnd {
     let start = std::time::Instant::now();
     let mut read_errors = 0;
     loop {
@@ -1302,8 +1338,9 @@ pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration)
             Ok(s) => {
                 read_errors = 0;
                 match s.state {
-                    jeuvoice_engine_client::JobState::Done => return true,
-                    jeuvoice_engine_client::JobState::Failed | jeuvoice_engine_client::JobState::Cancelled => return false,
+                    jeuvoice_engine_client::JobState::Done => return JobEnd::Done,
+                    jeuvoice_engine_client::JobState::Cancelled => return JobEnd::Cancelled,
+                    jeuvoice_engine_client::JobState::Failed => return JobEnd::Failed,
                     _ => {}
                 }
             }
@@ -1311,12 +1348,12 @@ pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration)
             Err(_) => {
                 read_errors += 1;
                 if read_errors >= 5 {
-                    return false;
+                    return JobEnd::Failed;
                 }
             }
         }
         if start.elapsed() >= timeout {
-            return false;
+            return JobEnd::Failed;
         }
         std::thread::sleep(Duration::from_millis(500));
     }
