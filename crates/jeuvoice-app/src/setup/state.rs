@@ -33,18 +33,19 @@ pub enum SetupState {
     Done,
 }
 
-/// One command's result: `status` true on success, stdout and stderr bytes.
+/// One command's result: `status` true on success, and the stdout bytes.
+///
+/// Setup reads no error text: a missing `nvidia-smi` is not a failure.
 #[derive(Clone, Debug)]
 pub struct RunResult {
     pub status: bool,
     pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
 }
 
 impl RunResult {
     #[cfg(test)]
     pub fn ok() -> Self {
-        Self { status: true, stdout: b"ok\n".to_vec(), stderr: Vec::new() }
+        Self { status: true, stdout: b"ok\n".to_vec() }
     }
 }
 
@@ -59,7 +60,7 @@ pub struct OsRunner;
 impl CommandRunner for OsRunner {
     fn run(&self, cmd: &str, args: &[String], envs: &[(String, String)]) -> Result<RunResult, String> {
         let out = self.command(cmd, args, envs).output().map_err(|e| e.to_string())?;
-        Ok(RunResult { status: out.status.success(), stdout: out.stdout, stderr: out.stderr })
+        Ok(RunResult { status: out.status.success(), stdout: out.stdout })
     }
 }
 

@@ -95,7 +95,7 @@ mod tests {
 
     #[cfg_attr(not(windows), allow(dead_code))]
     fn out(text: &str, ok: bool) -> Answer {
-        Answer(Ok(RunResult { status: ok, stdout: text.as_bytes().to_vec(), stderr: Vec::new() }))
+        Answer(Ok(RunResult { status: ok, stdout: text.as_bytes().to_vec() }))
     }
 
     const SMI: &str = "name, memory.total [MiB], driver_version\nNVIDIA GeForce RTX 3050 Ti Laptop GPU, 4096 MiB, 581.57\n";
@@ -134,7 +134,7 @@ mod tests {
                 if cmd == "nvidia-smi" {
                     Err("program not found".into())
                 } else {
-                    Ok(RunResult { status: true, stdout: SMI.as_bytes().to_vec(), stderr: Vec::new() })
+                    Ok(RunResult { status: true, stdout: SMI.as_bytes().to_vec() })
                 }
             }
         }
