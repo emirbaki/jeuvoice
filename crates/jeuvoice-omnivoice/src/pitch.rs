@@ -206,7 +206,7 @@ fn istft(spec: &[Complex<f64>], n_frames_in: usize, length: usize) -> Vec<f32> {
     y.into_iter().map(|v| v as f32).collect()
 }
 
-/// `librosa.time_stretch(y, rate)`: the OSTFT, the phase vocoder and the ISTFT.
+/// `librosa.time_stretch(y, rate)`: the STFT, the phase vocoder and the ISTFT.
 fn time_stretch(wave: &[f32], speed: f64) -> Vec<f32> {
     let spec = stft(wave);
     let (stretched, n_frames) = phase_vocoder(&spec, speed);
