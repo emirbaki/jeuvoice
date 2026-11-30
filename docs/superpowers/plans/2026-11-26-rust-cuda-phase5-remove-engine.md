@@ -459,6 +459,30 @@ as `seed + chunk index` (Rust seeds every decode call, and torch's Philox stream
 reproduced), joins the decoded chunks with `cross_fade`, and applies one post-process. The
 cancel check runs between two chunks as it does between two parts.
 
+#### P8 result
+
+**Where the code lives.** `crates/jeuvoice-omnivoice/src/chunk.rs` holds the rule and the join,
+with 13 plain tests. `service.rs` has the `render` branch and `chunk_tokens_with`. The ignored
+pair is in `tests/service.rs`, the script is `tests/data/long_script.json`, and the engine side is
+`tools/reference/chunk_reference.py`.
+
+**The split.** The long script (562 characters, 1005 frames) gives `chunk_len` 209 and the same
+three chunks as the engine, character for character. Chunk 0 ends at a comma. The per-chunk frame
+estimates are equal too: 351, 336 and 316 against the engine's 351, 336 and 316.
+
+**The measurement** (seed 42, rule A2): the Rust wave is 40.09 s at RMS −18.80 dBFS, and the
+engine's wave is 40.19 s at −18.15 dBFS. That is −0.25 percent of the duration and −0.65 dB of the
+level, inside the 5 percent and 1 dB limits. The crest factor is 8.71 against 8.09, the same
+direction that WP-5 measures on the short scripts. The render takes 11.54 s for 40 s of audio.
+
+**A short part is unchanged.** The 193 frame fixture gives the same wave from `render` and from
+`render_tokens` plus `wave_from_tokens`, sample for sample. A part at or under 750 frames runs
+today's code with no new step.
+
+**The one difference.** The engine seeds torch once per render, so its chunks draw from one RNG
+stream. Rust seeds every decode call, so chunk k takes `seed + k`. Torch's Philox stream cannot be
+reproduced, so the comparison runs at the audio level for that reason.
+
 ## Success criteria
 
 1. The app renders with no Python installed and no `engine/` in the repository.

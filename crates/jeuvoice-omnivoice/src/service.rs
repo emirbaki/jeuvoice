@@ -109,9 +109,38 @@ impl Voice {
     }
 
     /// Tokens and audio in one call.
+    ///
+    /// A part over the engine's chunk threshold renders chunk by chunk (`crate::chunk`). A part
+    /// under it takes the one-call path unchanged.
     pub fn render(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize), cancel: Option<&AtomicBool>) -> Result<Vec<f32>> {
+        match crate::chunk::split_part(req.text, self.expected_frames(req)) {
+            None => self.render_one(req, progress, cancel),
+            Some(chunks) => self.render_chunks(&chunks, req, progress, cancel),
+        }
+    }
+
+    /// One model call: the whole part.
+    fn render_one(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize), cancel: Option<&AtomicBool>) -> Result<Vec<f32>> {
         let tokens = self.render_tokens(req, progress, cancel)?;
         self.wave_from_tokens(&tokens, req.prompt.map(|p| p.rms))
+    }
+
+    /// The chunked path of the engine: every chunk with the same voice prompt, one join and one
+    /// post-process.
+    fn render_chunks(
+        &self,
+        chunks: &[String],
+        req: &PartRequest,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+    ) -> Result<Vec<f32>> {
+        let tokens = chunk_tokens_with(chunks, req, cancel, |chunk_req| self.render_tokens(chunk_req, progress, cancel))?;
+        let mut waves = Vec::with_capacity(tokens.len());
+        for chunk in &tokens {
+            waves.push(decode_wave(&self.gpu, &self.blas, &self.audio, &chunk.ids, chunk.len)?);
+        }
+        let joined = crate::chunk::cross_fade(&waves, RATE);
+        Ok(post_process(&joined, req.prompt.map(|p| p.rms)))
     }
 
     /// The frames a part is expected to need, for a progress bar before the render starts.
@@ -122,6 +151,39 @@ impl Voice {
         };
         estimate_frames(req.text, ref_text, ref_frames, req.speed)
     }
+}
+
+/// The token stage of a long part: one chunk at a time, with the cancel check between two.
+///
+/// The engine uses the voice prompt of the part for every chunk. Without a prompt it renders
+/// chunk 0 alone and uses its tokens and its text as the prompt of the other chunks
+/// (`_generate_chunked`, `first_chunk_map`).
+///
+/// The engine seeds torch once per render and every chunk draws from that one stream. Rust seeds
+/// every decode call, so the chunk seed counts up from the part seed by one per chunk.
+fn chunk_tokens_with(
+    chunks: &[String],
+    req: &PartRequest,
+    cancel: Option<&AtomicBool>,
+    mut tokens_for: impl FnMut(&PartRequest) -> Result<Tokens>,
+) -> Result<Vec<Tokens>> {
+    let mut out: Vec<Tokens> = Vec::with_capacity(chunks.len());
+    let mut generated: Option<ClonePrompt> = None;
+    for (index, text) in chunks.iter().enumerate() {
+        if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+            return Err(TtsError::Cancelled);
+        }
+        let params = Params { seed: req.params.seed.wrapping_add(index as u64), ..req.params };
+        let chunk_req = PartRequest { text, prompt: req.prompt.or(generated.as_ref()), params, ..*req };
+        let tokens = tokens_for(&chunk_req)?;
+        if index == 0 && req.prompt.is_none() {
+            // The RMS is unused here: the post-process of the part reads `req.prompt`, which is
+            // none for this path.
+            generated = Some(ClonePrompt::new(tokens.ids.clone(), 0.0, text.clone()).map_err(TtsError::Render)?);
+        }
+        out.push(tokens);
+    }
+    Ok(out)
 }
 
 /// The render settings of one script run.
@@ -355,5 +417,85 @@ mod tests {
         assert_eq!(got.len(), wave.len());
         assert_eq!(got[0], 0);
         assert!((got[10] as f32 / 32767.0 - wave[10]).abs() < 1e-3);
+    }
+
+    fn chunk_request<'a>(text: &'a str, seed: u64) -> PartRequest<'a> {
+        PartRequest {
+            text,
+            language: Some("tr"),
+            instruct: None,
+            prompt: None,
+            params: Params { seed, ..Params::default() },
+            speed: 1.0,
+        }
+    }
+
+    fn four_frames() -> Tokens {
+        Tokens { codebooks: 8, len: 4, ids: vec![7; 32] }
+    }
+
+    #[test]
+    fn a_chunked_part_counts_the_seed_up_and_uses_chunk_zero_as_the_prompt() {
+        let chunks: Vec<String> = vec!["bir.".into(), "iki.".into(), "üç.".into()];
+        let req = chunk_request("bir. iki. üç.", 3);
+        let cancel = AtomicBool::new(false);
+        let mut seen: Vec<(String, u64, Option<String>)> = Vec::new();
+        let tokens = chunk_tokens_with(&chunks, &req, Some(&cancel), |chunk_req| {
+            seen.push((chunk_req.text.to_string(), chunk_req.params.seed, chunk_req.prompt.map(|p| p.text.clone())));
+            Ok(four_frames())
+        })
+        .unwrap();
+        assert_eq!(tokens.len(), 3);
+        assert_eq!(seen[0], ("bir.".to_string(), 3, None), "chunk 0 has no prompt");
+        assert_eq!(seen[1], ("iki.".to_string(), 4, Some("bir.".to_string())), "chunk 0 is the reference");
+        assert_eq!(seen[2], ("üç.".to_string(), 5, Some("bir.".to_string())), "every later chunk uses chunk 0");
+    }
+
+    #[test]
+    fn every_chunk_gets_the_voice_prompt_of_the_part() {
+        let prompt = ClonePrompt::new(vec![1; 8], 0.126, "kısa bir referans.".into()).unwrap();
+        let chunks: Vec<String> = vec!["bir.".into(), "iki.".into()];
+        let req = PartRequest { prompt: Some(&prompt), ..chunk_request("bir. iki.", 10) };
+        let mut seen: Vec<(u64, Option<String>)> = Vec::new();
+        chunk_tokens_with(&chunks, &req, None, |chunk_req| {
+            seen.push((chunk_req.params.seed, chunk_req.prompt.map(|p| p.text.clone())));
+            Ok(four_frames())
+        })
+        .unwrap();
+        assert_eq!(
+            seen,
+            vec![(10, Some("kısa bir referans.".to_string())), (11, Some("kısa bir referans.".to_string()))],
+            "the prompt is the same for both chunks and the seed counts up"
+        );
+    }
+
+    #[test]
+    fn a_cancel_between_two_chunks_stops_the_long_part() {
+        let chunks: Vec<String> = vec!["bir.".into(), "iki.".into(), "üç.".into()];
+        let req = chunk_request("bir. iki. üç.", 3);
+        let cancel = AtomicBool::new(false);
+        let mut calls = 0;
+        let err = chunk_tokens_with(&chunks, &req, Some(&cancel), |_| {
+            calls += 1;
+            cancel.store(true, Ordering::Relaxed);
+            Ok(four_frames())
+        })
+        .expect_err("the stop comes back as an error");
+        assert!(matches!(err, TtsError::Cancelled), "{err}");
+        assert_eq!(calls, 1, "the chunk after the stop must not render");
+    }
+
+    #[test]
+    fn a_cancel_before_the_first_chunk_renders_nothing() {
+        let chunks: Vec<String> = vec!["bir.".into(), "iki.".into()];
+        let cancel = AtomicBool::new(true);
+        let mut calls = 0;
+        let err = chunk_tokens_with(&chunks, &chunk_request("bir. iki.", 3), Some(&cancel), |_| {
+            calls += 1;
+            Ok(four_frames())
+        })
+        .expect_err("a stopped run renders nothing");
+        assert!(matches!(err, TtsError::Cancelled), "{err}");
+        assert_eq!(calls, 0);
     }
 }
