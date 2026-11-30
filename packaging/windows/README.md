@@ -1,9 +1,10 @@
 # Windows release bundle
 
 `collect.ps1` makes `dist\windows\JeuVoice`. The folder holds the app, the CUDA
-runtime and the engine source. The voice runs in the app since Phase 5, so the
-bundle ships no Python, no uv and no lock file. On the first start the app only
-checks the free space and the graphics card. This takes a few seconds.
+runtime and the assets. The voice runs in the app, so the bundle ships no Python,
+no uv, no lock file and no engine source. On the first start the app checks the
+free space and the graphics card, and downloads the base voice model (3.3 GB) when
+the cache does not have it.
 
 ## Make the bundle
 
@@ -28,7 +29,6 @@ the app runs whisper.cpp on the CPU and the transcription still works.
 | `jeuvoice-app.exe` | The app. |
 | `cublas64_13.dll`, `cublasLt64_13.dll` | The CUDA libraries that the voice and the Rust Whisper load at run time. |
 | `msvcp140.dll`, `vcruntime140.dll`, `vcruntime140_1.dll` | The Visual C++ runtime. |
-| `engine\` | The engine source and `overrides.txt`. No venv and no tests. The Python engine is only a fallback. |
 | `assets\` | Presets, recipes and the Kaggle template. |
 
 The app finds these files next to the exe. Do not move them into a `resources`
@@ -49,15 +49,15 @@ the same libraries. Read the list before you ship a new CUDA version:
 ## Pinned downloads
 
 The bundle downloads nothing. The earlier versions pinned a Python archive and
-uv; Phase 5 removed both.
+uv. Phase 5 removed both.
 
 ## Test the bundle
 
 1. Copy `dist\windows\JeuVoice` to a folder with a space and Turkish letters,
    for example `C:\Users\Çağrı Öz\Desktop\JeuVoice Test`.
 2. Start `jeuvoice-app.exe`.
-3. Make sure the Voice tab shows "Setting up the voice engine" and the two
-   steps, then "Ready" after a few seconds.
+3. Make sure the Voice tab shows "Setting up the voice engine" and its steps,
+   then "Ready". The model download takes a few minutes on a new machine.
 4. Open the Transcribe tab while the check runs. It must work.
 5. Make a short render on the Voice tab.
 
@@ -154,5 +154,5 @@ This test does not replace the fresh-account test above.
 ## Size
 
 The bundle is about 1 GB. Most of it is `cublasLt64_13.dll` (about 500 MB). The
-engine environment in the app data folder is about 5 GB after setup, and models
-are extra.
+base voice model in the Hugging Face cache is 3.3 GB. The Whisper model and the
+adapters are extra.

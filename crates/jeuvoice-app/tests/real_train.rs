@@ -1,52 +1,20 @@
-//! A tiny real Kaggle run: 20 own-voice clips, 50 steps, two checkpoints, a render.
+//! A tiny real Kaggle run: 20 own-voice clips, 50 steps, two checkpoints.
 //!
-//! Needs `KAGGLE_TEST_USER`/`KAGGLE_TEST_KEY` in the env, `engine/.venv`, the
-//! OmniVoice base on Hugging Face and Kaggle GPU quota. The tts_lab clips are
+//! Needs `KAGGLE_TEST_USER`/`KAGGLE_TEST_KEY` in the env, the OmniVoice base on
+//! Hugging Face and Kaggle GPU quota. The tts_lab clips are
 //! read-only: they are copied to `target/` first. Run:
 //! `scripts\cargo.cmd test -p jeuvoice-app --release --test real_train -- --ignored --nocapture`
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use jeuvoice_engine_client::{EngineApi, EngineConfig, EngineProcess, JobState, Preset as WirePreset, RenderRequest};
 use jeuvoice_kaggle::{Kaggle, KaggleAuth, KernelSpec, KernelState, accelerator_t4_x2};
 use jeuvoice_whisper::{TranscribeOptions, Transcriber, WhisperRs, model_path};
 
 const CLIPS_SRC: &str = r"D:\MLProjelerim\tts_lab\data\my_voice_a8_clean\clips";
-const REF_WAV: &str = r"D:\MLProjelerim\tts_lab\data\ref\sesim\ses_001_0007.wav";
-const REF_TXT: &str = r"D:\MLProjelerim\tts_lab\data\ref\sesim\ses_001_0007.txt";
 const N_CLIPS: usize = 20;
 const STEPS: u32 = 50;
 const SAVE_STEPS: u32 = 25;
-const TEST_TEXT: &str = "Bugün size kısa bir hikâye anlatacağım. Bu hikâye bir yolculukla başlıyor.";
-
-fn engine_python() -> PathBuf {
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    if cfg!(windows) {
-        manifest.join("../../engine/.venv/Scripts/python.exe")
-    } else {
-        manifest.join("../../engine/.venv/bin/python")
-    }
-}
-
-fn wait_job(api: &dyn EngineApi, job: &jeuvoice_engine_client::JobId, what: &str) {
-    let start = Instant::now();
-    loop {
-        match api.job(job) {
-            Ok(s) => match s.state {
-                JobState::Done => return,
-                JobState::Failed | JobState::Cancelled => panic!("{what} job failed: {:?}", s.error),
-                _ => std::thread::sleep(Duration::from_secs(5)),
-            },
-            Err(e) => {
-                eprintln!("{what} poll failed (retrying): {e}");
-                std::thread::sleep(Duration::from_secs(5));
-            }
-        }
-        assert!(start.elapsed() < Duration::from_secs(30 * 60), "{what} takes too long");
-    }
-}
 
 fn wait_kernel(kaggle: &Kaggle, k: &jeuvoice_kaggle::KernelRef, what: &str) -> jeuvoice_kaggle::KernelStatus {
     let start = Instant::now();
@@ -76,8 +44,8 @@ fn real_tiny_kaggle_run() {
             return;
         }
     };
-    if !engine_python().exists() || !Path::new(CLIPS_SRC).is_dir() || !Path::new(REF_WAV).is_file() {
-        eprintln!("SKIP: engine venv, clips or reference clip missing");
+    if !Path::new(CLIPS_SRC).is_dir() {
+        eprintln!("SKIP: the clips are missing");
         return;
     }
     let model = model_path();
@@ -194,40 +162,8 @@ fn real_tiny_kaggle_run() {
     }
     eprintln!("run_s={:.0}", t0.elapsed().as_secs_f64());
 
-    // 5. Test plays a render with checkpoint-50.
-    let mut proc = EngineProcess::start(&EngineConfig {
-        python: engine_python(),
-        engine_dir: Path::new(env!("CARGO_MANIFEST_DIR")).join("../../engine"),
-        data_dir: root.join("engine-data"),
-        backend: "omnivoice".into(),
-    })
-    .expect("the engine starts");
-    assert!(proc.is_alive());
-    let api = proc.api();
-    let ckpt50 = out.join("result").join("checkpoint-50").to_string_lossy().into_owned();
-    let load = api.load("k2-fsa/OmniVoice", Some(&ckpt50), "auto").expect("load starts");
-    wait_job(&api, &load, "load");
-    let ref_text = std::fs::read_to_string(REF_TXT).unwrap();
-    let mut preset = WirePreset::default();
-    preset.ref_audio = Some(REF_WAV.into());
-    preset.ref_text = Some(ref_text);
-    let req = RenderRequest {
-        script: TEST_TEXT.into(),
-        paragraphs: None,
-        preset,
-        terms: Default::default(),
-        base_seed: 7,
-        part_overrides: HashMap::new(),
-        out_dir: root.join("test-render"),
-    };
-    let render = api.render(&req).expect("render starts");
-    wait_job(&api, &render, "render");
-    let result = api.job(&render).unwrap().render_result().expect("a render result");
-    assert_eq!(result.parts.len(), 1);
-    let wav = PathBuf::from(&result.parts[0].file);
-    assert!(wav.is_file());
-    let secs = hound::WavReader::open(&wav).unwrap().duration() as f32 / 24_000.0;
-    assert!(secs > 1.0, "the test render plays {secs:.1} s of audio");
-    eprintln!("test render: {secs:.1} s at {}", wav.display());
-    proc.stop();
+    // 5. The adapter of checkpoint-50 is complete. The Rust voice renders with an adapter in
+    //    `jeuvoice-omnivoice` (tests/weights.rs, the adapter test), so this test stops here.
+    let config = out.join("result").join("checkpoint-50").join("adapter_config.json");
+    assert!(config.is_file(), "checkpoint-50 has its adapter config");
 }

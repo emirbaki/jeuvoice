@@ -13,7 +13,6 @@ use rune::{Env, Runtime};
 
 use crate::services::speech::EnsureModel;
 use crate::settings::{HF_TOKEN_KEY, MemStore, Settings, TokenStore};
-use crate::services::engine::EngineState;
 use crate::state::{App, Deps, ModelHost};
 use crate::view::view;
 use jeuvoice_kaggle::{KaggleAuth, KeyStore, MemStore as KaggleMemStore};
@@ -177,24 +176,16 @@ fn cpu_mode_shows_the_no_gpu_message() {
 }
 
 #[test]
-fn the_voice_engine_shows_off_with_a_restart_button() {
+fn the_voice_engine_shows_its_state_with_a_restart_button() {
     let rig = Rig::new(true);
-    assert_eq!(rig.text("engine-status"), "Voice engine: off");
+    // The Train tab asks for the engine on each frame, so the state is known at once.
+    let status = rig.text("engine-status");
+    if crate::services::engine::voice_built() {
+        assert!(status.starts_with("Voice engine: ready"), "{status}");
+    } else {
+        assert_eq!(status, format!("Voice engine: {}", crate::services::engine::no_voice_engine()));
+    }
     assert!(rig.on_screen("restart-engine"));
-}
-
-#[test]
-fn an_engine_from_another_version_shows_repair() {
-    let mut rig = Rig::new(true);
-    assert!(!rig.on_screen("repair-engine"), "no Repair while the engine is fine");
-    rig.rt.update(|s, _| {
-        s.transcribe
-            .engine_mut()
-            .set_state_for_tests(EngineState::Failed(crate::version::engine_version_mismatch().into()))
-    });
-    rig.rt.frame(1.0 / 60.0);
-    assert!(rig.text("engine-status").contains("Click Repair"));
-    assert!(rig.on_screen("repair-engine"));
 }
 
 #[test]

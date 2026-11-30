@@ -17,16 +17,11 @@ Time: about 30 minutes for the first build, then about 5 minutes.
 2. Run `scripts/make-dmg.sh`.
 3. Find `dist/macos/JeuVoice.app` and `dist/macos/JeuVoice_<version>_aarch64.dmg`.
 
-The script builds the release app (whisper uses Metal), downloads the pinned
-Python 3.12 and `uv` once, and checks their SHA-256. It puts these files in
+The script builds the release app (whisper uses Metal). It puts one folder in
 `JeuVoice.app/Contents/Resources`:
 
 | File | What it is |
 |---|---|
-| `python-3.12.16-20261110.tar.gz` | python-build-standalone, `aarch64-apple-darwin`, `install_only` |
-| `uv` | uv 0.13.7 for `aarch64-apple-darwin` |
-| `requirements-macos.txt` | The locked engine packages for macOS |
-| `engine/` | The engine source, without `.venv` and tests |
 | `assets/` | Presets, recipes and the Kaggle template |
 
 There are no CUDA files on macOS. The app finds `Contents/Resources` from
@@ -69,16 +64,13 @@ app-specific password. Replace `TEAMID`, `Your Name` and `jeuvoice-notary`.
 
 6. Check the result: `spctl -a -vv -t install dist/macos/JeuVoice_*_aarch64.dmg`.
 
-`uv` and the Python archive are signed by their makers. The Python files that
-setup unpacks go to the app data folder, outside the app, so they do not
-change the app signature.
-
 ## Known limits on macOS
 
 - The Voice tab is off on macOS until the Mac spike passes
   (`VOICE_SUPPORTED` in `voice/state.rs`, see `docs/mac-spike.md`). The app
-  shows the Plan 2 message on the Voice tab. Setup still installs the engine,
-  because the Train tab uses it for data prep.
+  shows the Plan 2 message on the Voice tab. The voice runs on the CUDA kernels
+  only, so a Mac has no voice. The Train tab prepares data in Rust, without the
+  voice.
 - The free-space check reads 0 on macOS, so it never blocks setup. Make sure
   that the Mac has 8 GB free.
 - The build is for Apple Silicon only. An Intel Mac cannot start it.

@@ -129,7 +129,7 @@ pub(crate) fn setup_marker() -> &'static str {
 ///
 /// The marker holds the app version, so a fresh install runs the quick check once.
 pub fn needs_setup(paths: &RuntimePaths) -> bool {
-    let Ok(ok) = std::fs::read_to_string(paths.engine_env.join(".jeuvoice-ok")) else {
+    let Ok(ok) = std::fs::read_to_string(paths.setup_marker()) else {
         return true;
     };
     ok.trim() != setup_marker()
@@ -146,8 +146,8 @@ pub struct SetupDriver {
 }
 
 impl SetupDriver {
-    /// `None` (tests) means no setup. Dev reuses `engine/.venv`, which
-    /// `scripts/engine-dev.cmd` owns, so only an installed app runs setup.
+    /// `None` (tests) means no setup. A dev checkout runs no setup either: only an installed
+    /// app runs it.
     pub fn new(paths: Option<RuntimePaths>) -> Self {
         let state = match &paths {
             Some(p) if p.mode == RuntimeMode::Installed && needs_setup(p) => SetupState::Checking,
@@ -175,26 +175,12 @@ impl SetupDriver {
         self.spawn();
     }
 
-    /// Run setup again after a failure. The worker removes the half-made env.
+    /// Run setup again after a failure.
     pub fn retry(&mut self) {
         if self.running {
             return;
         }
         self.spawn();
-    }
-
-    /// Run setup again for an engine from another version. Only an installed
-    /// app does this: dev keeps `engine/.venv`, which `engine-dev.cmd` owns.
-    pub fn repair(&mut self) {
-        let Some(paths) = self.paths.as_ref() else { return };
-        if paths.mode != RuntimeMode::Installed || self.running {
-            return;
-        }
-        let _ = std::fs::remove_file(paths.engine_env.join(".jeuvoice-ok"));
-        self.state = SetupState::Checking;
-        if self.waker.is_some() {
-            self.spawn();
-        }
     }
 
     fn spawn(&mut self) {
@@ -209,7 +195,7 @@ impl SetupDriver {
         std::thread::spawn(move || {
             let req = SetupRequest {
                 paths,
-                voice_available: crate::services::engine::rust_voice_built(),
+                voice_available: crate::services::engine::voice_built(),
                 model: ModelSetup::http(),
             };
             crate::setup::steps::run(

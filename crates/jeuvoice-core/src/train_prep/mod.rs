@@ -1,4 +1,4 @@
-//! The engine's training data preparation (`engine/jeuvoice_engine/dataprep.py`).
+//! The engine's training data preparation (`tools/reference/engine_ref/dataprep.py`).
 //!
 //! The Train tab sends clips to the engine for cleaning, for a Hugging Face dataset read and
 //! for the two manifests. This module does the same work in Rust: it reads a clip as mono at
@@ -10,6 +10,7 @@
 
 mod adapter;
 mod band;
+mod hf_viewer;
 mod manifest;
 mod rng;
 mod sos;
@@ -20,6 +21,7 @@ pub use adapter::{
     DOWNLOAD_FAILED, FetchError, FileBody, HF_TOKEN_MESSAGE, Hub, HttpHub, RepoFile, Snapshot,
     adapter_dir, fetch_adapter, fetch_adapter_with,
 };
+pub use hf_viewer::{HfQuery, HttpViewer, PAGE, VIEWER_ENDPOINT, Viewer, ViewerError, read_rows};
 pub use manifest::{ManifestClip, Row, manifest_rows, prep_manifest, write_manifests};
 
 /// Rate of every cleaned clip. The tokenizer and the trainer both read 24 kHz.

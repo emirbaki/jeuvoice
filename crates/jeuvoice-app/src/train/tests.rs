@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use jeuvoice_core::transcript::{Transcript, Word};
-use jeuvoice_engine_client::{FakeEngineApi, Health};
+use crate::services::engine_api::{FakeEngineApi, Health};
 use jeuvoice_kaggle::{DatasetRef, KaggleError, KernelRef, KernelSpec, KernelState, KernelStatus, KeyStore, MemStore as KaggleMem};
 use jeuvoice_whisper::{FakeTranscriber, TranscribeOptions, Transcriber, WhisperError};
 use rune::{Env, Runtime};
@@ -668,48 +668,48 @@ impl SpyEngine {
     }
 }
 
-impl jeuvoice_engine_client::EngineApi for SpyEngine {
-    fn health(&self) -> Result<Health, jeuvoice_engine_client::EngineError> {
+impl crate::services::engine_api::EngineApi for SpyEngine {
+    fn health(&self) -> Result<Health, crate::services::engine_api::EngineError> {
         self.inner.health()
     }
-    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, jeuvoice_engine_client::EngineError> {
+    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
         self.loads.lock().unwrap().push((m.into(), a.map(str::to_string), d.into()));
         self.inner.load(m, a, d)
     }
-    fn unload(&self) -> Result<(), jeuvoice_engine_client::EngineError> {
+    fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.unload()
     }
-    fn render(&self, r: &RenderRequest) -> Result<JobId, jeuvoice_engine_client::EngineError> {
+    fn render(&self, r: &RenderRequest) -> Result<JobId, crate::services::engine_api::EngineError> {
         self.scripts.lock().unwrap().push(r.script.clone());
         self.inner.render(r)
     }
-    fn job(&self, id: &JobId) -> Result<JobStatus, jeuvoice_engine_client::EngineError> {
+    fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
         self.inner.job(id)
     }
-    fn cancel(&self, id: &JobId) -> Result<(), jeuvoice_engine_client::EngineError> {
+    fn cancel(&self, id: &JobId) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.cancel(id)
     }
-    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, jeuvoice_engine_client::EngineError> {
+    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, crate::services::engine_api::EngineError> {
         self.inner.fetch_adapter(r, s, t)
     }
-    fn prep_clean(&self, clips: &[(String, String)], out: &std::path::Path) -> Result<JobId, jeuvoice_engine_client::EngineError> {
+    fn prep_clean(&self, clips: &[(String, String)], out: &std::path::Path) -> Result<JobId, crate::services::engine_api::EngineError> {
         self.inner.prep_clean(clips, out)
     }
-    fn prep_hf(&self, req: &jeuvoice_engine_client::HfPrep) -> Result<JobId, jeuvoice_engine_client::EngineError> {
+    fn prep_hf(&self, req: &crate::services::engine_api::HfPrep) -> Result<JobId, crate::services::engine_api::EngineError> {
         self.inner.prep_hf(req)
     }
     fn prep_manifest(
         &self,
-        clips: &[jeuvoice_engine_client::PrepClip],
+        clips: &[crate::services::engine_api::PrepClip],
         weights: &[(String, u32)],
         dev_ratio: f64,
         out_dir: &std::path::Path,
-    ) -> Result<JobId, jeuvoice_engine_client::EngineError> {
+    ) -> Result<JobId, crate::services::engine_api::EngineError> {
         self.inner.prep_manifest(clips, weights, dev_ratio, out_dir)
     }
 }
 
-use jeuvoice_engine_client::{JobId, JobStatus, RenderRequest};
+use crate::services::engine_api::{JobId, JobStatus, RenderRequest};
 
 /// A run with one checkpoint, ready to test by ear.
 fn checkpoint_rig() -> (Rig, Arc<SpyEngine>) {

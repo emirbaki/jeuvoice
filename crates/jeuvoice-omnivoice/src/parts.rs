@@ -1,6 +1,6 @@
 //! The engine's text pipeline: a script in, render parts out.
 //!
-//! This is `engine/jeuvoice_engine/text.py` in Rust, with the same order: split the paragraphs,
+//! This is `tools/reference/engine_ref/text.py` in Rust, with the same order: split the paragraphs,
 //! split each paragraph into sentences and group them by language, run the Turkish normalizer,
 //! clean each group, then apply the user's respell list. The engine runs `trnorm.normalize` before
 //! the cleaning to read numbers, dates and abbreviations as words. `crate::trnorm` is that step.

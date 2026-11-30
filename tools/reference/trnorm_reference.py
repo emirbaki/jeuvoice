@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, "engine")
 from trnorm import normalize  # noqa: E402
 
-ROOT = Path("engine/tests/fixtures")
+ROOT = Path("tools/reference/engine_ref/fixtures")
 
 
 def read(name: str) -> str:

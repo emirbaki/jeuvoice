@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
-use jeuvoice_engine_client::{
+use crate::services::engine_api::{
     EngineApi, EngineError, Health, JobId, JobState, JobStatus, PartResult, RenderRequest, RenderResult,
 };
 use jeuvoice_core::train_prep::{FetchError, Hub, HttpHub, fetch_adapter_with};
@@ -289,7 +289,7 @@ impl LocalEngine {
     }
 
     fn send(&self, command: Command) -> Result<(), EngineError> {
-        self.tx.send(command).map_err(|_| EngineError::Failed("The Rust voice engine stopped. Restart JeuVoice.".into()))
+        self.tx.send(command).map_err(|_| EngineError::Stopped)
     }
 }
 
@@ -301,7 +301,7 @@ impl EngineApi for LocalEngine {
             device: "cuda".into(),
             vram_total_gb: LocalEngine::card_total_gb(),
             model_loaded: self.table.lock().unwrap_or_else(|e| e.into_inner()).loaded,
-            version: crate::version::ENGINE_VERSION.into(),
+            version: env!("CARGO_PKG_VERSION").into(),
         })
     }
 
@@ -768,7 +768,7 @@ impl LocalVoice for RustVoice {
     }
 }
 
-/// The engine the app uses. A failed load sends the app to the Python engine.
+/// The voice engine the app uses. The model loads on the first render, not here.
 pub fn rust_engine() -> Result<Arc<dyn EngineApi>, EngineError> {
     let engine = LocalEngine::start(|| Ok(Box::new(RustVoice::new()) as Box<dyn LocalVoice>));
     engine.health()?;
@@ -884,7 +884,7 @@ mod tests {
     }
 
     fn request(dir: &Path) -> RenderRequest {
-        use jeuvoice_engine_client::Preset;
+        use crate::services::engine_api::Preset;
         RenderRequest {
             script: "Birinci paragraf.\n\nİkinci paragraf.".into(),
             paragraphs: None,
@@ -1096,7 +1096,7 @@ mod tests {
         assert!(health.ok);
         assert!(health.backend.contains("Rust"), "{}", health.backend);
         assert_eq!(health.device, "cuda");
-        assert_eq!(health.version, crate::version::ENGINE_VERSION);
+        assert_eq!(health.version, env!("CARGO_PKG_VERSION"));
         assert!(!health.model_loaded, "nothing is loaded yet");
     }
 
@@ -1435,7 +1435,7 @@ mod tests {
         let prompt_path = out_dir.join("ref.bin");
         prompt.write(&prompt_path).expect("the prompt file");
 
-        let mut preset = jeuvoice_engine_client::Preset { num_step: 32, guidance: 2.5, ..Default::default() };
+        let mut preset = crate::services::engine_api::Preset { num_step: 32, guidance: 2.5, ..Default::default() };
         preset.ref_prompt = Some(prompt_path.to_string_lossy().into_owned());
         preset.ref_text = Some(ref_text.to_string());
         let req = RenderRequest {
@@ -1493,7 +1493,7 @@ mod tests {
         let out_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/local-engine-clip");
         let _ = std::fs::remove_dir_all(&out_dir);
         std::fs::create_dir_all(&out_dir).expect("the output folder");
-        let mut preset = jeuvoice_engine_client::Preset { num_step: 32, guidance: 2.5, ..Default::default() };
+        let mut preset = crate::services::engine_api::Preset { num_step: 32, guidance: 2.5, ..Default::default() };
         preset.ref_audio = Some(clip.to_string_lossy().into_owned());
         preset.ref_text = Some(ref_text.to_string());
         let req = RenderRequest {

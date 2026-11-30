@@ -18,7 +18,7 @@ use std::sync::{Arc, mpsc};
 use jeuvoice_core::audio::{self, to_whisper};
 use jeuvoice_core::queue::Update;
 use jeuvoice_core::train::{Clip, Source, SourceKind, TrainSettings, minutes_by_source};
-use jeuvoice_engine_client::{EngineApi, HfPrep, PrepClip, parse_prep_clips};
+use crate::services::engine_api::{EngineApi, HfPrep, PrepClip, parse_prep_clips};
 use jeuvoice_kaggle::{KaggleAuth, KeyStore};
 use rune::{TextEdit, Waker};
 
@@ -1367,15 +1367,15 @@ pub(crate) fn unique_name(sources: &[Source], base: &str) -> String {
 }
 
 /// Wait for an engine prep job. `true` while it finishes; the error is plain.
-fn wait_job(api: &Arc<dyn EngineApi>, job: &jeuvoice_engine_client::JobId) -> Result<jeuvoice_engine_client::JobStatus, String> {
+fn wait_job(api: &Arc<dyn EngineApi>, job: &crate::services::engine_api::JobId) -> Result<crate::services::engine_api::JobStatus, String> {
     loop {
         match api.job(job) {
             Ok(s) => match s.state {
-                jeuvoice_engine_client::JobState::Done => return Ok(s),
-                jeuvoice_engine_client::JobState::Failed => {
+                crate::services::engine_api::JobState::Done => return Ok(s),
+                crate::services::engine_api::JobState::Failed => {
                     return Err(s.error.unwrap_or_else(|| crate::i18n::tr!("Preparing the data failed. Try again.", "Veri hazırlanamadı. Tekrar deneyin.").into()));
                 }
-                jeuvoice_engine_client::JobState::Cancelled => return Err(crate::i18n::tr!("Preparing the data stopped.", "Veri hazırlama durdu.").into()),
+                crate::services::engine_api::JobState::Cancelled => return Err(crate::i18n::tr!("Preparing the data stopped.", "Veri hazırlama durdu.").into()),
                 _ => std::thread::sleep(std::time::Duration::from_millis(200)),
             },
             Err(e) => return Err(e.to_string()),

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use jeuvoice_core::audio;
 use jeuvoice_core::preset::{AdapterRef, BUILTIN_PRESET, ModelRef, Preset, PresetKind, default_preset, delete_preset, list_presets};
-use jeuvoice_engine_client::{EngineApi, EngineError, Health, JobId, JobStatus, RenderRequest};
+use crate::services::engine_api::{EngineApi, EngineError, Health, JobId, JobStatus, RenderRequest};
 use jeuvoice_whisper::Transcriber;
 use rune::{TextEdit, Waker};
 
@@ -230,7 +230,6 @@ impl VoicesTab {
         if let Some(api) = self.engine_api.clone().or_else(|| engine.api()) {
             return Some(api);
         }
-        engine.ensure_started();
         self.status = VoicesStatus::StartingEngine;
         self.pending = Some(pending);
         None
@@ -521,7 +520,7 @@ fn run_listen(
     // The encoder and the main model share the card.
     crate::services::clone_prompt::release()?;
     load_model(api, &preset.model, settings, store)?;
-    let mut wire: jeuvoice_engine_client::Preset =
+    let mut wire: crate::services::engine_api::Preset =
         serde_json::from_value(jeuvoice_core::preset::to_engine_json(preset, ref_audio, None)).map_err(|e| e.to_string())?;
     wire.ref_text = preset.ref_text.clone();
     wire.ref_prompt = ref_prompt;

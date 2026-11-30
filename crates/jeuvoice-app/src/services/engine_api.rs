@@ -1,6 +1,11 @@
-//! Engine HTTP API: serde types mirroring `engine/jeuvoice_engine/server.py` + `jobs.py`.
+//! The voice engine API of the app: the trait, the job and render types, and a fake engine.
+//!
+//! These types came from the HTTP API of the deleted Python engine. The Rust engine
+//! (`local_engine`) and the training data jobs (`prep_jobs`) answer the same trait, so the
+//! tabs did not change when the Python engine went.
 
 use std::collections::HashMap;
+#[cfg(test)]
 use std::sync::Mutex;
 
 use jeuvoice_core::terms::Terms;
@@ -9,22 +14,17 @@ use serde::{Deserialize, Serialize};
 /// Plain errors the UI can show as is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineError {
-    /// The engine did not start (or the first call failed).
-    StartFailed,
-    /// The engine process is gone.
+    /// The voice worker is gone. Only the Rust engine of a GPU build has a worker.
+    #[cfg_attr(not(feature = "cuda-kernels"), allow(dead_code))]
     Stopped,
-    /// The engine refused the token or the call.
-    Refused,
-    /// Anything else, in plain words (the server's `error` field, never a traceback).
+    /// Anything else, in plain words, never a backtrace.
     Failed(String),
 }
 
 impl std::fmt::Display for EngineError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::StartFailed => write!(f, "The voice engine did not start. Open Settings and click Restart engine."),
             Self::Stopped => write!(f, "The voice engine stopped. Click Restart engine."),
-            Self::Refused => write!(f, "The voice engine refused the connection. Restart the engine and try again."),
             Self::Failed(e) => write!(f, "{e}"),
         }
     }
@@ -167,6 +167,7 @@ pub fn parse_prep_clips(status: &JobStatus) -> Option<Vec<PrepClip>> {
 }
 
 /// The manifest counts of a finished `/prep/manifest` job: `(train, dev)` rows.
+#[cfg(test)]
 pub fn parse_prep_manifest(status: &JobStatus) -> Option<(usize, usize)> {
     let v = status.result.clone()?;
     Some((v.get("train")?.as_u64()? as usize, v.get("dev")?.as_u64()? as usize))
@@ -197,6 +198,8 @@ pub trait EngineApi: Send + Sync {
     fn unload(&self) -> Result<(), EngineError>;
     fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError>;
     fn job(&self, id: &JobId) -> Result<JobStatus, EngineError>;
+    /// Stop a job. No tab has a cancel button yet, so only the tests call it.
+    #[allow(dead_code)]
     fn cancel(&self, id: &JobId) -> Result<(), EngineError>;
     /// Download a Hugging Face adapter into the engine data folder.
     fn fetch_adapter(&self, repo: &str, subfolder: Option<&str>, token: Option<&str>) -> Result<std::path::PathBuf, EngineError>;
@@ -220,169 +223,13 @@ pub trait EngineApi: Send + Sync {
     }
 }
 
-/// HTTP engine client over `ureq`.
-#[derive(Clone)]
-pub struct HttpEngine {
-    base: String,
-    token: String,
-}
-
-impl HttpEngine {
-    pub fn new(port: u16, token: impl Into<String>) -> Self {
-        Self { base: format!("http://127.0.0.1:{port}"), token: token.into() }
-    }
-
-    fn get<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, EngineError> {
-        let mut res = ureq::get(format!("{}{path}", self.base))
-            .header("X-JeuVoice-Token", self.token.as_str())
-            .call()
-            .map_err(map_ureq)?;
-        res.body_mut().read_json().map_err(|_| EngineError::Failed("The voice engine gave a bad answer.".into()))
-    }
-
-    fn post<B: Serialize, T: serde::de::DeserializeOwned>(&self, path: &str, body: &B) -> Result<T, EngineError> {
-        let mut res = ureq::post(format!("{}{path}", self.base))
-            .header("X-JeuVoice-Token", self.token.as_str())
-            .header("Content-Type", "application/json")
-            .send_json(body)
-            .map_err(map_ureq)?;
-        res.body_mut().read_json().map_err(|_| EngineError::Failed("The voice engine gave a bad answer.".into()))
-    }
-
-    /// Ask the engine process to stop (used by `EngineProcess::stop`).
-    pub fn shutdown(&self) -> Result<(), EngineError> {
-        #[derive(Deserialize)]
-        struct Ok {
-            #[allow(dead_code)]
-            ok: bool,
-        }
-        let body = serde_json::json!({});
-        // The server answers, then stops: a closed connection still counts as stopped.
-        match self.post::<_, Ok>("/shutdown", &body) {
-            Ok(_) | Err(EngineError::Stopped) => Ok(()),
-            Err(e) => Err(e),
-        }
-    }
-}
-
-fn map_ureq(e: ureq::Error) -> EngineError {
-    match e {
-        ureq::Error::StatusCode(401) => EngineError::Refused,
-        ureq::Error::StatusCode(_) => EngineError::Failed("The voice engine refused the call.".into()),
-        // No connection: the process is gone.
-        _ => EngineError::Stopped,
-    }
-}
-
-#[derive(Deserialize)]
-struct JobCreated {
-    job: JobId,
-}
-
-impl EngineApi for HttpEngine {
-    fn health(&self) -> Result<Health, EngineError> {
-        self.get("/health")
-    }
-
-    fn load(&self, model: &str, adapter_dir: Option<&str>, device: &str) -> Result<JobId, EngineError> {
-        let body = serde_json::json!({"model": model, "adapter_dir": adapter_dir, "device": device});
-        self.post::<_, JobCreated>("/load", &body).map(|r| r.job)
-    }
-
-    fn unload(&self) -> Result<(), EngineError> {
-        #[derive(Deserialize)]
-        struct Ok {
-            #[allow(dead_code)]
-            ok: bool,
-        }
-        let body = serde_json::json!({});
-        self.post::<_, Ok>("/unload", &body).map(|_| ())
-    }
-
-    fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError> {
-        self.post::<_, JobCreated>("/render", req).map(|r| r.job)
-    }
-
-    fn job(&self, id: &JobId) -> Result<JobStatus, EngineError> {
-        let mut res = ureq::get(format!("{}/jobs/{id}", self.base))
-            .header("X-JeuVoice-Token", self.token.as_str())
-            .call()
-            .map_err(map_ureq)?;
-        res.body_mut()
-            .read_json()
-            .map_err(|_| EngineError::Failed("The voice engine gave a bad answer.".into()))
-    }
-
-    fn cancel(&self, id: &JobId) -> Result<(), EngineError> {
-        #[derive(Deserialize)]
-        struct Ok {
-            #[allow(dead_code)]
-            ok: bool,
-        }
-        let body = serde_json::json!({});
-        self.post::<_, Ok>(&format!("/jobs/{id}/cancel"), &body).map(|_| ())
-    }
-
-    fn fetch_adapter(&self, repo: &str, subfolder: Option<&str>, token: Option<&str>) -> Result<std::path::PathBuf, EngineError> {
-        #[derive(Deserialize)]
-        struct Reply {
-            ok: bool,
-            path: Option<String>,
-            error: Option<String>,
-        }
-        let body = serde_json::json!({"repo": repo, "subfolder": subfolder, "token": token});
-        let reply: Reply = self.post("/fetch_adapter", &body)?;
-        if reply.ok {
-            reply.path.map(std::path::PathBuf::from).ok_or_else(|| EngineError::Failed("The voice engine gave a bad answer.".into()))
-        } else {
-            Err(EngineError::Failed(reply.error.unwrap_or_else(|| "The model files could not be downloaded.".into())))
-        }
-    }
-
-    fn prep_clean(&self, clips: &[(String, String)], out_dir: &std::path::Path) -> Result<JobId, EngineError> {
-        let body = serde_json::json!({
-            "clips": clips.iter().map(|(id, audio)| serde_json::json!({"id": id, "audio": audio})).collect::<Vec<_>>(),
-            "out_dir": out_dir,
-        });
-        self.post::<_, JobCreated>("/prep/clean", &body).map(|r| r.job)
-    }
-
-    fn prep_hf(&self, req: &HfPrep) -> Result<JobId, EngineError> {
-        let body = serde_json::json!({
-            "repo": req.repo,
-            "config": req.config,
-            "split": req.split,
-            "audio_col": req.audio_col,
-            "text_col": req.text_col,
-            "limit": req.limit,
-            "token": req.token,
-            "out_dir": req.out_dir,
-        });
-        self.post::<_, JobCreated>("/prep/hf", &body).map(|r| r.job)
-    }
-
-    fn prep_manifest(
-        &self,
-        clips: &[PrepClip],
-        weights: &[(String, u32)],
-        dev_ratio: f64,
-        out_dir: &std::path::Path,
-    ) -> Result<JobId, EngineError> {
-        let body = serde_json::json!({
-            "clips": clips,
-            "sources": weights.iter().map(|(name, weight)| serde_json::json!({"name": name, "weight": weight})).collect::<Vec<_>>(),
-            "dev_ratio": dev_ratio,
-            "out_dir": out_dir,
-        });
-        self.post::<_, JobCreated>("/prep/manifest", &body).map(|r| r.job)
-    }
-}
-
 /// In-memory engine for app tests: renders are silent WAVs, done at once.
+#[cfg(test)]
 pub struct FakeEngineApi {
     jobs: Mutex<Vec<JobStatus>>,
 }
 
+#[cfg(test)]
 impl FakeEngineApi {
     pub fn new() -> Self {
         Self { jobs: Mutex::new(Vec::new()) }
@@ -397,12 +244,14 @@ impl FakeEngineApi {
     }
 }
 
+#[cfg(test)]
 impl Default for FakeEngineApi {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(test)]
 impl EngineApi for FakeEngineApi {
     fn health(&self) -> Result<Health, EngineError> {
         Ok(Health {
@@ -573,12 +422,14 @@ impl EngineApi for FakeEngineApi {
     }
 }
 
+#[cfg(test)]
 fn write_tone(path: &std::path::Path, secs: f32) -> std::io::Result<()> {
     let samples: Vec<f32> =
         (0..(24_000.0 * secs) as usize).map(|k| (k as f32 * 440.0 * std::f32::consts::TAU / 24_000.0).sin() * 0.3).collect();
     write_wav(path, &samples)
 }
 
+#[cfg(test)]
 fn write_wav(path: &std::path::Path, samples: &[f32]) -> std::io::Result<()> {
     let spec = hound::WavSpec {
         channels: 1,

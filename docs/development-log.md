@@ -2070,3 +2070,37 @@ The setup tests add `setup_downloads_the_voice_model_once`: the step runs, the f
 **What still downloads by another path.** The LoRA adapter (Voice and Voices tabs, on the first render, `fetch_adapter` into the app data folder) and the Whisper `large-v3-turbo` model (Transcribe tab, on the first transcription, about 1.6 GB). The Python engine, when it is the fallback on a machine that has it, reads the same cache and downloads its own copies there.
 
 **Suites.** `scripts\cargo.cmd test`: 66 suites, all pass (638 tests pass, 42 ignored). `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels`: 277 pass, 27 ignored. The `jeuvoice-omnivoice` suite passes as it is.
+
+### Phase 5, the engine deletion (2026-12-01)
+
+**What went.** `engine/` (the Python server, its jobs, its tests and its setup files), `crates/jeuvoice-engine-client` (the HTTP client and the process start), `crates/jeuvoice-app/tests/real_voice.rs` (it drove the Python process), `crates/jeuvoice-app/src/version.rs` (the engine version check and the Settings **Repair** button), the `Fallback` switch, `JEUVOICE_RUST_VOICE`, the Python paths in `runtime_paths.rs` and the engine copy in `collect.ps1` and `make-dmg.sh`.
+
+**What moved.**
+
+| From | To | Why |
+|---|---|---|
+| `jeuvoice-engine-client/src/api.rs` (without `HttpEngine`) | `jeuvoice-app/src/services/engine_api.rs` | The tabs keep the `EngineApi` trait and its types |
+| `engine/jeuvoice_engine/text.py`, `dataprep.py` | `tools/reference/engine_ref/` | `parts_reference.py`, `trnorm_reference.py` and `train_prep_reference.py` import them |
+| `engine/tests/fixtures/script_*.txt` | `tools/reference/engine_ref/fixtures/` | The same two tools read them |
+| `engine/requirements*.txt`, `overrides.txt`, `requirements.in` | `tools/reference/env/` | The recipe of the reference environment |
+| `scripts/engine-dev.cmd`, `lock-engine.cmd` | `scripts/reference-env.cmd`, `lock-reference-env.cmd` | They make and lock that environment |
+
+The reference environment stays in `engine\.venv`, which git ignores, so every tool command in `tools/reference` stays the same. `parts_reference.py` writes `parts_vectors.json` again with no diff from its new place.
+
+**A bug that this work found.** The Rust voice is the default since WP-9. The app then gave the Train tab the Rust engine, and that engine did not answer `prep_clean`, `prep_hf` and `prep_manifest`. So the Train tab could not prepare data unless the Python engine ran. `services/prep_jobs.rs` now runs the three jobs in Rust, one thread for each job, with `jeuvoice_core::train_prep`. `WithPrep` puts the runner in front of the voice engine. The runner needs no graphics card, so it works in every build.
+
+**The Hugging Face dataset reader.** The Python engine read a dataset with `datasets.load_dataset(..., streaming=True)`. `jeuvoice_core::train_prep::hf_viewer` reads it through the dataset viewer API: `/splits` picks the config, `/rows` gives pages of 100 rows, and the reader downloads and decodes the audio file of each row. The user decided this on 2026-12-01. Two limits:
+1. The viewer works only for datasets that it can show. A private dataset needs a token that the viewer accepts.
+2. A local dataset folder (`load_from_disk`) does not work. The Train tab takes local clips as files or a folder.
+
+The errors are plain: the token sentence for 401 and 403, a "not found" sentence for 404, one sentence each for a wrong split and a wrong audio column, and one for a dataset that the viewer cannot show (422, 501). The ignored test `the_real_viewer_reads_a_public_dataset` reads 3 rows of `hf-internal-testing/librispeech_asr_dummy`: 16 kHz, the first row 5.86 s.
+
+**The engine service.** `EngineService` holds no process now. `api()` always gives an engine: the Rust voice behind `WithPrep`, or a `NoVoice` engine that fails each voice call with one sentence (no graphics card, or a build without `cuda-kernels`). The state is Off before the first voice call, Ready when the Rust engine runs, and Failed with the reason. **Restart engine** unloads the voice and makes it again on the next call.
+
+**The Whisper CPU switch went.** `whisper_must_use_cpu` and `unload_for_transcribe` moved Whisper to the CPU while the Python engine held the card. The card owner keeps one family on the card now, so the switch is not necessary. The app poll also stopped giving the Voice and Voices tabs the shared engine when the state turned Ready: the tabs ask the service when they have no engine.
+
+**The setup marker.** It moved from `<data>\engine-env\.jeuvoice-ok` to `<data>\.jeuvoice-ok`. An installed machine runs the quick check once more. The model is in the cache, so that check downloads nothing.
+
+**The macOS build.** The voice runs only on the CUDA kernels, so a Mac has no voice, as after WP-9. `make-dmg.sh` ships the assets only, with no Python, no uv and no engine.
+
+**Suites.** `scripts\cargo.cmd test`: 63 suites, all pass (644 tests pass, 41 ignored). `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels --bin jeuvoice-app`: 273 pass, 24 ignored.

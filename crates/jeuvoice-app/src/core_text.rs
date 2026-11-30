@@ -87,7 +87,7 @@ pub fn queue_failure(text: &str) -> String {
     message(text)
 }
 
-/// Known English error texts from `jeuvoice-whisper`, `jeuvoice-engine-client`
+/// Known English error texts from `jeuvoice-whisper`, the engine API (`services::engine_api`)
 /// and `jeuvoice-kaggle`, with their Turkish words. `{}` in the English text
 /// matches any part. `{0}`, `{1}` in the Turkish text put those parts back.
 /// A longer pattern comes before a shorter one that also matches.
@@ -100,10 +100,8 @@ const MESSAGES: &[(&str, &str)] = &[
         "Konuşma modeli indirilemedi. İnternet bağlantısını denetleyip Ayarlar sekmesinden tekrar deneyin.",
     ),
     ("A file could not be saved. Check the free disk space.", "Bir dosya kaydedilemedi. Boş disk alanını denetleyin."),
-    // jeuvoice-engine-client
-    ("The voice engine did not start. Open Settings and click Restart engine.", "Ses motoru başlamadı. Ayarlar'ı açıp Motoru yeniden başlat'a tıklayın."),
+    // services::engine_api and services::engine
     ("The voice engine stopped. Click Restart engine.", "Ses motoru durdu. Motoru yeniden başlat'a tıklayın."),
-    ("The voice engine refused the connection. Restart the engine and try again.", "Ses motoru bağlantıyı reddetti. Motoru yeniden başlatıp tekrar deneyin."),
     ("This engine cannot prepare training data.", "Bu motor eğitim verisi hazırlayamaz."),
     ("The voice engine gave a bad answer.", "Ses motoru geçersiz bir yanıt verdi."),
     ("The voice engine refused the call.", "Ses motoru isteği reddetti."),
@@ -224,7 +222,7 @@ mod tests {
     #[test]
     fn crate_messages_show_in_turkish() {
         set_lang(Lang::Tr);
-        let engine = jeuvoice_engine_client::EngineError::Stopped.to_string();
+        let engine = crate::services::engine_api::EngineError::Stopped.to_string();
         assert_eq!(message(&engine), "Ses motoru durdu. Motoru yeniden başlat'a tıklayın.");
         let kaggle = jeuvoice_kaggle::KaggleError::Network("timeout".into()).to_string();
         assert_eq!(message(&kaggle), "Kaggle'a ulaşılamadı: timeout. Bağlantınızı denetleyip tekrar deneyin.");
