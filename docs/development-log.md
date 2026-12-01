@@ -2160,3 +2160,19 @@ In the app's product mode the same pair of waves gives 2.72 s on both sides, RMS
 **Files.** `examples/no_prompt.rs` renders one sentence with no prompt and writes the wave, the tokens and the layout pieces. `tools/reference/noprompt_reference.py` is the engine side, with `--adapter`, `--dtype fp32` (the chaos control) and `--vectors`. `tools/reference/wave_quality.py` prints the per-window level, the centroid, the flatness and the HNR of a wave. The engine artifacts are in `target\reference\omnivoice\noprompt_engine_det.{wav,tokens}` and `noprompt_engine_product.wav`.
 
 **Still open.** A listen on the app with a seed-only preset. The three frames of the clone path that the old placement overwrote (s1 only) are worth a listen too, because the fix changes them.
+
+### Phase 5, A2 with the adapter on both sides (2026-12-01)
+
+The earlier A2 table compared a Rust render with the preset's LoRA adapter against the engine's base model. `scripts\compare-voice.ps1` now passes `--adapter` to the reference tool, so both sides run the same voice.
+
+| Script | Rust s | Engine s | Duration | Rust RMS | Engine RMS | RMS | Frames | State |
+|---|---|---|---|---|---|---|---|---|
+| s1 | 8.69 | 8.76 | −0.80% | −19.28 | −18.68 | −0.60 dB | 214/214 | pass |
+| s2 | 7.62 | 7.62 | 0.00% | −18.71 | −18.29 | −0.41 dB | 193/193 | pass |
+| s3 | 8.04 | 7.62 | +5.51% | −19.39 | −19.30 | −0.10 dB | 196/196 | **fail on duration** |
+
+Criterion 2 is 2.21 s on s1 and criterion 3 is 1896 MiB above idle, so both pass.
+
+The s3 duration miss is content, not code: the frame counts are equal, the raw wave is 7.84 s on both sides, and the difference is the silence the engine's own draw carries at the edges and trims (`remove_silence` keeps 100 ms, the padding adds 200 ms). The Rust draw of the same seed has almost no such silence, so its finished part stays at raw plus the padding, 8.04 s. The measurement on 2026-11-30 with one seed per side showed the same direction.
+
+The rule needs one of two changes, and only the user can pick: raise the duration limit to 6%, or compare the duration on the raw wave (the frame count, already equal) and report the finished length as information.
