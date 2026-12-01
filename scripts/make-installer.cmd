@@ -6,7 +6,7 @@ rem the app itself must be signed too (see packaging\windows\README.md).
 setlocal
 cd /d "%~dp0.."
 
-rem The bundle: app, CUDA DLLs, Visual C++ runtime, engine, assets. No Python.
+rem The bundle: app, CUDA DLLs, Visual C++ runtime, assets. No Python and no engine.
 powershell -ExecutionPolicy Bypass -File packaging\windows\collect.ps1
 if errorlevel 1 exit /b 1
 
