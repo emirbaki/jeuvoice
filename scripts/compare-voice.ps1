@@ -160,7 +160,11 @@ $engineSkipped = $true
 $engineReason = 'the Python engine venv is missing'
 if (Test-Path $python) {
     Write-Report "Python engine render, $Runs timed runs per script ..."
-    $engine = Invoke-Measured -File $python -Arguments @('-I', "`"$tool`"", '--out', "`"$out`"", '--runs', "$Runs") -Log (Join-Path $out 'engine-run.txt') -Err (Join-Path $out 'engine-run.err')
+    # The Rust example loads the preset's LoRA adapter, so the engine must load it too.
+    $adapter = Join-Path $env:APPDATA 'Jeu\JeuVoice\data\models\emirbakid__jeuvoice-omnivoice-tr2'
+    $engineArgs = @('-I', "`"$tool`"", '--out', "`"$out`"", '--runs', "$Runs")
+    if (Test-Path (Join-Path $adapter 'adapter_config.json')) { $engineArgs += @('--adapter', "`"$adapter`"") }
+    $engine = Invoke-Measured -File $python -Arguments $engineArgs -Log (Join-Path $out 'engine-run.txt') -Err (Join-Path $out 'engine-run.err')
     Add-File (Join-Path $out 'engine-run.txt')
     if ($engine.ExitCode -ne 0) {
         Add-File (Join-Path $out 'engine-run.err')
