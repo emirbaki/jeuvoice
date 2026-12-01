@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use jeuvoice_core::audio::{self, Audio};
 use jeuvoice_core::peaks::{PEAKS_PER_SECOND, Peaks, peaks};
@@ -37,6 +37,61 @@ pub const VOICE_SUPPORTED: bool = true;
 
 /// Project audio lives here, relative to the project folder.
 const TAKE_PREFIX: &str = "audio";
+
+/// At most this many projects in the recent list.
+pub(crate) const RECENT_MAX: usize = 8;
+
+/// One row of the recent projects list: the folder name and its age.
+pub struct RecentProject {
+    pub name: String,
+    pub dir: PathBuf,
+    /// Seconds since `project.json` changed, counted at the last refresh.
+    pub age_secs: u64,
+}
+
+impl RecentProject {
+    /// A short age: "now", "2 min", "3 h", "2 d".
+    pub fn age_text(&self) -> String {
+        if self.age_secs < 60 {
+            return crate::i18n::tr!("now", "şimdi").to_string();
+        }
+        if self.age_secs < 3_600 {
+            let n = self.age_secs / 60;
+            return crate::i18n::trf!("{n} min", "{n} dk");
+        }
+        if self.age_secs < 86_400 {
+            let n = self.age_secs / 3_600;
+            return crate::i18n::trf!("{n} h", "{n} sa");
+        }
+        let n = self.age_secs / 86_400;
+        crate::i18n::trf!("{n} d", "{n} g")
+    }
+}
+
+/// The project folders under `root`, newest `project.json` first, at most [`RECENT_MAX`].
+fn recent_projects(root: &Path) -> Vec<RecentProject> {
+    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
+    let mut found: Vec<(SystemTime, PathBuf, String)> = Vec::new();
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let Ok(modified) = std::fs::metadata(jeuvoice_core::project::project_file(&dir)).and_then(|m| m.modified()) else {
+            continue;
+        };
+        let Some(name) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
+        found.push((modified, dir, name));
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    let now = SystemTime::now();
+    found
+        .into_iter()
+        .take(RECENT_MAX)
+        .map(|(modified, dir, name)| RecentProject {
+            name,
+            dir,
+            age_secs: now.duration_since(modified).map(|d| d.as_secs()).unwrap_or(0),
+        })
+        .collect()
+}
 
 /// What Generate is doing.
 #[derive(Clone, Debug, PartialEq)]
@@ -133,6 +188,10 @@ pub struct VoiceTab {
     pub adv_respell: TextEdit,
     pub adv_para_guidance: TextEdit,
     pub adv_para_seed: TextEdit,
+    /// The recent projects on the left of the tab, newest first.
+    pub recent: Vec<RecentProject>,
+    recent_dirty: bool,
+    recent_shown: bool,
     pub(crate) deps: VoiceDeps,
     waker: Waker,
     events_tx: mpsc::Sender<VoiceEvent>,
@@ -183,6 +242,9 @@ impl VoiceTab {
             adv_respell: TextEdit::new(""),
             adv_para_guidance: TextEdit::new(""),
             adv_para_seed: TextEdit::new(""),
+            recent: Vec::new(),
+            recent_dirty: true,
+            recent_shown: false,
             deps,
             waker: Arc::new(|| {}),
             events_tx,
@@ -203,10 +265,29 @@ impl VoiceTab {
     pub(crate) fn set_dirs(&mut self, presets_dir: PathBuf, projects_dir: PathBuf) {
         self.deps.presets_dir = presets_dir;
         self.deps.projects_dir = projects_dir;
+        self.mark_recent_dirty();
         self.presets = list_presets(&self.deps.presets_dir);
         if self.presets.iter().all(|p| p.name != self.preset_name) {
             self.preset_name = self.presets.first().map(|p| p.name.clone()).unwrap_or_default();
         }
+    }
+
+    /// Read the recent list again on the next poll (a save, a new project, an open).
+    pub(crate) fn mark_recent_dirty(&mut self) {
+        self.recent_dirty = true;
+    }
+
+    /// Read the recent list when the tab appears or a change marked it dirty.
+    /// Returns true when it read the folder. The other frames touch no disk.
+    pub(crate) fn sync_recent(&mut self, shown: bool) -> bool {
+        let appeared = shown && !self.recent_shown;
+        self.recent_shown = shown;
+        if !appeared && !self.recent_dirty {
+            return false;
+        }
+        self.recent_dirty = false;
+        self.recent = recent_projects(&self.deps.projects_dir);
+        true
     }
 
     pub(crate) fn refresh_presets(&mut self) {
@@ -322,6 +403,7 @@ impl VoiceTab {
         self.term_suggest = None;
         self.status = VoiceStatus::Ready;
         self.sync_advanced_fields();
+        self.mark_recent_dirty();
         self.save_project_async();
         self.notice = Some(crate::i18n::trf!("New project {name}.", "Yeni proje: {name}."));
     }
@@ -340,6 +422,7 @@ impl VoiceTab {
                 self.sync_advanced_fields();
                 self.status = VoiceStatus::Ready;
                 self.notice = None;
+                self.mark_recent_dirty();
                 if self.presets.iter().all(|p| p.name != self.preset_name) {
                     // The project's voice was deleted: use Sami and say so.
                     let gone = std::mem::replace(&mut self.preset_name, jeuvoice_core::preset::BUILTIN_PRESET.into());
@@ -919,7 +1002,11 @@ impl VoiceTab {
                         .into(),
                     );
                 }
-                VoiceEvent::Notice(n) => self.notice = Some(n),
+                VoiceEvent::Notice(n) => {
+                    self.notice = Some(n);
+                    // A save worker says "Saved …" after the file lands: read the list again.
+                    self.mark_recent_dirty();
+                }
             }
         }
         changed

@@ -11,6 +11,10 @@ use crate::voice::state::{VOICE_SUPPORTED, VoiceStatus, VoiceTimeline};
 use crate::waveform::waveform;
 
 const LEFT_W: f32 = 200.0;
+/// One recent row: a text line with 4 pt above and below.
+const RECENT_ROW_H: f32 = 28.0;
+/// The height cap of the recent list (six rows). The takes stay visible below it.
+const RECENT_H: f32 = 6.0 * RECENT_ROW_H;
 
 use crate::style::green;
 
@@ -100,7 +104,15 @@ fn side_column(s: &App) -> El {
                 .child(text(label).font(type_::LABEL).color(t.text)),
         );
     }
-    let mut side = col().w(LEFT_W).h_full().min_h(0.0).gap(space::S2).child(section(tr!("Voice", "Ses"))).child(list);
+    let mut side = col()
+        .w(LEFT_W)
+        .h_full()
+        .min_h(0.0)
+        .gap(space::S2)
+        .child(section(tr!("Recent", "Son projeler")))
+        .child(recent_list(s))
+        .child(section(tr!("Voice", "Ses")))
+        .child(list);
     side = side.child(section(tr!("Takes", "Çekimler"))).child(takes_panel(s));
     side.child(
         col()
@@ -110,6 +122,56 @@ fn side_column(s: &App) -> El {
             .scroll(ScrollSpec { stick_bottom: false })
             .child(takes_list(s)),
     )
+}
+
+/// The most recent projects: a tap opens one.
+fn recent_list(s: &App) -> El {
+    let t = crate::style::theme();
+    let mut list = col().w_full().gap(space::S1);
+    if s.voice.recent.is_empty() {
+        list = list.child(text(tr!("No projects yet.", "Henüz proje yok.")).key("voice-recent-empty").font(type_::LABEL).color(t.text_secondary));
+    }
+    for (i, p) in s.voice.recent.iter().enumerate() {
+        let dir = p.dir.clone();
+        let age = p.age_text();
+        list = list.child(
+            el().key(format!("voice-recent-{i}"))
+                .role("button")
+                .label(p.name.as_str())
+                .w_full()
+                .center_y()
+                .gap(space::S1)
+                .px(space::S2)
+                .py(space::S1)
+                .radius(10.0)
+                .fill(t.card)
+                .hover(crate::style::hover_fill())
+                .cursor(rune::Cursor::Pointer)
+                .on_press(move |s: &mut App| s.voice.open_project(&dir))
+                .child(
+                    text(p.name.clone())
+                        .key(format!("voice-recent-name-{i}"))
+                        .font(type_::BODY)
+                        .color(t.text)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                )
+                .child(text(age).key(format!("voice-recent-age-{i}")).font(type_::LABEL).color(t.text_secondary)),
+        );
+    }
+    col()
+        .key("voice-recent")
+        .w_full()
+        .h(recent_height(s.voice.recent.len()))
+        .min_h(0.0)
+        .scroll(ScrollSpec { stick_bottom: false })
+        .child(list)
+}
+
+/// The list height: as tall as its rows, but at most [`RECENT_H`].
+fn recent_height(rows: usize) -> f32 {
+    (rows.max(1) as f32 * RECENT_ROW_H).min(RECENT_H)
 }
 
 /// Takes of the panel paragraph: play/select, use, and three more.

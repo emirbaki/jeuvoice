@@ -407,6 +407,8 @@ impl App {
         // The Voice and Voices tabs ask the engine service when they have no engine of their
         // own, so the poll does not hand them one.
         changed |= s.voice.poll();
+        // The recent list reads its folder when the tab appears, not every frame.
+        changed |= s.voice.sync_recent(s.tab == Tab::Voice);
         if matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {
             if s.voices.has_pending() {
                 match s.voices.take_pending() {
