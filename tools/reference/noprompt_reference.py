@@ -45,6 +45,13 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--model", default="k2-fsa/OmniVoice")
     ap.add_argument("--adapter", default=None)
     ap.add_argument("--text", default=TEXT)
+    ap.add_argument("--dtype", default="fp16", choices=("fp16", "fp32"), help="fp32 is the control of the token chaos")
+    ap.add_argument(
+        "--vectors",
+        default=None,
+        help="also write the committed test vectors of the deterministic run to this file",
+    )
+    ap.add_argument("--control", default=None, help="the fp32 tokens of the same run, for the engine's own share")
     return ap.parse_args()
 
 
@@ -100,7 +107,8 @@ def main() -> None:
     from omnivoice.utils.lora import load_lora_adapter
 
     started = time.perf_counter()
-    model = OmniVoice.from_pretrained(args.model, device_map="cuda", dtype=torch.float16)
+    dtype = torch.float32 if args.dtype == "fp32" else torch.float16
+    model = OmniVoice.from_pretrained(args.model, device_map="cuda", dtype=dtype)
     if args.adapter:
         model = load_lora_adapter(model, args.adapter)
     model.eval()
@@ -115,9 +123,9 @@ def main() -> None:
     task = model._preprocess_all(
         text=[args.text],
         language=[LANGUAGE],
-        ref_text=[None],
-        ref_audio=[None],
-        voice_clone_prompt=[None],
+        ref_text=None,
+        ref_audio=None,
+        voice_clone_prompt=None,
         instruct=[None],
         preprocess_prompt=cfg.preprocess_prompt,
         speed=[SPEED],
@@ -193,6 +201,36 @@ def main() -> None:
         f"input {record['input_len']} positions, {record['audio_mask_ones']} audio"
     )
     print(f"written to {stem.with_suffix('.wav')}")
+
+    if args.vectors:
+        # The committed regression fixture: the engine's layout and tokens of the deterministic
+        # no-prompt run, which `tests/decode_gpu.rs` compares with the Rust decode.
+        own_share = None
+        if args.control:
+            other = np.fromfile(args.control, dtype="<i4")
+            if other.size == tokens.size:
+                own_share = float((other == tokens.reshape(-1)).mean())
+        vectors = {
+            "text": args.text,
+            "language": lang,
+            "speed": SPEED,
+            "num_step": 32,
+            "guidance": 2.5,
+            "t_shift": 0.1,
+            "layer_penalty": 5.0,
+            "position_temperature": 0.0,
+            "class_temperature": 0.0,
+            "seed": SEED,
+            "adapter": "emirbakid__jeuvoice-omnivoice-tr2",
+            "style_text": style_text,
+            "style_ids": [int(v) for v in style_ids],
+            "text_ids": [int(v) for v in text_ids],
+            "target_len": target_len,
+            "tokens": [[int(v) for v in row] for row in tokens],
+            "engine_own_share": own_share,
+        }
+        Path(args.vectors).write_text(json.dumps(vectors, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print(f"vectors written to {args.vectors}, the engine's own fp16 against fp32 share {own_share}")
 
 
 if __name__ == "__main__":

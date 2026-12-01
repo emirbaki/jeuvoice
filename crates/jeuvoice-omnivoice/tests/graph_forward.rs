@@ -55,7 +55,7 @@ fn a_captured_forward_matches_and_runs_faster() {
     let pass = || -> Result<(), GpuError> {
         w.arena.upload(&gpu, &id_tensor, &ids)?;
         w.arena.upload(&gpu, &mask_tensor, &mask)?;
-        forward_compute(&w, &cfg, &gpu, &blas, 1, t, None, &mut no_taps).map_err(|e| GpuError::Driver(e.to_string()))
+        forward_compute(&w, &cfg, &gpu, &blas, 1, t, None, 0, &mut no_taps).map_err(|e| GpuError::Driver(e.to_string()))
     };
 
     // Warm up the kernels and the cuBLAS heuristics before capture.
@@ -66,7 +66,7 @@ fn a_captured_forward_matches_and_runs_faster() {
     let direct_logits = w.arena.download::<f32>(&gpu, &logits).unwrap();
 
     let graph = Graph::capture(&gpu, || {
-        forward_compute(&w, &cfg, &gpu, &blas, 1, t, None, &mut no_taps).map_err(|e| GpuError::Driver(e.to_string()))
+        forward_compute(&w, &cfg, &gpu, &blas, 1, t, None, 0, &mut no_taps).map_err(|e| GpuError::Driver(e.to_string()))
     })
     .unwrap();
     w.arena.upload(&gpu, &id_tensor, &ids).unwrap();

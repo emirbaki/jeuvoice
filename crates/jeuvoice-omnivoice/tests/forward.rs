@@ -65,14 +65,14 @@ fn the_hidden_states_match_the_reference() {
     for i in 0..6 {
         gpu.stream().synchronize().unwrap();
         let started = std::time::Instant::now();
-        forward(&w, &cfg, &gpu, &blas, &ids2, &mask2, 2, t, None, None, &mut |_, _, _| {}).unwrap();
+        forward(&w, &cfg, &gpu, &blas, &ids2, &mask2, 2, t, None, None, 0, &mut |_, _, _| {}).unwrap();
         gpu.stream().synchronize().unwrap();
         let label = if i == 0 { "cold" } else { "warm" };
         eprintln!("pass {i} ({label}): {:.2} ms of GPU work, 2 rows of {t} positions", started.elapsed().as_secs_f64() * 1e3);
     }
     // The two rows of that pass, kept for the batch-independence check below.
     let logits_two: Vec<f32> = w.arena.download::<f32>(&gpu, &w.act.logits.prefix_as(&[2 * t, cfg.audio_head_rows()])).unwrap();
-    forward(&w, &cfg, &gpu, &blas, &ids_host, &mask_host, rows, t, None, None, &mut |name: &str, ar: &Arena, ten: &Tensor| {
+    forward(&w, &cfg, &gpu, &blas, &ids_host, &mask_host, rows, t, None, None, 0, &mut |name: &str, ar: &Arena, ten: &Tensor| {
         let v: Vec<f32> = if ten.dtype() == DType::F32 {
             ar.download::<f32>(&gpu, ten).unwrap()
         } else {
@@ -187,12 +187,12 @@ fn both_rows_match_the_reference() {
         }
     }
     mask[t..t + target].fill(1);
-    forward(&w, &cfg, &gpu, &blas, &ids, &mask, 2, t, Some(&[t as i32, target as i32]), None, &mut |_, _, _| {}).unwrap();
+    forward(&w, &cfg, &gpu, &blas, &ids, &mask, 2, t, Some(&[t as i32, target as i32]), None, 0, &mut |_, _, _| {}).unwrap();
 
     let logits: Vec<f32> = w.arena.download::<f32>(&gpu, &w.act.logits.prefix_as(&[2 * t, width])).unwrap();
     // The compact head block must give the same values as the full one.
     let block = (t - target, 2 * target);
-    forward(&w, &cfg, &gpu, &blas, &ids, &mask, 2, t, Some(&[t as i32, target as i32]), Some(block), &mut |_, _, _| {}).unwrap();
+    forward(&w, &cfg, &gpu, &blas, &ids, &mask, 2, t, Some(&[t as i32, target as i32]), Some(block), 0, &mut |_, _, _| {}).unwrap();
     let compact: Vec<f32> = w.arena.download::<f32>(&gpu, &w.act.logits.prefix_as(&[2 * target, width])).unwrap();
     let mut worst = 0.0f32;
     for row in 0..2 * target {
@@ -280,16 +280,16 @@ fn the_ragged_step_is_worth_it() {
     };
 
     let packed_ms = time(&gpu, 5, Box::new(|| {
-        forward(&w, &cfg, &gpu, &blas, &packed_ids, &packed_mask, 2, t, Some(&[t as i32, target as i32]), None, &mut |_, _, _| {}).unwrap();
+        forward(&w, &cfg, &gpu, &blas, &packed_ids, &packed_mask, 2, t, Some(&[t as i32, target as i32]), None, 0, &mut |_, _, _| {}).unwrap();
     }));
     let packed: Vec<f32> = w.arena.download::<f32>(&gpu, &w.act.logits.prefix_as(&[2 * t, width])).unwrap();
 
     let ragged_ms = time(&gpu, 5, Box::new(|| {
-        forward(&w, &cfg, &gpu, &blas, &ids0, &mask0, 1, t, None, None, &mut |_, _, _| {}).unwrap();
-        forward(&w, &cfg, &gpu, &blas, &uncond_ids, &uncond_mask, 1, target, None, None, &mut |_, _, _| {}).unwrap();
+        forward(&w, &cfg, &gpu, &blas, &ids0, &mask0, 1, t, None, None, 0, &mut |_, _, _| {}).unwrap();
+        forward(&w, &cfg, &gpu, &blas, &uncond_ids, &uncond_mask, 1, target, None, None, 0, &mut |_, _, _| {}).unwrap();
     }));
     let uncond: Vec<f32> = w.arena.download::<f32>(&gpu, &w.act.logits.prefix_as(&[target, width])).unwrap();
-    forward(&w, &cfg, &gpu, &blas, &ids0, &mask0, 1, t, None, None, &mut |_, _, _| {}).unwrap();
+    forward(&w, &cfg, &gpu, &blas, &ids0, &mask0, 1, t, None, None, 0, &mut |_, _, _| {}).unwrap();
     let cond: Vec<f32> = w.arena.download::<f32>(&gpu, &w.act.logits.prefix_as(&[t, width])).unwrap();
 
     // The values: the two approaches must agree within the f16 GEMM noise.
