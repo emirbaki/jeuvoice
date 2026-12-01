@@ -29,12 +29,15 @@ Criteria on the merged branch, medians of five warm runs:
 | 5, cancel within 1 s | 1 s | 0.064 s | pass |
 | 6, the suites and an end-to-end test | all pass | five suites pass, the real render test exists | pass |
 | 7, no Python on the first start | — | setup installs no Python and downloads the base voice model (3.27 GB) into the cache | pass |
+| 8, the no-prompt voice | the sentence, the frames, the words | added 2026-12-01 after a user report: the layout ids and the 63 frames agree with the engine, the deterministic token share is 0.321 against the engine's own 0.202, and whisper.cpp gives the sentence on both sides | pass |
 
 Criterion 4 failed under the old rule because the two sides draw different tokens (torch's Philox stream against xorshift64*), so the content, and with it the duration and the RMS, move by more than one draw can promise. **The user approved rule A2 on 2026-11-30:**
 
 > Each side renders the three seeds 42, 43 and 44. The median of the three draws is within 1 dB of the engine's RMS and within 5% of the engine's duration. The frame count equals the engine's for every script. The ear check on the WAV pairs passes.
 
 `scripts\compare-voice.ps1` measures the rule: `compare_voice.exe` renders the three seeds of the Rust side, `tools\reference\compare_voice_reference.py` renders the same three seeds of the engine side and runs the WP-5 `swap` table, and the A2 block of `swap.json` holds the medians, the percentage, the dB and the frame check. The parity of the sampling rule is a separate check (`tools\reference\sampling_parity.py`), and it found no difference in the rule.
+
+These three scripts all carry a voice prompt, so the seed-only path had no criterion and no fixture. Criterion 8 closes that: `crates\jeuvoice-omnivoice\examples\no_prompt.rs` renders one sentence with `prompt: None`, `tools\reference\noprompt_reference.py` renders the engine side of it, and `tests\data\noprompt_vectors.json` holds the engine's deterministic tokens for `tests\decode_gpu.rs::tokens_match_the_no_prompt_reference`. The A2 rule of criterion 4 is not reachable without a prompt, because the trajectory of the tokens is chaotic across implementations, so the words of the sentence are the check. The work package found a real bug in the decode; the log section "Phase 5, the no-prompt voice" has it.
 
 The A2 measurement of 2026-11-30 (`target\compare\voice\criteria-final.txt`, UTF-8 without a BOM):
 

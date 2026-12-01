@@ -2130,3 +2130,33 @@ The setup flow was run end to end with an empty profile: an empty Hugging Face c
 | Render, two steps | 0.95 s of audio in 1.62 s |
 
 No Python process is started anywhere in the flow. What the test does not cover is the window itself: a click on the setup screen, and the same run inside the packaged installer on a new Windows user profile. That stays the last manual check of the phase.
+
+### Phase 5, the no-prompt voice (2026-12-01)
+
+**The report.** A render with a clone prompt sounds good. A seed-only voice, with no reference audio and no clone prompt, is distorted at the beginning and through the sentence, and the end comes out better.
+
+**The comparison.** One sentence, "Bugün hava çok güzeldi ve parkta yürüdük.", with the app's settings: the product mode, `position_temperature` 5.0, `class_temperature` 0, guidance 2.5, 32 steps, speed 1.0, seed 42, and the app's `tr2` adapter on both sides. The Rust side is `service::Voice` with `prompt: None` (`examples/no_prompt.rs`), the engine side is `generate(voice_clone_prompt=None)` (`tools/reference/noprompt_reference.py`).
+
+**The layout is identical, piece by piece.** The style ids are `[151670, 376, 151671, 151672, 4064, 151673]` on both sides: no `<|denoise|>`, `tr`, and the instruct `None`. The combined text is the text alone, and its 19 token ids agree. The frame estimate is 63 on both sides, from the engine's fallback of "Nice to meet you." and 25 frames. So the text, the language, the style, the estimate and the mask were never the problem.
+
+**The root cause: two logit planes in one arena block.** A step runs two forward passes. The conditioned one writes its logits to arena rows `0..seq`. The unconditioned one (the masked target alone) wrote to rows `0..target_len` as well, and the decode read the conditioned target block at rows `[seq - target_len, seq) = [25, 88)`. Without a prompt that block starts at row 25, so the second pass overwrote **the first 38 of the 63 target frames** with unconditioned logits. The last 25 frames kept their conditioned logits, which is why the end of the sentence came out better. With a clone prompt the same block starts at row 211, so the two passes overlapped by 3 rows only (s1): the clone path hid the bug.
+
+**The fix.** `decode::logit_write_rows` puts the unconditioned pass at arena row `T_MAX`. The row offset of `T_MAX` is 256-byte aligned, so the audio head still takes a GEMM slice, and the arena logits already hold two blocks of `T_MAX` rows, so the fix costs no memory. `forward` and `forward_compute` gained the destination row, and the graph cache is keyed by `(positions, row)`.
+
+**Tests.** `decode::tests::the_two_logit_blocks_of_a_step_never_overlap` fails on the old placement and passes on the new one. `tests/decode_gpu.rs::tokens_match_the_no_prompt_reference` compares the layout, the frame count and the tokens with the new fixture `tests/data/noprompt_vectors.json` (the engine's deterministic run, adapter included). Measured: **0.002 of the engine's tokens before the fix, 0.321 after**, against the engine's own fp16-against-fp32 share of 0.202. The prompt fixtures of the same file keep their shares (s1 19.2% against the fp16 engine), the forward, graph and quality-gate tests pass, and the plain suite gives 71 passed.
+
+**What the fix does to the sound.** The same sentence in the deterministic mode, adapter on both sides, measured with `compare.rs`:
+
+| Wave | Duration | RMS | Crest | Speech RMS | Token share | Whisper (tr) |
+|---|---|---|---|---|---|---|
+| Rust, no prompt, before | 2.72 s | -24.58 dBFS | 8.48 | -22.18 dBFS | 0.002 | "Yürüdük ve parkta yürüdük." |
+| Rust, no prompt, after | 2.72 s | -23.75 dBFS | 7.70 | -22.01 dBFS | 0.321 | "Bugün hava çok güzeldi ve parkta yürüdük." |
+| Engine, no prompt | 2.72 s | -23.53 dBFS | 7.50 | -21.93 dBFS | — | "Bugün hava çok güzeldi ve parkta yürüdük." |
+
+In the app's product mode the same pair of waves gives 2.72 s on both sides, RMS -23.95 against -22.39 dBFS and crest 7.88 against 6.58. The word check is whisper.cpp (`compare_whisper.exe run --backend rs-cpu`) on the waves of both sides, and it is the measure that separates the two states: the duration and the level of the broken wave were already inside the A2 limits, because the model filled the same 63 frames with the wrong words. The 20 ms energy envelope against the engine's wave moves from a correlation of -0.06 to 0.985. In words: before the fix the render says the end of the sentence twice and drops the first three words, so it sounds like a sentence that starts in the wrong place; after the fix it says the sentence once, and the beginning is as clear as the end.
+
+**The level gap stays.** The Rust wave is 0.2 dB under the engine's on the deterministic sentence and 1.6 dB under it in the product mode, in the same direction and the same family as the WP-5 draw bias (-0.59 dB at the median of nine draws). This section does not change that.
+
+**Files.** `examples/no_prompt.rs` renders one sentence with no prompt and writes the wave, the tokens and the layout pieces. `tools/reference/noprompt_reference.py` is the engine side, with `--adapter`, `--dtype fp32` (the chaos control) and `--vectors`. `tools/reference/wave_quality.py` prints the per-window level, the centroid, the flatness and the HNR of a wave. The engine artifacts are in `target\reference\omnivoice\noprompt_engine_det.{wav,tokens}` and `noprompt_engine_product.wav`.
+
+**Still open.** A listen on the app with a seed-only preset. The three frames of the clone path that the old placement overwrote (s1 only) are worth a listen too, because the fix changes them.
