@@ -19,7 +19,8 @@ fn field(s_key: &str, label_text: &str, value: &rune::TextEdit, on_edit: impl Fn
             .w_full()
             .padding(space::S2)
             .radius(10.0)
-            .fill(t.card)
+            .fill(crate::style::field_fill())
+            .border(1.0, crate::style::field_border())
             .on_edit(on_edit),
     )
 }
@@ -195,7 +196,8 @@ fn review_panel(s: &TrainData, name: &str) -> El {
                     .w_full()
                     .padding(space::S2)
                     .radius(10.0)
-                    .fill(crate::style::theme().control_track)
+                    .fill(crate::style::field_fill())
+                    .border(1.0, crate::style::field_border())
                     .on_edit(|s: &mut App| &mut s.train.edit_field),
             );
             card = card.child(button("train-edit-done", tr!("Done", "Bitti"), true, |s, _| s.train.editing = None));

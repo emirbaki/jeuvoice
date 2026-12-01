@@ -255,7 +255,8 @@ fn word_editor(s: &TranscribeTab) -> El {
             .w(180.0)
             .padding(space::S1)
             .radius(10.0)
-            .fill(t.control_track)
+            .fill(crate::style::field_fill())
+            .border(1.0, crate::style::field_border())
             .on_edit(|s: &mut App| &mut s.transcribe.word_field)
             .on_submit(|s: &mut App, _| s.transcribe.save_word()),
     );
@@ -319,7 +320,7 @@ fn play_bar(s: &TranscribeTab) -> El {
         .padding(space::S2)
         .radius(12.0)
         .fill(t.card)
-        .child(button("play", label, s.loaded.is_some(), |s, _| s.transcribe.toggle_play()))
+        .child(crate::style::play_button("play", label, s.loaded.is_some(), |s, _| s.transcribe.toggle_play()))
         .child(
             text(format!("{} / {}", clock(s.view.playhead), clock(duration)))
                 .key("time")
@@ -345,8 +346,8 @@ fn script_column(s: &TranscribeTab) -> El {
         .h(180.0)
         .min_h(0.0)
         .radius(10.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .fill(crate::style::field_fill())
+        .border(1.0, crate::style::field_border())
         .scroll(ScrollSpec { stick_bottom: false })
         .scroll_margin(space::S2)
         .child(field);

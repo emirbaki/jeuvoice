@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use jeuvoice_core::audio::{self, Audio};
 use jeuvoice_core::peaks::{PEAKS_PER_SECOND, Peaks, peaks};
@@ -103,6 +103,39 @@ pub enum VoiceStatus {
     Failed(String),
 }
 
+/// The times of one render, for the line under the status.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RenderStats {
+    /// The length of the joined audio, in seconds.
+    pub audio_s: f64,
+    /// The render job, from the request to the last part, in seconds.
+    pub render_s: f64,
+    /// The model load before the render, in seconds. A loaded model takes almost no time.
+    pub load_s: f64,
+}
+
+/// A model load shorter than this is a model that was already on the card: the line omits it.
+const SHOWN_LOAD_S: f64 = 1.0;
+
+/// "8.8 s of audio in 2.4 s (3.6× real time).", with the model load when it took a while.
+pub fn render_time_text(stats: &RenderStats) -> String {
+    let speed = if stats.render_s > 0.0 { stats.audio_s / stats.render_s } else { 0.0 };
+    let num = |v: f64| match crate::i18n::lang() {
+        crate::i18n::Lang::En => format!("{v:.1}"),
+        crate::i18n::Lang::Tr => format!("{v:.1}").replace('.', ","),
+    };
+    let (audio, render, speed, load) = (num(stats.audio_s), num(stats.render_s), num(speed), num(stats.load_s));
+    let mut line = crate::i18n::trf!(
+        "{audio} s of audio in {render} s ({speed}× real time).",
+        "{audio} sn ses, {render} sn'de üretildi (gerçek zamanın {speed} katı)."
+    );
+    if stats.load_s >= SHOWN_LOAD_S {
+        line.push(' ');
+        line.push_str(&crate::i18n::trf!("The model load took {load} s.", "Model {load} sn'de yüklendi."));
+    }
+    line
+}
+
 /// The open project's timeline: joined audio with words in timeline seconds.
 pub struct VoiceTimeline {
     pub audio: Audio,
@@ -124,6 +157,9 @@ enum VoiceEvent {
 }
 
 struct VoiceDone {
+    /// The seconds of the model load and of the render job, measured by the worker.
+    load_s: f64,
+    render_s: f64,
     project: Project,
     audio: Audio,
     words: Vec<Word>,
@@ -167,6 +203,8 @@ pub struct VoiceTab {
     pub presets: Vec<Preset>,
     pub preset_name: String,
     pub status: VoiceStatus,
+    /// The times of the last render: the audio length, the render time and the model load.
+    pub render_stats: Option<RenderStats>,
     pub notice: Option<String>,
     pub timeline: Option<VoiceTimeline>,
     pub diff: Vec<DiffOp>,
@@ -221,6 +259,7 @@ impl VoiceTab {
             presets,
             preset_name,
             status: VoiceStatus::Idle,
+            render_stats: None,
             notice: None,
             timeline: None,
             diff: Vec::new(),
@@ -969,6 +1008,8 @@ impl VoiceTab {
                 VoiceEvent::Progress(m) => self.status = VoiceStatus::Working(m),
                 VoiceEvent::Done(done) => {
                     let done = *done;
+                    let audio_s = done.audio.samples.len() as f64 / f64::from(done.audio.rate.max(1));
+                    self.render_stats = Some(RenderStats { audio_s, render_s: done.render_s, load_s: done.load_s });
                     let starts = done.starts.clone();
                     self.set_timeline(done.audio, done.words, done.project, &starts);
                     self.status = VoiceStatus::Ready;
@@ -1150,6 +1191,7 @@ fn run_generate(
         Err(e) => return fail(e),
     };
     say(VoiceEvent::Progress(crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into()));
+    let load_started = Instant::now();
     let load = match api.load(&preset.model.base, adapter_dir.as_deref(), "auto") {
         Ok(job) => job,
         Err(e) => return fail(e.to_string()),
@@ -1157,6 +1199,7 @@ fn run_generate(
     if wait_job(&api, &load, Duration::from_secs(600)) != JobEnd::Done {
         return fail(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
     }
+    let load_s = load_started.elapsed().as_secs_f64();
     let render = project.render.clone();
     let mut wire = match serde_json::from_value::<crate::services::engine_api::Preset>(jeuvoice_core::preset::to_engine_json(
         &preset,
@@ -1179,11 +1222,14 @@ fn run_generate(
         part_overrides: Default::default(),
         out_dir: PathBuf::from(projects_dir.join(&project.name).join(TAKE_PREFIX).join(".parts").to_string_lossy().into_owned()),
     };
+    let render_started = Instant::now();
     let render_job = match api.render(&req) {
         Ok(job) => job,
         Err(e) => return fail(e.to_string()),
     };
-    match wait_job(&api, &render_job, Duration::from_secs(1800)) {
+    let render_end = wait_job(&api, &render_job, Duration::from_secs(1800));
+    let render_s = render_started.elapsed().as_secs_f64();
+    match render_end {
         JobEnd::Done => {}
         JobEnd::Cancelled => {
             // The parts finished before the stop are on disk. Keep the project as it is.
@@ -1264,7 +1310,7 @@ fn run_generate(
     let load = |f: &str| audio::decode(&dir.join(TAKE_PREFIX).join(f)).unwrap_or(Audio { samples: vec![], rate: 24_000 });
     let (joined, starts) = timeline(&project, &load, render.para_pause);
     let words = timeline_words(&project, &starts);
-    say(VoiceEvent::Done(Box::new(VoiceDone { project, audio: joined, words, language, starts })));
+    say(VoiceEvent::Done(Box::new(VoiceDone { load_s, render_s, project, audio: joined, words, language, starts })));
 }
 
 /// The retake worker: one render job per seed for each covering paragraph.

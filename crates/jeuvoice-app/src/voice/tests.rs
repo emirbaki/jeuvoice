@@ -354,6 +354,41 @@ fn generate_builds_a_timeline_with_words() {
 }
 
 #[test]
+fn a_render_shows_the_audio_length_and_the_render_time() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    assert!(!rig.on_screen("voice-render-time"), "no time before the first render");
+    rig.paste_script("Birinci paragraf burada bitiyor.\n\nİkinci paragraf şimdi başlıyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.frame(1.0 / 60.0);
+    let stats = rig.rt.state.voice.render_stats.expect("the render keeps its times");
+    let tl = rig.rt.state.voice.timeline.as_ref().unwrap();
+    let audio_s = tl.audio.samples.len() as f64 / f64::from(tl.audio.rate);
+    assert!((stats.audio_s - audio_s).abs() < 1e-6, "{} against {audio_s}", stats.audio_s);
+    assert!(stats.render_s > 0.0, "the render took some time");
+    let line = rig.text("voice-render-time");
+    assert!(line.contains("s of audio in"), "{line}");
+}
+
+#[test]
+fn the_render_time_line_reads_well_in_both_languages() {
+    use crate::voice::state::{RenderStats, render_time_text};
+    let fast = RenderStats { audio_s: 8.76, render_s: 2.43, load_s: 0.2 };
+    let slow = RenderStats { audio_s: 4.0, render_s: 8.0, load_s: 9.14 };
+    crate::i18n::set_lang(crate::i18n::Lang::En);
+    assert_eq!(render_time_text(&fast), "8.8 s of audio in 2.4 s (3.6× real time).");
+    // A load over 1 s shows too. Slower than real time shows the factor under 1.
+    assert_eq!(render_time_text(&slow), "4.0 s of audio in 8.0 s (0.5× real time). The model load took 9.1 s.");
+    crate::i18n::set_lang(crate::i18n::Lang::Tr);
+    assert_eq!(render_time_text(&fast), "8,8 sn ses, 2,4 sn'de üretildi (gerçek zamanın 3,6 katı).");
+    assert_eq!(
+        render_time_text(&slow),
+        "4,0 sn ses, 8,0 sn'de üretildi (gerçek zamanın 0,5 katı). Model 9,1 sn'de yüklendi."
+    );
+    crate::i18n::set_lang(crate::i18n::Lang::En);
+}
+
+#[test]
 fn the_play_button_takes_the_player_and_plays_the_timeline() {
     let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
     // Transcribe may own the shared player after an earlier file.

@@ -247,7 +247,8 @@ fn clone_inputs(s: &App) -> El {
         .h(64.0)
         .padding(space::S2)
         .radius(10.0)
-        .fill(style::white_fill(0.06))
+        .fill(crate::style::field_fill())
+        .border(1.0, crate::style::field_border())
         .placeholder(tr!("What the clip says. Whisper fills it in, you check it.", "Klipte ne söyleniyor. Whisper doldurur, siz kontrol edin."), p.text_secondary)
         .on_edit(|s: &mut App| &mut s.voices.clip_text_field);
     col().gap(space::S2).child(drop).child(field)
@@ -469,7 +470,8 @@ fn save_row(s: &App) -> El {
                 .min_w(0.0)
                 .padding(space::S2)
                 .radius(10.0)
-                .fill(style::white_fill(0.06))
+                .fill(crate::style::field_fill())
+                .border(1.0, crate::style::field_border())
                 .placeholder(tr!("Name of the voice", "Sesin adı"), p.text_secondary)
                 .on_edit(|s: &mut App| &mut s.voices.name_field),
         )

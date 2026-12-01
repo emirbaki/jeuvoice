@@ -27,6 +27,8 @@ pub struct Palette {
     pub red: Color,
     pub green: Color,
     pub teal: Color,
+    /// Text on a teal fill (the play button).
+    pub teal_text: Color,
     pub pink: Color,
 }
 
@@ -61,6 +63,7 @@ pub fn palette() -> Palette {
         red: oklch(0.68, 0.19, 25.0),
         green: oklch(0.76, 0.15, 150.0),
         teal: hex("#45d6e8"),
+        teal_text: hex("#04262b"),
         pink: hex("#ff5fa2"),
     }
 }
@@ -92,10 +95,26 @@ pub fn white_fill(css_alpha: f32) -> Color {
     white(css_alpha)
 }
 
-/// The fill a glass button or a clickable row gets under the pointer: one step
-/// lighter than `glass`, so it separates from the page without a border.
+/// The fill a glass button or a clickable row gets under the pointer: a tint of the
+/// orange accent, so the row under the pointer is clear at a glance.
 pub fn hover_fill() -> Color {
-    white(0.11)
+    palette().accent.alpha(0.16)
+}
+
+/// The hover fill of a gray glass button: a stronger accent tint than a row.
+pub fn normal_hover() -> Color {
+    palette().accent.alpha(0.24)
+}
+
+/// The fill of a text field: a dark inset, darker than the glass around it, so a field
+/// never looks like a panel or a label.
+pub fn field_fill() -> Color {
+    hex("#0b0c0f")
+}
+
+/// The thin border of a text field, lighter than the panel border.
+pub fn field_border() -> Color {
+    white(0.16)
 }
 
 /// The rune theme with the Frost colors, for code that reads theme fields
@@ -111,8 +130,9 @@ pub fn theme() -> rune::tok::Theme {
     t.separator = white(0.07);
     t.control_track = white(0.08);
     t.control_off = white(0.12);
-    t.hover = white(0.03);
-    t.press = white(0.06);
+    // Rows and tabs: a warm tint under the pointer, a stronger one on press.
+    t.hover = p.accent.alpha(0.12);
+    t.press = p.accent.alpha(0.22);
     t
 }
 
@@ -145,6 +165,8 @@ pub enum ButtonKind {
     Normal,
     /// No fill, gray text.
     Quiet,
+    /// Play and pause: teal, so the playback control is easy to find.
+    Play,
 }
 
 #[cfg(test)]
@@ -169,6 +191,7 @@ pub fn button_kind(key: &str, label: &str, kind: ButtonKind, enabled: bool, on: 
         ButtonKind::Main => (p.accent, p.accent_text),
         ButtonKind::Normal => (white(0.08), p.text),
         ButtonKind::Quiet => (white(0.0), p.text_secondary),
+        ButtonKind::Play => (p.teal, p.teal_text),
     };
     let b = el()
         .key(key)
@@ -187,8 +210,9 @@ pub fn button_kind(key: &str, label: &str, kind: ButtonKind, enabled: bool, on: 
     // button has no hover: it takes no press.
     let hover = match kind {
         ButtonKind::Main => p.accent.mix(rune::Color::WHITE, 0.14),
-        ButtonKind::Normal => white(0.15),
-        ButtonKind::Quiet => white(0.07),
+        ButtonKind::Normal => normal_hover(),
+        ButtonKind::Quiet => hover_fill(),
+        ButtonKind::Play => p.teal.mix(rune::Color::WHITE, 0.18),
     };
     let b = if enabled { b.hover(hover) } else { b };
     let b = if kind == ButtonKind::Normal { b.border(1.0, p.glass_border) } else { b };
@@ -198,6 +222,11 @@ pub fn button_kind(key: &str, label: &str, kind: ButtonKind, enabled: bool, on: 
 /// A gray glass button.
 pub fn button(key: &str, label: &str, enabled: bool, on: impl Fn(&mut App, &mut Tx) + 'static) -> El {
     button_kind(key, label, ButtonKind::Normal, enabled, on)
+}
+
+/// The play and pause button: teal.
+pub fn play_button(key: &str, label: &str, enabled: bool, on: impl Fn(&mut App, &mut Tx) + 'static) -> El {
+    button_kind(key, label, ButtonKind::Play, enabled, on)
 }
 
 /// A small rounded label for totals and script differences.
@@ -246,6 +275,45 @@ mod tests {
         let panel = p.bg_bottom.mix(Color { a: 1.0, ..p.glass }, p.glass.a);
         assert!(contrast(p.text, panel) >= 7.0, "{}", contrast(p.text, panel));
         assert!(contrast(p.text_secondary, panel) >= 4.5, "{}", contrast(p.text_secondary, panel));
+    }
+
+    /// The glass panel color over the page, as the eye sees it.
+    fn panel() -> Color {
+        let p = palette();
+        p.bg_bottom.mix(Color { a: 1.0, ..p.glass }, p.glass.a)
+    }
+
+    #[test]
+    fn a_text_field_stands_out_from_its_panel() {
+        let p = palette();
+        // The field is a darker inset with a light border, so the eye finds it at once.
+        assert!(contrast(panel(), field_fill()) >= 1.15, "{}", contrast(panel(), field_fill()));
+        let border = panel().mix(Color { a: 1.0, ..field_border() }, field_border().a);
+        assert!(contrast(border, field_fill()) >= 1.5, "{}", contrast(border, field_fill()));
+        assert!(contrast(p.text, field_fill()) >= 7.0, "{}", contrast(p.text, field_fill()));
+        assert!(contrast(p.text_secondary, field_fill()) >= 4.5, "{}", contrast(p.text_secondary, field_fill()));
+    }
+
+    #[test]
+    fn the_play_button_is_teal_and_readable() {
+        let p = palette();
+        let _ = take_main_keys();
+        let _ = button_kind("k-play", "Play", ButtonKind::Play, true, |_, _| {});
+        assert!(take_main_keys().is_empty(), "Play is not the main action of a page");
+        assert!(contrast(p.teal_text, p.teal) >= 4.5, "{}", contrast(p.teal_text, p.teal));
+    }
+
+    #[test]
+    fn hover_fills_are_warm_and_visible() {
+        let p = palette();
+        for fill in [hover_fill(), theme().hover, normal_hover()] {
+            // A tint of the orange accent: more red than blue.
+            assert!(fill.r > fill.b, "{fill:?}");
+            let seen = panel().mix(Color { a: 1.0, ..fill }, fill.a);
+            assert!(contrast(seen, panel()) >= 1.12, "{fill:?} is too faint: {}", contrast(seen, panel()));
+            // A label under the pointer must pass WCAG AA (4.5). The strongest tint gives 6.4.
+            assert!(contrast(p.text, seen) >= 4.5, "{}", contrast(p.text, seen));
+        }
     }
 
     #[test]

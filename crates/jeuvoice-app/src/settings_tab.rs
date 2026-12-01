@@ -247,7 +247,8 @@ fn token_block(s: &App) -> El {
         .w_full()
         .padding(space::S2)
         .radius(10.0)
-        .fill(t.card)
+        .fill(crate::style::field_fill())
+        .border(1.0, crate::style::field_border())
         .placeholder(tr!("Paste the token, then Save", "Tokeni yapıştırın, sonra kaydedin"), t.text_secondary)
         .on_edit(|s: &mut App| &mut s.token_field)
         .on_submit(|s: &mut App, _| s.save_hf_token());
@@ -332,7 +333,8 @@ fn profile_field(key: &str, placeholder: &str, value: &rune::TextEdit, on_edit: 
         .w_full()
         .padding(space::S2)
         .radius(10.0)
-        .fill(t.card)
+        .fill(crate::style::field_fill())
+        .border(1.0, crate::style::field_border())
         .placeholder(placeholder, t.text_secondary)
         .on_edit(on_edit)
 }
@@ -346,7 +348,8 @@ fn adapter_block(s: &App) -> El {
         .w_full()
         .padding(space::S2)
         .radius(10.0)
-        .fill(t.card)
+        .fill(crate::style::field_fill())
+        .border(1.0, crate::style::field_border())
         .placeholder(
             tr!("A checkpoint folder, empty for the preset's own model", "Bir kontrol noktası klasörü, hazır ayarın kendi modeli için boş"),
             t.text_secondary,

@@ -137,7 +137,8 @@ fn kaggle_form(s: &TrainData) -> El {
             .w_full()
             .padding(space::S2)
             .radius(10.0)
-            .fill(t.card)
+            .fill(crate::style::field_fill())
+            .border(1.0, crate::style::field_border())
             .placeholder(tr!("Kaggle user name", "Kaggle kullanıcı adı"), t.text_secondary)
             .on_edit(|s: &mut App| &mut s.train.kaggle_user_field),
     );
@@ -148,7 +149,8 @@ fn kaggle_form(s: &TrainData) -> El {
             .w_full()
             .padding(space::S2)
             .radius(10.0)
-            .fill(t.card)
+            .fill(crate::style::field_fill())
+            .border(1.0, crate::style::field_border())
             .placeholder(tr!("Kaggle key", "Kaggle anahtarı"), t.text_secondary)
             .on_edit(|s: &mut App| &mut s.train.kaggle_key_field),
     );

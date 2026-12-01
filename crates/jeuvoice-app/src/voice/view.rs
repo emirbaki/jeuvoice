@@ -291,6 +291,11 @@ fn main_column(s: &App) -> El {
         }
     }
     main = main.child(text(status_text(&v.status)).key("voice-status").font(type_::BODY).color(status_color(&v.status)).wrap());
+    if let Some(stats) = &v.render_stats {
+        main = main.child(
+            text(crate::voice::state::render_time_text(stats)).key("voice-render-time").font(type_::BODY).color(t.text_secondary).wrap(),
+        );
+    }
     if !v.diff.is_empty() {
         main = main.child(text(counts_text(&v.diff)).key("voice-counts").font(type_::BODY).color(t.text).wrap());
     }
@@ -319,7 +324,8 @@ fn fix_panel(s: &App) -> El {
         .w(220.0)
         .padding(space::S1)
         .radius(10.0)
-        .fill(t.control_track)
+        .fill(crate::style::field_fill())
+        .border(1.0, crate::style::field_border())
         .on_edit(|s: &mut App| &mut s.voice.fix_word.as_mut().expect("fix panel shows").field);
     col()
         .gap(space::S1)
@@ -388,7 +394,8 @@ fn adv_text(
             .w(220.0)
             .padding(space::S1)
             .radius(10.0)
-            .fill(t.control_track)
+            .fill(crate::style::field_fill())
+            .border(1.0, crate::style::field_border())
             .on_edit(move |s: &mut App| set(s)),
     )
 }
@@ -401,7 +408,8 @@ fn name_row(s: &App) -> El {
         .w(220.0)
         .padding(space::S1)
         .radius(10.0)
-        .fill(t.card)
+        .fill(crate::style::field_fill())
+        .border(1.0, crate::style::field_border())
         .on_edit(|s: &mut App| &mut s.voice.name_field);
     row().gap(space::S2).child(text(tr!("Project:", "Proje:")).font(type_::LABEL).color(t.text_secondary)).child(field)
 }
@@ -423,8 +431,8 @@ fn script_field(s: &App) -> El {
         .h(220.0)
         .min_h(0.0)
         .radius(10.0)
-        .fill(t.card)
-        .border(1.0, t.card_border)
+        .fill(crate::style::field_fill())
+        .border(1.0, crate::style::field_border())
         .scroll(ScrollSpec { stick_bottom: false })
         .scroll_margin(space::S2)
         .child(field)
@@ -474,7 +482,7 @@ fn play_bar(s: &App) -> El {
         .center_y()
         .gap(space::S2)
         .padding(space::S2)
-        .child(button("voice-play", label, s.voice.timeline.is_some(), |s, _| {
+        .child(crate::style::play_button("voice-play", label, s.voice.timeline.is_some(), |s, _| {
             let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
             voice.toggle_play(transcribe.player_mut())
         }))

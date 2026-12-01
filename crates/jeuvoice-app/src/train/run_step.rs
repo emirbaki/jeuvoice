@@ -51,7 +51,8 @@ fn settings_card(s: &TrainData) -> El {
                         .min_w(0.0)
                         .padding(space::S2)
                         .radius(10.0)
-                        .fill(t.control_track)
+                        .fill(crate::style::field_fill())
+                        .border(1.0, crate::style::field_border())
                         .on_edit(field_editor(key)),
                 ),
         );
