@@ -2184,3 +2184,9 @@ The rule needs one of two changes, and only the user can pick: raise the duratio
 **The change.** `tools/reference/compare_voice_reference.py` passes a script when the frames are equal and the RMS median is within 1 dB. Its JSON gives `duration_rule` in place of `duration_limit_pct`. `scripts/compare-voice.ps1` prints the new rule and marks `dur %` as information.
 
 **The result.** The saved run of 2026-12-01 (`target\compare\voice\swap.json`) passes under the rule: s1 214/214 frames and −0.60 dB, s2 193/193 and −0.41 dB, s3 196/196 and −0.10 dB. The ear check on the adapter run is open.
+
+### cuBLAS on the stream of each call (2026-12-01)
+
+**The bug.** `blas_outlives_gpu_value` in `jeuvoice-gpu/tests/followups.rs` failed: the GEMM returned `Ok` and wrote zeros. `Blas::load` set the stream of the loading `Gpu` on the cuBLAS handle once. Each `Gpu::open` makes its own stream, and `bind` changed only the context. So a `Blas` used with another `Gpu` ran its GEMMs on the first stream: out of order with the kernels and copies of the second `Gpu`, and on a dead stream after the first `Gpu` went. The app was not hit, because Whisper, the voice service and the encoder each keep one `Gpu` with their own `Blas`.
+
+**The fix.** `Blas::bind` now calls `cublasSetStream_v2` with the stream of the `Gpu` of each call. The GPU suites pass: `jeuvoice-gpu` with 0 failures, `jeuvoice-whisper` 70, `jeuvoice-omnivoice` 165 and `jeuvoice-app` 280.

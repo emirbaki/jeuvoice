@@ -63,6 +63,7 @@ pub struct Blas {
     ctx: Arc<CudaContext>,
     handle: Handle,
     destroy: DestroyFn,
+    set_stream: SetStreamFn,
     gemm_ex: GemmExFn,
     gemm_strided_batched_ex: GemmStridedBatchedExFn,
     // Last field: dropped after `Drop::drop` has destroyed the handle.
@@ -115,7 +116,7 @@ impl Blas {
             unsafe { destroy(handle) };
             return Err(e);
         }
-        Ok(Blas { ctx: Arc::clone(gpu.ctx()), handle, destroy, gemm_ex, gemm_strided_batched_ex, _lib: lib })
+        Ok(Blas { ctx: Arc::clone(gpu.ctx()), handle, destroy, set_stream, gemm_ex, gemm_strided_batched_ex, _lib: lib })
     }
 
     /// Row-major `C[m, n] = alpha * op(A) * op(B) + beta * C`, fp16 in and out, fp32 math.
@@ -291,14 +292,21 @@ impl Blas {
 }
 
 impl Blas {
-    /// Makes the handle's context current on this thread.
+    /// Makes the handle's context current on this thread and puts the handle on the stream of
+    /// `gpu`.
+    ///
+    /// Each `Gpu::open` makes its own stream. The handle must use the stream of the `Gpu` of
+    /// this call: then the GEMM runs in order with that `Gpu`'s kernels and copies, and it
+    /// never runs on the stream of a `Gpu` that is gone.
     ///
     /// # Panics
     /// If `gpu` is a different device: the pointers would belong to another context.
     fn bind(&self, gpu: &Gpu) -> Result<(), GpuError> {
         assert_eq!(gpu.ctx().cu_ctx(), self.ctx.cu_ctx(), "Blas was loaded for another GPU");
         self.ctx.bind_to_thread()?;
-        Ok(())
+        // SAFETY: `handle` is live until `Drop`, and the stream belongs to `gpu`, which lives
+        // for this call and shares the context of the handle (checked above).
+        status("cublasSetStream_v2", unsafe { (self.set_stream)(self.handle, gpu.stream().cu_stream()) })
     }
 }
 
