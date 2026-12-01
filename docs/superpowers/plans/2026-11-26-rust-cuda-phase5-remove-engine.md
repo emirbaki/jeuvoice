@@ -4,7 +4,7 @@
 install, no HTTP job server. The Rust crates hold the models, the text pipeline, the audio
 post-process and the job control. Training stays on Kaggle.
 
-Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1 to P6 are done. P7 is done on branch `phase5-setup` (2026-11-30) and waits for the supervisor merge, and its base model download is done on `phase5-model-download` (2026-11-30). Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passes, the ear check included. The status table and the measured criteria are below.
+Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1 to P6 are done. P7 is done on branch `phase5-setup` (2026-11-30) and waits for the supervisor merge, and its base model download is done on `phase5-model-download` (2026-11-30). Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passed its first run, the ear check included. With the LoRA adapter loaded on both sides on 2026-12-01, s1 and s2 pass and s3 misses the 5% duration limit by 0.51 points, so the duration rule is open: 6%, or the raw-wave length (see the follow-up handover of 2026-12-01). The status table and the measured criteria are below.
 
 ## Status (2026-11-27)
 
@@ -25,7 +25,7 @@ Criteria on the merged branch, medians of five warm runs:
 |---|---|---|---|
 | 2, end to end warm | 3.0 s | 2.25 / 2.16 / 2.15 s for s1 to s3 | pass |
 | 3, video memory above idle | 2200 MiB | 1822 MiB | pass |
-| 4, rule A2 | 5%, 1 dB and equal frames | 3 of 3 scripts inside both, frames equal (2026-11-30); the ear check passed on 2026-11-30 | pass |
+| 4, rule A2 | 5%, 1 dB and equal frames | s1 and s2 pass with the adapter on both sides (2026-12-01); s3 is +5.51% on duration | open, the duration rule |
 | 5, cancel within 1 s | 1 s | 0.064 s | pass |
 | 6, the suites and an end-to-end test | all pass | five suites pass, the real render test exists | pass |
 | 7, no Python on the first start | — | setup installs no Python and downloads the base voice model (3.27 GB) into the cache | pass |
