@@ -1,7 +1,7 @@
 # Phase 5 follow-up handover: the round after the engine deletion
 
-Date: 2026-12-01. Branch `phase5-first-start-test`, 8 commits ahead of `main`, tree clean,
-nothing pushed.
+Date: 2026-12-01. Branch `phase5-first-start-test`, from `main` at `99b1963` (the engine deletion
+and the reference text fix), nothing pushed.
 
 Read `AGENTS.md` first, then this file, then the Phase 5 result
 `docs/superpowers/handoff/2026-11-30-rust-cuda-phase5-result.md`. The engine deletion landed on
@@ -37,33 +37,20 @@ Permanent checks: `decode::tests::the_two_logit_blocks_of_a_step_never_overlap` 
 with the engine's own fp16 control at 0.202). `tests/data/noprompt_vectors.json` holds the engine
 fixture.
 
-## The one open decision: criterion 4's duration
+## Criterion 4's duration: decided
 
-A2 says the median of three seeds must be within 1 dB of the engine's RMS and within 5% of its
-duration. With the preset's adapter loaded on both sides (the script did not load it before), the
-medians on 2026-12-01 are:
+The user chose the raw-wave rule on 2026-12-01. The duration is the frame count, which must equal
+the engine's for every seed. The finished length after the trim is information only. The RMS
+limit (1 dB on the median) stays. `tools/reference/compare_voice_reference.py` and
+`scripts/compare-voice.ps1` apply the rule. The saved run of 2026-12-01 passes under it:
 
-| Script | Rust | Engine | Duration | RMS | Frames | State |
-|---|---|---|---|---|---|---|
-| s1 | 8.69 s | 8.76 s | −0.80% | −0.60 dB | 214/214 | pass |
-| s2 | 7.62 s | 7.62 s | 0.00% | −0.41 dB | 193/193 | pass |
-| s3 | 8.04 s | 7.62 s | **+5.51%** | −0.10 dB | 196/196 | fail on duration |
+| Script | Frames | Finished duration (information) | RMS | State |
+|---|---|---|---|---|
+| s1 | 214/214 | −0.80% | −0.60 dB | pass |
+| s2 | 193/193 | 0.00% | −0.41 dB | pass |
+| s3 | 196/196 | +5.51% | −0.10 dB | pass |
 
 Criterion 2 is 2.21 s and criterion 3 is 1896 MiB above idle, so both pass.
-
-The s3 miss is content, not code: the frames are equal and the raw wave is 7.84 s on both sides.
-The engine's draw carries edge silence that its post-process trims; the Rust draw does not, so its
-finished part stays at the raw length plus the 200 ms padding. The rules offer two ways out, and
-only the user can choose:
-
-1. **Raise the duration limit to 6%.** The largest miss is 5.51%. The limit still covers the worst
-   trim (500 ms middle plus 100 ms each edge) and keeps measuring the length the user hears.
-   Recommended.
-2. **Measure the duration on the raw wave** (the frame count, already equal) and report the
-   finished length as information. This takes the trim out of the criterion.
-
-Until the rule is chosen, the plan's criterion 4 row is stale: the `pass` there comes from the
-2026-11-30 run without the adapter on the engine side.
 
 ## Criteria
 
@@ -72,7 +59,7 @@ Until the rule is chosen, the plan's criterion 4 row is stale: the `pass` there 
 | 1, no Python and no engine in the repository | pass, the engine is deleted on `main` |
 | 2, warm end to end, 3.0 s | pass, 2.21 s (adapter on both sides) |
 | 3, video memory, 2200 MiB | pass, 1896 MiB |
-| 4, A2 sound | **open**, the duration rule above |
+| 4, A2 sound | pass under the raw-wave rule; the ear check on the adapter run is open |
 | 5, cancel within 1 s | pass, 0.064 s |
 | 6, the suites and an end-to-end test | pass, the app, whisper, GPU and OmniVoice suites are green |
 | 7, no Python on the first start | pass, the model download runs in setup |
@@ -85,7 +72,8 @@ Until the rule is chosen, the plan's criterion 4 row is stale: the `pass` there 
    the setup screen, was not exercised. The app data folder and the real profile were restored
    after the test.
 3. **A listen on the no-prompt fix in the app**, and one on a clone render: the fix moves the
-   first 3 frames of a clone part.
+   first 3 frames of a clone part. The reference text fix (`99b1963`) also changes a clone render
+   when the clip text changed after the clip check.
 4. **The `.claude` worktree** inside the repository held 7.2 GB. Check whether it still exists
    after the engine deletion and remove it if its session is finished.
 5. The reference tools live under `tools/reference` and use the Python environment that

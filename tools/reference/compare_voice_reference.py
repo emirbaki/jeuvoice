@@ -352,11 +352,12 @@ def swap_table(model, prompt, specs: list[dict], seeds: list[int], out: Path, ex
         f"the Rust crest is higher in {crest_positive} of {len(draws)} draws"
     )
 
-    # Criterion 4, rule A2: the median of the three seeds of each side. The frame count must
-    # equal the engine's for every seed, and the duration and the RMS must stay inside the
-    # limits. The rule compares the median of the draws with the engine's median, so one loud
-    # or quiet draw cannot carry the verdict.
-    limit_pct, limit_db = 5.0, 1.0
+    # Criterion 4, rule A2: the median of the three seeds of each side. The duration is the raw
+    # wave, so the frame count must equal the engine's for every seed. The RMS median must stay
+    # within 1 dB. The finished length (after the silence trim) is information only: the trim
+    # follows the edge silence of each draw, not the code. The user chose this rule on
+    # 2026-12-01, after s3 missed a 5% limit on the finished length with equal frames.
+    limit_db = 1.0
     a2_rows = []
     for script in specs:
         script_id = script["id"]
@@ -373,7 +374,7 @@ def swap_table(model, prompt, specs: list[dict], seeds: list[int], out: Path, ex
         duration_pct = (dur_rust - dur_engine) / dur_engine * 100.0
         rms_db = rms_rust - rms_engine
         frames_equal = frames_rust == frames_engine
-        ok = abs(duration_pct) <= limit_pct and abs(rms_db) <= limit_db and frames_equal
+        ok = frames_equal and abs(rms_db) <= limit_db
         a2_rows.append(
             {
                 "id": script_id,
@@ -394,8 +395,8 @@ def swap_table(model, prompt, specs: list[dict], seeds: list[int], out: Path, ex
         )
 
     print()
-    print(f"The A2 rule: median of the three seeds, duration within {limit_pct:g} percent "
-          f"and RMS within {limit_db:g} dB")
+    print(f"The A2 rule: median of the three seeds, equal frames (the raw duration) "
+          f"and RMS within {limit_db:g} dB. The finished duration is information only.")
     print(f"{'script':6s} {'rust s':>8s} {'eng s':>8s} {'dur %':>8s} {'rust dB':>8s} "
           f"{'eng dB':>8s} {'diff dB':>8s} {'rust cr':>8s} {'eng cr':>8s} {'state':>6s}")
     for r in a2_rows:
@@ -419,7 +420,7 @@ def swap_table(model, prompt, specs: list[dict], seeds: list[int], out: Path, ex
         "medians": medians,
         "signs": {"rms_lower": rms_negative, "crest_higher": crest_positive, "draws": len(draws)},
         "a2": {
-            "duration_limit_pct": limit_pct,
+            "duration_rule": "equal frames (the raw duration)",
             "rms_limit_db": limit_db,
             "scripts": a2_rows,
             "pass": a2_pass,

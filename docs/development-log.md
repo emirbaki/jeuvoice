@@ -2176,3 +2176,11 @@ Criterion 2 is 2.21 s on s1 and criterion 3 is 1896 MiB above idle, so both pass
 The s3 duration miss is content, not code: the frame counts are equal, the raw wave is 7.84 s on both sides, and the difference is the silence the engine's own draw carries at the edges and trims (`remove_silence` keeps 100 ms, the padding adds 200 ms). The Rust draw of the same seed has almost no such silence, so its finished part stays at raw plus the padding, 8.04 s. The measurement on 2026-11-30 with one seed per side showed the same direction.
 
 The rule needs one of two changes, and only the user can pick: raise the duration limit to 6%, or compare the duration on the raw wave (the frame count, already equal) and report the finished length as information.
+
+### Phase 5, criterion 4 on the raw duration (2026-12-01)
+
+**The decision.** With the adapter on both sides, s3 missed the 5% limit on the finished length (+5.51%) while the frames were equal (196/196) and the raw wave was 7.84 s on both sides. The engine's draw had edge silence that its post-process trims, and the Rust draw had none. The user chose to judge the duration on the raw wave: the frame count must equal the engine's for every seed. The finished length stays in the table as information. The RMS limit of 1 dB on the median does not change.
+
+**The change.** `tools/reference/compare_voice_reference.py` passes a script when the frames are equal and the RMS median is within 1 dB. Its JSON gives `duration_rule` in place of `duration_limit_pct`. `scripts/compare-voice.ps1` prints the new rule and marks `dur %` as information.
+
+**The result.** The saved run of 2026-12-01 (`target\compare\voice\swap.json`) passes under the rule: s1 214/214 frames and −0.60 dB, s2 193/193 and −0.41 dB, s3 196/196 and −0.10 dB. The ear check on the adapter run is open.

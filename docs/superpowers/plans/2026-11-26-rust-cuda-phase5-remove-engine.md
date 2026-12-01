@@ -4,7 +4,7 @@
 install, no HTTP job server. The Rust crates hold the models, the text pipeline, the audio
 post-process and the job control. Training stays on Kaggle.
 
-Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1 to P6 are done. P7 is done on branch `phase5-setup` (2026-11-30) and waits for the supervisor merge, and its base model download is done on `phase5-model-download` (2026-11-30). Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passed its first run, the ear check included. With the LoRA adapter loaded on both sides on 2026-12-01, s1 and s2 pass and s3 misses the 5% duration limit by 0.51 points, so the duration rule is open: 6%, or the raw-wave length (see the follow-up handover of 2026-12-01). The status table and the measured criteria are below.
+Date: 2026-11-26. Branch `phase5` (the four work packages merged on 2026-11-27). P1 to P6 are done. P7 is done on branch `phase5-setup` (2026-11-30) and waits for the supervisor merge, and its base model download is done on `phase5-model-download` (2026-11-30). Criterion 4 uses rule A2 (the median of three seeds) since 2026-11-30 and passed its first run, the ear check included. With the LoRA adapter loaded on both sides on 2026-12-01, s3 missed the 5% limit on the finished length (+5.51%) with equal frames. The user then chose the raw-wave rule on 2026-12-01: the duration is the frame count, and the finished length is information only. All three scripts pass under it. The status table and the measured criteria are below.
 
 ## Status (2026-11-27)
 
@@ -25,7 +25,7 @@ Criteria on the merged branch, medians of five warm runs:
 |---|---|---|---|
 | 2, end to end warm | 3.0 s | 2.25 / 2.16 / 2.15 s for s1 to s3 | pass |
 | 3, video memory above idle | 2200 MiB | 1822 MiB | pass |
-| 4, rule A2 | 5%, 1 dB and equal frames | s1 and s2 pass with the adapter on both sides (2026-12-01); s3 is +5.51% on duration | open, the duration rule |
+| 4, rule A2 | equal frames (the raw duration) and 1 dB | s1 214/214, s2 193/193, s3 196/196 frames; RMS −0.60, −0.41, −0.10 dB, with the adapter on both sides (2026-12-01) | pass; the ear check on the adapter run is open |
 | 5, cancel within 1 s | 1 s | 0.064 s | pass |
 | 6, the suites and an end-to-end test | all pass | five suites pass, the real render test exists | pass |
 | 7, no Python on the first start | — | setup installs no Python and downloads the base voice model (3.27 GB) into the cache | pass |
@@ -34,6 +34,8 @@ Criteria on the merged branch, medians of five warm runs:
 Criterion 4 failed under the old rule because the two sides draw different tokens (torch's Philox stream against xorshift64*), so the content, and with it the duration and the RMS, move by more than one draw can promise. **The user approved rule A2 on 2026-11-30:**
 
 > Each side renders the three seeds 42, 43 and 44. The median of the three draws is within 1 dB of the engine's RMS and within 5% of the engine's duration. The frame count equals the engine's for every script. The ear check on the WAV pairs passes.
+
+**The duration part changed on 2026-12-01 (the user's choice).** The duration is the raw wave: the frame count must equal the engine's for every seed. The finished length after the silence trim is information only, because the trim follows the edge silence of each draw and not the code. s3 showed why: equal frames, a raw wave of 7.84 s on both sides, and +5.51% on the finished length.
 
 `scripts\compare-voice.ps1` measures the rule: `compare_voice.exe` renders the three seeds of the Rust side, `tools\reference\compare_voice_reference.py` renders the same three seeds of the engine side and runs the WP-5 `swap` table, and the A2 block of `swap.json` holds the medians, the percentage, the dB and the frame check. The parity of the sampling rule is a separate check (`tools\reference\sampling_parity.py`), and it found no difference in the rule.
 
