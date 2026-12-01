@@ -27,8 +27,8 @@ $tool = Join-Path $repo 'tools\reference\compare_voice_reference.py'
 # The criteria of the plan.
 $SpeedLimitS = 3.0
 $VramLimitMiB = 2200
-# Criterion 4, rule A2 (the median of three seeds).
-$A2DurationLimitPct = 5.0
+# Criterion 4, rule A2 (the median of three seeds). The duration is the raw wave, so the
+# frame counts must be equal. The finished duration after the trim is information only.
 $A2RmsLimitDb = 1.0
 
 # The criteria file is UTF-8 without a BOM. PowerShell 5.1 writes UTF-16 with a BOM from
@@ -160,7 +160,11 @@ $engineSkipped = $true
 $engineReason = 'the Python engine venv is missing'
 if (Test-Path $python) {
     Write-Report "Python engine render, $Runs timed runs per script ..."
-    $engine = Invoke-Measured -File $python -Arguments @('-I', "`"$tool`"", '--out', "`"$out`"", '--runs', "$Runs") -Log (Join-Path $out 'engine-run.txt') -Err (Join-Path $out 'engine-run.err')
+    # The Rust example loads the preset's LoRA adapter, so the engine must load it too.
+    $adapter = Join-Path $env:APPDATA 'Jeu\JeuVoice\data\models\emirbakid__jeuvoice-omnivoice-tr2'
+    $engineArgs = @('-I', "`"$tool`"", '--out', "`"$out`"", '--runs', "$Runs")
+    if (Test-Path (Join-Path $adapter 'adapter_config.json')) { $engineArgs += @('--adapter', "`"$adapter`"") }
+    $engine = Invoke-Measured -File $python -Arguments $engineArgs -Log (Join-Path $out 'engine-run.txt') -Err (Join-Path $out 'engine-run.err')
     Add-File (Join-Path $out 'engine-run.txt')
     if ($engine.ExitCode -ne 0) {
         Add-File (Join-Path $out 'engine-run.err')
@@ -213,7 +217,7 @@ Write-Report ("criterion 3: {0} ({1} MiB above idle against {2} MiB)" -f $(if ($
 
 # Criterion 4, rule A2: the median of the three seeds (42, 43 and 44) of each side.
 Write-Report ''
-Write-Report "Criterion 4 (A2): median of seeds 42, 43 and 44; duration within $A2DurationLimitPct percent and RMS within $A2RmsLimitDb dB"
+Write-Report "Criterion 4 (A2): median of seeds 42, 43 and 44; equal frames (the raw duration) and RMS within $A2RmsLimitDb dB. The finished duration (dur %) is information only."
 Write-Report ('{0,-8} {1,8} {2,8} {3,8} {4,9} {5,9} {6,8} {7,10} {8,10} {9,7}' -f 'script', 'rust s', 'engine s', 'dur %', 'rust RMS', 'engine RMS', 'RMS dB', 'rust crest', 'engine crest', 'state')
 $swapJson = Join-Path $out 'swap.json'
 $swapData = $null
@@ -270,7 +274,7 @@ if ($frameRows -eq 0) {
 
 if ($null -ne $swapA2) {
     $framesNote = if ($frameRows -eq 0) { 'frames unknown' } elseif ($frameOk) { 'frames equal' } else { 'frames differ' }
-    Write-Report ("criterion 4 (A2): {0} ({1} of {2} scripts inside both limits; {3}; the ear check is open)" -f $(if ($a2Ok -and $frameOk) { 'PASS' } else { 'FAIL' }), $a2Pass, $a2Rows, $framesNote)
+    Write-Report ("criterion 4 (A2): {0} ({1} of {2} scripts with equal frames and the RMS inside 1 dB; {3}; the ear check is open)" -f $(if ($a2Ok -and $frameOk) { 'PASS' } else { 'FAIL' }), $a2Pass, $a2Rows, $framesNote)
 }
 
 Write-Report ''

@@ -83,6 +83,23 @@ pub fn schedule(target_len: usize, codebooks: usize, params: &Params) -> Vec<usi
     out
 }
 
+/// The most positions one pass can hold. A render of 8.4 s uses 486; the prompt and the target
+/// of a long take stay under this number. `weights::T_MAX` is this value.
+pub const T_MAX: usize = 1024;
+
+/// The arena rows where the two forward passes of one decode step write their logits: the
+/// conditioned pass (the whole sequence of `seq` positions) and the unconditioned pass (the
+/// `target_len` masked frames).
+///
+/// The conditioned target block sits inside rows `[seq - target_len, seq)`, which is small when
+/// there is no prompt (25 rows of text and style, no prompt frames). The later pass writes its
+/// rows from its own start, so both passes cannot start at row zero: the unconditioned one would
+/// overwrite the first frames of the conditioned logits (Phase 5, the no-prompt voice).
+pub fn logit_write_rows(seq: usize, target_len: usize) -> ((usize, usize), (usize, usize)) {
+    // `T_MAX` rows are 256-byte aligned, so the second pass can write there with a GEMM.
+    ((0, seq), (T_MAX, target_len))
+}
+
 /// `[codebooks, len]` tokens: one row per codebook, the frame in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tokens {
@@ -327,6 +344,10 @@ mod gpu {
         let mut scores = vec![f32::NEG_INFINITY; codebooks * target_len];
         let mut picks = vec![0i32; codebooks * target_len];
         let target = prefix + prompt_len;
+        // The two rows of a step write their logits to their own rows of the arena. Without a
+        // prompt the target starts at row 25 or lower, so a shared start of zero would let the
+        // unconditioned pass overwrite the first frames of the conditioned one.
+        let (cond_write, uncond_write) = logit_write_rows(seq, target_len);
 
         // The top-k filter writes these once per decode and reuses them at every step. The
         // Gumbel stream stays on the host, so one seed remains repeatable.
@@ -343,7 +364,8 @@ mod gpu {
         };
 
         // Both forward shapes stay fixed for the whole decode. Capture one graph per shape and
-        // replay them after each upload. The graphs keep the arena addresses, never host data.
+        // destination rows, and replay them after each upload. The graphs keep the arena
+        // addresses, never host data.
         let limits = crate::inputs::Limits {
             codebooks,
             vocab: cfg.vocab_size,
@@ -353,25 +375,25 @@ mod gpu {
             .graphs
             .lock()
             .map_err(|_| TtsError::Render("the graph cache is poisoned".into()))?;
-        for t in [seq, target_len] {
-            if graphs.contains_key(&t) {
+        for (t, at) in [(seq, cond_write.0), (target_len, uncond_write.0)] {
+            if graphs.contains_key(&(t, at)) {
                 continue;
             }
             // Warm up before capture. The first use of a kernel or a cuBLAS heuristic can
             // allocate memory, which capture does not allow.
             w.arena.upload(gpu, &w.act.ids.prefix_as(&[codebooks, t]), &ids[..codebooks * t])?;
             w.arena.upload(gpu, &w.act.mask.prefix_as(&[1, t]), &mask[..t])?;
-            forward_compute(w, cfg, gpu, blas, 1, t, None, &mut no_taps)?;
+            forward_compute(w, cfg, gpu, blas, 1, t, None, at, &mut no_taps)?;
             gpu.stream().synchronize().map_err(|e| TtsError::Render(e.to_string()))?;
             let graph = Graph::capture(gpu, || {
-                forward_compute(w, cfg, gpu, blas, 1, t, None, &mut no_taps)
+                forward_compute(w, cfg, gpu, blas, 1, t, None, at, &mut no_taps)
                     .map_err(|e| GpuError::Driver(e.to_string()))
             })
             .map_err(|e| TtsError::Render(format!("could not capture the forward pass: {e}")))?;
-            graphs.insert(t, graph);
+            graphs.insert((t, at), graph);
         }
-        let cond_graph = &graphs[&seq];
-        let uncond_graph = &graphs[&target_len];
+        let cond_graph = &graphs[&(seq, cond_write.0)];
+        let uncond_graph = &graphs[&(target_len, uncond_write.0)];
 
         for step in 0..params.num_step {
             // A cancel check at the start of a step keeps the stop inside one step: the work
@@ -414,7 +436,7 @@ mod gpu {
                 // be reproduced, so the host applies our seeded Gumbel noise to these values.
                 let pairs = codebooks * target_len;
                 let c_plane = w.act.logits.rows_unaligned(target, target_len);
-                let u_plane = w.act.logits.rows_unaligned(0, target_len);
+                let u_plane = w.act.logits.rows_unaligned(uncond_write.0, target_len);
                 product_topk(
                     gpu,
                     &w.arena,
@@ -464,7 +486,7 @@ mod gpu {
             //    logit planes stay on the device, so a step moves 13.4 KiB to the host.
             let pairs = codebooks * target_len;
             let c_plane = w.act.logits.rows_unaligned(target, target_len);
-            let u_plane = w.act.logits.rows_unaligned(0, target_len);
+            let u_plane = w.act.logits.rows_unaligned(uncond_write.0, target_len);
             let conf = w.act.conf.prefix_as(&[pairs]);
             let pick = w.act.pick.prefix_as(&[pairs]);
             jeuvoice_gpu::ops::guide_peak(
@@ -620,6 +642,30 @@ mod tests {
         // The temperature scales the score before the noise arrives, as in `_gumbel_sample`.
         let noise = [0.0f32; 4];
         assert_eq!(select_positions_with_noise(&scores, &[true; 4], 5.0, 4, &noise), vec![3, 1, 2, 0]);
+    }
+
+    #[test]
+    fn the_two_logit_blocks_of_a_step_never_overlap() {
+        // Every shape a decode can have: the conditioned pass writes its whole sequence, the
+        // unconditioned one the target frames only. Without a prompt the target block starts at
+        // row 25 or lower, so a shared start of zero would overwrite most of it.
+        for seq in 2..=T_MAX {
+            for target_len in 1..seq {
+                let ((c_at, c_rows), (u_at, u_rows)) = logit_write_rows(seq, target_len);
+                let target = seq - target_len;
+                assert!(
+                    c_at + c_rows <= u_at || u_at + u_rows <= target,
+                    "seq {seq} of {target_len} frames: the conditioned rows {c_at}..{} and the unconditioned rows {u_at}..{} overlap the target block at {target}",
+                    c_at + c_rows,
+                    u_at + u_rows
+                );
+                assert!(
+                    u_at + u_rows <= 2 * T_MAX,
+                    "seq {seq} of {target_len} frames: the unconditioned logits end at {}, past the arena",
+                    u_at + u_rows
+                );
+            }
+        }
     }
 
     #[test]

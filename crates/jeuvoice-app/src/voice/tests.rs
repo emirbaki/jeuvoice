@@ -201,6 +201,11 @@ impl Rig {
     }
 
     fn with_all(engine: Arc<dyn EngineApi>, transcriber: Arc<dyn Transcriber>) -> Self {
+        Self::at_size(engine, transcriber, (1100.0, 720.0))
+    }
+
+    /// The same rig at another window size, for the layout tests.
+    fn at_size(engine: Arc<dyn EngineApi>, transcriber: Arc<dyn Transcriber>, size: (f32, f32)) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let deps = Deps {
             transcriber,
@@ -218,7 +223,7 @@ impl Rig {
         app.voice.set_dirs(tmp.path().join("presets"), tmp.path().join("projects"));
         app.voice.engine_api = Some(engine);
         App::setup(&mut app, Arc::new(|| {}));
-        let mut rt = Runtime::new(app, view, (1100.0, 720.0), Env { system_dark: true, scale: 2.0 });
+        let mut rt = Runtime::new(app, view, size, Env { system_dark: true, scale: 2.0 });
         rt.poll = Some(App::poll);
         rt.frame(0.0);
         rt.frame(1.0 / 60.0);
@@ -253,6 +258,13 @@ impl Rig {
         }
         self.rt.frame(1.0 / 60.0);
         self.rt.frame(1.0 / 60.0);
+    }
+
+    /// Run frames until the layout settles: a rebuilt row animates into place.
+    fn settle(&mut self) {
+        for _ in 0..30 {
+            self.rt.frame(1.0 / 60.0);
+        }
     }
 
     fn tap(&mut self, key: &str) {
@@ -358,6 +370,31 @@ fn the_play_button_takes_the_player_and_plays_the_timeline() {
         Some(PlayerOwner::Voice),
         "the Voice tab takes the player and loads the timeline"
     );
+}
+
+#[test]
+fn a_new_project_clears_the_old_timeline() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.is_some());
+
+    rig.tap("voice-new");
+    let voice = &rig.rt.state.voice;
+    assert!(voice.timeline.is_none(), "the old waveform and player are gone");
+    let project = voice.project.as_ref().expect("a project is open");
+    assert!(project.paragraphs.iter().all(|p| p.takes.is_empty()), "no old takes");
+}
+
+#[test]
+fn a_new_project_needs_no_name() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.rt.state.voice.name_field = rune::TextEdit::new("");
+
+    rig.tap("voice-new");
+    let project = rig.rt.state.voice.project.as_ref().expect("New opens a project even without a name");
+    assert_eq!(project.name, "Untitled", "the fallback name");
 }
 
 #[test]
@@ -689,4 +726,111 @@ fn an_old_project_with_ses_0007_opens_with_sami() {
     std::fs::write(&path, serde_json::to_vec(&json).unwrap()).unwrap();
     rig.rt.state.voice.open_project(&dir);
     assert_eq!(rig.rt.state.voice.preset_name, "Sami");
+}
+
+// -- the recent projects list --
+
+/// The `[x, y, w, h]` layout target of the live element keyed `key`.
+fn rect(rig: &Rig, key: &str) -> [f32; 4] {
+    rig.rt
+        .elements()
+        .into_iter()
+        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
+        .unwrap_or_else(|| panic!("{key} is on screen"))
+        .target
+}
+
+/// Write a project folder with `name` and set its `project.json` age.
+fn seed_project(root: &Path, name: &str, age_secs: u64) -> PathBuf {
+    let dir = root.join(name);
+    let project = jeuvoice_core::project::Project {
+        version: 1,
+        name: name.into(),
+        script: format!("{name} metni."),
+        preset: "test".into(),
+        terms: Default::default(),
+        render: Default::default(),
+        paragraphs: vec![],
+    };
+    jeuvoice_core::project::save(&project, &dir).unwrap();
+    let when = std::time::SystemTime::now() - Duration::from_secs(age_secs);
+    std::fs::OpenOptions::new().write(true).open(dir.join("project.json")).unwrap().set_modified(when).unwrap();
+    dir
+}
+
+/// Generate a project with `name` and wait until its folder is saved.
+fn generate_project(rig: &mut Rig, name: &str, script: &str) {
+    let (name, script) = (name.to_string(), script.to_string());
+    let field = name.clone();
+    rig.rt.update(move |s, _| {
+        s.voice.name_field = rune::TextEdit::new(&field);
+        s.voice.script_field = rune::TextEdit::new(&script);
+    });
+    // The next frame applies the fields and enables Generate.
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-generate");
+    let want = format!("Saved {name}.");
+    rig.until("the project is saved", move |s| s.voice.notice.as_deref() == Some(want.as_str()));
+}
+
+#[test]
+fn the_recent_list_is_empty_until_a_project_is_saved() {
+    let rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    assert_eq!(rig.text("voice-recent-empty"), "No projects yet.");
+    assert!(!rig.on_screen("voice-recent-0"), "no rows without a project folder");
+}
+
+#[test]
+fn the_recent_list_puts_the_newest_project_first() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    generate_project(&mut rig, "Birinci", "Birinci paragraf burada bitiyor.");
+    // The file times of two quick saves sit close together: keep them apart.
+    std::thread::sleep(Duration::from_millis(20));
+    generate_project(&mut rig, "Ikinci", "İkinci paragraf şimdi başlıyor.");
+    rig.rt.frame(1.0 / 60.0);
+    assert_eq!(rig.text("voice-recent-name-0"), "Ikinci", "the newest save is first");
+    assert_eq!(rig.text("voice-recent-name-1"), "Birinci");
+    assert_eq!(rig.text("voice-recent-age-0"), "now", "a fresh save shows a fresh age");
+    assert!(!rig.rt.state.voice.recent.is_empty());
+}
+
+#[test]
+fn a_recent_row_opens_that_project() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    generate_project(&mut rig, "Birinci", "Birinci paragraf burada bitiyor.");
+    std::thread::sleep(Duration::from_millis(20));
+    generate_project(&mut rig, "Ikinci", "İkinci paragraf şimdi başlıyor.");
+    // The tab now shows the second project: tap the older row.
+    rig.settle();
+    rig.tap("voice-recent-1");
+    let project = rig.rt.state.voice.project.as_ref().expect("a project is open");
+    assert_eq!(project.name, "Birinci", "the row opens its own project");
+    assert!(rig.rt.state.voice.script_field.text.contains("Birinci paragraf"), "the script comes along");
+    assert_eq!(rig.text("voice-project"), "Birinci");
+}
+
+#[test]
+fn the_recent_list_shows_eight_rows_and_leaves_the_script_on_screen() {
+    let mut rig =
+        Rig::at_size(Arc::new(FakeEngineApi::new()), Arc::new(FakeTranscriber(heard("Joel Ellie"))), (900.0, 560.0));
+    let root = rig.dir().join("projects");
+    for i in 0..10 {
+        // Newer first after the sort: Proje0 is the newest.
+        seed_project(&root, &format!("Proje{i}"), (i + 1) * 3_600 + 60);
+    }
+    rig.rt.update(|s, _| s.voice.mark_recent_dirty());
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    assert_eq!(rig.text("voice-recent-name-0"), "Proje0");
+    assert_eq!(rig.text("voice-recent-age-0"), "1 h", "a short relative age");
+    assert!(rig.on_screen("voice-recent-7"), "eight rows at most");
+    assert!(!rig.on_screen("voice-recent-8"), "the ninth project stays out");
+    // The list sits inside the left column: the editor keeps its width.
+    let (list, side) = (rect(&rig, "voice-recent"), rect(&rig, "glass-voice-takes"));
+    assert!(list[0] >= side[0] && list[0] + list[2] <= side[0] + side[2] + 0.5, "the list is in the left panel: {list:?} in {side:?}");
+    let viewport = rect(&rig, "voice-script-viewport");
+    let play = rect(&rig, "glass-voice-play");
+    assert!(viewport[0] >= 224.0 && viewport[2] >= 600.0, "the script keeps its room: {viewport:?}");
+    assert!(play[1] + play[3] <= 560.0, "the play bar stays inside the window: {play:?}");
+    assert!(viewport[1] + viewport[3] <= play[1] + 0.5, "the script stays above the play bar");
 }

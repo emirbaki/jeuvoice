@@ -192,6 +192,77 @@ mod tests {
         assert!(!disk_too_small(0), "an unreadable probe never blocks setup");
     }
 
+    /// The whole first start on a clean profile: an empty cache, an empty app data folder and no
+    /// Python. It downloads the 3.27 GB model over HTTPS, then loads the voice from that folder
+    /// and renders one part.
+    ///
+    ///   scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels --release --bin jeuvoice-app -- --ignored --nocapture a_clean_profile
+    #[cfg(feature = "cuda-kernels")]
+    #[test]
+    #[ignore = "downloads 3.27 GB into a temporary profile and renders with the real model"]
+    fn a_clean_profile_downloads_the_model_and_renders() {
+        use crate::runtime_paths::{RuntimeMode, RuntimePaths};
+        use crate::setup::state::OsRunner;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = tmp.path().join("hf");
+        let data = tmp.path().join("data");
+        let assets = tmp.path().join("assets");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::create_dir_all(&assets).unwrap();
+        let paths = RuntimePaths { resources: tmp.path().to_path_buf(), data, assets, mode: RuntimeMode::Dev };
+        assert!(!paths.setup_marker().exists(), "the profile starts empty");
+
+        let req = SetupRequest {
+            paths: paths.clone(),
+            voice_available: true,
+            model: crate::setup::state::ModelSetup {
+                cache_root: cache.clone(),
+                env_override: None,
+                token: None,
+                hub: Box::new(jeuvoice_core::train_prep::HttpHub::default()),
+            },
+        };
+        let started = std::time::Instant::now();
+        let mut final_state = SetupState::Checking;
+        run(req, &OsRunner, |_| {}, |state| final_state = state);
+        let elapsed = started.elapsed().as_secs_f64();
+        assert!(matches!(final_state, SetupState::Done), "setup ended in {final_state:?}");
+
+        let dir = jeuvoice_omnivoice::config::model_dir(&cache, None).expect("the snapshot resolves");
+        let wanted = [
+            ("config.json", 1_000u64),
+            ("tokenizer.json", 10_000_000),
+            ("model.safetensors", 2_400_000_000),
+            ("audio_tokenizer/model.safetensors", 800_000_000),
+        ];
+        for (name, least) in wanted {
+            let len = std::fs::metadata(dir.join(name)).unwrap_or_else(|e| panic!("{name}: {e}")).len();
+            assert!(len >= least, "{name} is {len} bytes");
+        }
+        assert!(paths.setup_marker().exists(), "the marker is written");
+        eprintln!("first start: {elapsed:.1} s for the download into a clean profile");
+
+        // No Python and no engine: the voice loads from the fresh folder and renders.
+        let voice = jeuvoice_omnivoice::service::Voice::load(&dir, None).expect("the voice loads");
+        let part = jeuvoice_omnivoice::service::PartRequest {
+            text: "Merhaba dünya.",
+            language: Some("tr"),
+            prompt: None,
+            instruct: None,
+            params: jeuvoice_omnivoice::decode::Params { num_step: 2, ..Default::default() },
+            speed: 1.0,
+        };
+        let started = std::time::Instant::now();
+        let wave = voice.render(&part, &mut |_, _| {}, None).expect("the part renders");
+        eprintln!(
+            "render: {:.2} s, {:.2} s of audio",
+            started.elapsed().as_secs_f64(),
+            wave.len() as f64 / 24_000.0
+        );
+        assert!(wave.len() > 4_800, "the part has sound");
+    }
+
     #[test]
     fn the_disk_message_is_plain() {
         let m = disk_message(Path::new("D:\\JeuVoice"));

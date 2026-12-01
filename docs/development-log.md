@@ -2114,3 +2114,73 @@ The errors are plain: the token sentence for 401 and 403, a "not found" sentence
 **A test fix.** `an_engine_that_fails_to_start_frees_both_tabs` used the real Rust engine in a GPU build. The private adapter made it fail at once. With the public adapter it loaded the real model. It now marks the graphics card as missing, so the engine fails at once in every build.
 
 **The real flow.** `real_voices_flow` passes on 2026-12-01 with the public tr2 adapter: three described tries 29 s, the clip check 6 s, the clone try 27 s, and one paragraph with each saved voice 15 s. The adapter repo is public since that day, so the test needs no token.
+
+### Phase 5, the first start on a clean profile (2026-12-01)
+
+The setup flow was run end to end with an empty profile: an empty Hugging Face cache, an empty app data folder and no Python. The test is `a_clean_profile_downloads_the_model_and_renders` in `crates/jeuvoice-app/src/setup/steps.rs`. It is ignored because it downloads, and it drives the app's own setup entry point with the real HTTPS hub.
+
+| Step | Result |
+|---|---|
+| Disk check | pass, 8 GB threshold |
+| Graphics card check | pass |
+| Model download | 3.27 GB in **261.9 s** |
+| Files | `config.json`, `tokenizer.json`, `model.safetensors` and `audio_tokenizer/model.safetensors`, all at the expected size |
+| Setup marker | written |
+| Voice load from the fresh folder | pass |
+| Render, two steps | 0.95 s of audio in 1.62 s |
+
+No Python process is started anywhere in the flow. What the test does not cover is the window itself: a click on the setup screen, and the same run inside the packaged installer on a new Windows user profile. That stays the last manual check of the phase.
+
+### Phase 5, the no-prompt voice (2026-12-01)
+
+**The report.** A render with a clone prompt sounds good. A seed-only voice, with no reference audio and no clone prompt, is distorted at the beginning and through the sentence, and the end comes out better.
+
+**The comparison.** One sentence, "Bugün hava çok güzeldi ve parkta yürüdük.", with the app's settings: the product mode, `position_temperature` 5.0, `class_temperature` 0, guidance 2.5, 32 steps, speed 1.0, seed 42, and the app's `tr2` adapter on both sides. The Rust side is `service::Voice` with `prompt: None` (`examples/no_prompt.rs`), the engine side is `generate(voice_clone_prompt=None)` (`tools/reference/noprompt_reference.py`).
+
+**The layout is identical, piece by piece.** The style ids are `[151670, 376, 151671, 151672, 4064, 151673]` on both sides: no `<|denoise|>`, `tr`, and the instruct `None`. The combined text is the text alone, and its 19 token ids agree. The frame estimate is 63 on both sides, from the engine's fallback of "Nice to meet you." and 25 frames. So the text, the language, the style, the estimate and the mask were never the problem.
+
+**The root cause: two logit planes in one arena block.** A step runs two forward passes. The conditioned one writes its logits to arena rows `0..seq`. The unconditioned one (the masked target alone) wrote to rows `0..target_len` as well, and the decode read the conditioned target block at rows `[seq - target_len, seq) = [25, 88)`. Without a prompt that block starts at row 25, so the second pass overwrote **the first 38 of the 63 target frames** with unconditioned logits. The last 25 frames kept their conditioned logits, which is why the end of the sentence came out better. With a clone prompt the same block starts at row 211, so the two passes overlapped by 3 rows only (s1): the clone path hid the bug.
+
+**The fix.** `decode::logit_write_rows` puts the unconditioned pass at arena row `T_MAX`. The row offset of `T_MAX` is 256-byte aligned, so the audio head still takes a GEMM slice, and the arena logits already hold two blocks of `T_MAX` rows, so the fix costs no memory. `forward` and `forward_compute` gained the destination row, and the graph cache is keyed by `(positions, row)`.
+
+**Tests.** `decode::tests::the_two_logit_blocks_of_a_step_never_overlap` fails on the old placement and passes on the new one. `tests/decode_gpu.rs::tokens_match_the_no_prompt_reference` compares the layout, the frame count and the tokens with the new fixture `tests/data/noprompt_vectors.json` (the engine's deterministic run, adapter included). Measured: **0.002 of the engine's tokens before the fix, 0.321 after**, against the engine's own fp16-against-fp32 share of 0.202. The prompt fixtures of the same file keep their shares (s1 19.2% against the fp16 engine), the forward, graph and quality-gate tests pass, and the plain suite gives 71 passed.
+
+**What the fix does to the sound.** The same sentence in the deterministic mode, adapter on both sides, measured with `compare.rs`:
+
+| Wave | Duration | RMS | Crest | Speech RMS | Token share | Whisper (tr) |
+|---|---|---|---|---|---|---|
+| Rust, no prompt, before | 2.72 s | -24.58 dBFS | 8.48 | -22.18 dBFS | 0.002 | "Yürüdük ve parkta yürüdük." |
+| Rust, no prompt, after | 2.72 s | -23.75 dBFS | 7.70 | -22.01 dBFS | 0.321 | "Bugün hava çok güzeldi ve parkta yürüdük." |
+| Engine, no prompt | 2.72 s | -23.53 dBFS | 7.50 | -21.93 dBFS | — | "Bugün hava çok güzeldi ve parkta yürüdük." |
+
+In the app's product mode the same pair of waves gives 2.72 s on both sides, RMS -23.95 against -22.39 dBFS and crest 7.88 against 6.58. The word check is whisper.cpp (`compare_whisper.exe run --backend rs-cpu`) on the waves of both sides, and it is the measure that separates the two states: the duration and the level of the broken wave were already inside the A2 limits, because the model filled the same 63 frames with the wrong words. The 20 ms energy envelope against the engine's wave moves from a correlation of -0.06 to 0.985. In words: before the fix the render says the end of the sentence twice and drops the first three words, so it sounds like a sentence that starts in the wrong place; after the fix it says the sentence once, and the beginning is as clear as the end.
+
+**The level gap stays.** The Rust wave is 0.2 dB under the engine's on the deterministic sentence and 1.6 dB under it in the product mode, in the same direction and the same family as the WP-5 draw bias (-0.59 dB at the median of nine draws). This section does not change that.
+
+**Files.** `examples/no_prompt.rs` renders one sentence with no prompt and writes the wave, the tokens and the layout pieces. `tools/reference/noprompt_reference.py` is the engine side, with `--adapter`, `--dtype fp32` (the chaos control) and `--vectors`. `tools/reference/wave_quality.py` prints the per-window level, the centroid, the flatness and the HNR of a wave. The engine artifacts are in `target\reference\omnivoice\noprompt_engine_det.{wav,tokens}` and `noprompt_engine_product.wav`.
+
+**Still open.** A listen on the app with a seed-only preset. The three frames of the clone path that the old placement overwrote (s1 only) are worth a listen too, because the fix changes them.
+
+### Phase 5, A2 with the adapter on both sides (2026-12-01)
+
+The earlier A2 table compared a Rust render with the preset's LoRA adapter against the engine's base model. `scripts\compare-voice.ps1` now passes `--adapter` to the reference tool, so both sides run the same voice.
+
+| Script | Rust s | Engine s | Duration | Rust RMS | Engine RMS | RMS | Frames | State |
+|---|---|---|---|---|---|---|---|---|
+| s1 | 8.69 | 8.76 | −0.80% | −19.28 | −18.68 | −0.60 dB | 214/214 | pass |
+| s2 | 7.62 | 7.62 | 0.00% | −18.71 | −18.29 | −0.41 dB | 193/193 | pass |
+| s3 | 8.04 | 7.62 | +5.51% | −19.39 | −19.30 | −0.10 dB | 196/196 | **fail on duration** |
+
+Criterion 2 is 2.21 s on s1 and criterion 3 is 1896 MiB above idle, so both pass.
+
+The s3 duration miss is content, not code: the frame counts are equal, the raw wave is 7.84 s on both sides, and the difference is the silence the engine's own draw carries at the edges and trims (`remove_silence` keeps 100 ms, the padding adds 200 ms). The Rust draw of the same seed has almost no such silence, so its finished part stays at raw plus the padding, 8.04 s. The measurement on 2026-11-30 with one seed per side showed the same direction.
+
+The rule needs one of two changes, and only the user can pick: raise the duration limit to 6%, or compare the duration on the raw wave (the frame count, already equal) and report the finished length as information.
+
+### Phase 5, criterion 4 on the raw duration (2026-12-01)
+
+**The decision.** With the adapter on both sides, s3 missed the 5% limit on the finished length (+5.51%) while the frames were equal (196/196) and the raw wave was 7.84 s on both sides. The engine's draw had edge silence that its post-process trims, and the Rust draw had none. The user chose to judge the duration on the raw wave: the frame count must equal the engine's for every seed. The finished length stays in the table as information. The RMS limit of 1 dB on the median does not change.
+
+**The change.** `tools/reference/compare_voice_reference.py` passes a script when the frames are equal and the RMS median is within 1 dB. Its JSON gives `duration_rule` in place of `duration_limit_pct`. `scripts/compare-voice.ps1` prints the new rule and marks `dur %` as information.
+
+**The result.** The saved run of 2026-12-01 (`target\compare\voice\swap.json`) passes under the rule: s1 214/214 frames and −0.60 dB, s2 193/193 and −0.41 dB, s3 196/196 and −0.10 dB. The ear check on the adapter run is open.

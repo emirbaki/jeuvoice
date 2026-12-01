@@ -18,9 +18,9 @@ use crate::index::TensorIndex;
 use crate::lora::{LORA_A, Shapes, check_adapter, merge_into, other_half, replaced_name, scale_of};
 use crate::{Result, TtsError};
 
-/// The most positions one pass can hold. A render of 8.4 s uses 486; the prompt and the target
-/// of a long take stay under 1024.
-pub const T_MAX: usize = 1024;
+/// The most positions one pass can hold, from the decode plan. A render of 8.4 s uses 486; the
+/// prompt and the target of a long take stay under 1024.
+pub const T_MAX: usize = crate::decode::T_MAX;
 /// The two rows of a pass: the conditioned and the unconditioned input of the guidance.
 pub const BATCH: usize = 2;
 
@@ -92,9 +92,10 @@ impl Activations {
 
 /// Every weight of the checkpoint by its file name, in the arena, plus the activations.
 pub struct OmniVoiceWeights {
-    /// Captured forward graphs, keyed by the number of positions. Declared before `arena` so
-    /// drop destroys the graphs before the buffers their nodes read.
-    pub graphs: Mutex<HashMap<usize, Graph>>,
+    /// Captured forward graphs, keyed by the number of positions and the first row of the
+    /// logits that the pass writes. Declared before `arena` so drop destroys the graphs before
+    /// the buffers their nodes read.
+    pub graphs: Mutex<HashMap<(usize, usize), Graph>>,
     pub arena: Arena,
     pub act: Activations,
     pub weight_bytes: usize,

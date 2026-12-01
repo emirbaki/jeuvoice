@@ -121,6 +121,74 @@ fn tokens_match_the_deterministic_reference() {
     assert!(failures.is_empty(), "{failures:?}");
 }
 
+/// The no-prompt voice (Phase 5). Without a prompt the conditioned target starts at row 25 or
+/// lower, so the two logit planes of a decode step must not share the arena rows: the
+/// unconditioned pass used to overwrite the first frames of the conditioned logits, and the
+/// render then spoke only the end of the sentence. The fixture is
+/// `tests/data/noprompt_vectors.json`, recorded with the app's adapter.
+#[test]
+#[ignore = "needs the GPU, the OmniVoice checkpoint, the adapter and the tokenizer"]
+fn tokens_match_the_no_prompt_reference() {
+    let gpu = Gpu::open(0).unwrap();
+    let blas = Blas::load(&gpu).unwrap();
+    let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()).unwrap();
+    let cfg = OmniVoiceConfig::from_file(&dir.join("config.json")).unwrap();
+    let appdata = std::env::var("APPDATA").ok();
+    let models = data_models_dir(None, appdata.as_deref()).unwrap();
+    let adapter = adapter_dir(&models);
+    assert!(adapter.is_some(), "the fixture was recorded with the app's LoRA adapter, and it is not installed");
+    let w = OmniVoiceWeights::load(&gpu, &dir, adapter.as_deref(), &cfg).unwrap();
+    let bpe = Bpe::load(&dir.join("tokenizer.json")).unwrap();
+
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/data/noprompt_vectors.json");
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let v: serde_json::Value = serde_json::from_slice(&bytes).expect("the vectors are valid JSON");
+
+    let text = v["text"].as_str().unwrap();
+    let lang = v["language"].as_str().unwrap();
+    let speed = v["speed"].as_f64().unwrap() as f32;
+    let target_len = v["target_len"].as_u64().unwrap() as usize;
+    let codebooks = cfg.num_audio_codebook;
+
+    // The frame estimate without a reference text and without a reference frame count.
+    let frames = estimate_frames(text, None, None, speed);
+    assert_eq!(frames, target_len, "the no-prompt frame estimate of {text:?}");
+
+    // The layout: no `<|denoise|>`, the language, no instruct, and the text without a reference
+    // transcript.
+    let layout = build_layout(&bpe, codebooks, cfg.audio_mask_id as i32, text, None, Some(lang), None, &[], 0, target_len)
+        .unwrap_or_else(|e| panic!("{text:?}: {e}"));
+    let style = ints(&v["style_ids"]);
+    let text_ids = ints(&v["text_ids"]);
+    assert_eq!(&layout.ids[..style.len()], &style[..], "the style ids");
+    assert_eq!(&layout.ids[style.len()..style.len() + text_ids.len()], &text_ids[..], "the text ids");
+    assert_eq!(layout.len, style.len() + text_ids.len() + target_len, "the sequence length");
+    assert_eq!(layout.audio_mask.iter().filter(|&&m| m > 0).count(), target_len, "the audio mask");
+
+    let params = Params {
+        num_step: v["num_step"].as_u64().unwrap() as usize,
+        guidance: v["guidance"].as_f64().unwrap() as f32,
+        t_shift: v["t_shift"].as_f64().unwrap() as f32,
+        layer_penalty: v["layer_penalty"].as_f64().unwrap() as f32,
+        seed: 42,
+        ..Params::default()
+    };
+    assert_eq!(params.position_temperature, 0.0, "the fixture is the deterministic mode");
+    let tokens = decode(&w, &cfg, &gpu, &blas, &layout, 0, target_len, &params, &mut |_, _| {}, None).unwrap();
+    assert_eq!(tokens.len, target_len, "the frame count must stay");
+
+    let want = ints_2d(&v["tokens"]);
+    assert_eq!(want.len(), tokens.ids.len(), "the fixture size");
+    let share = tokens.ids.iter().zip(&want).filter(|(a, b)| a == b).count() as f64 / want.len() as f64;
+    // Without a prompt the trajectory is chaotic under any change of arithmetic, as with a
+    // prompt: the rule is the engine's own fp16-against-f32 share, not an exact match. Before
+    // the two logit planes were separated, `share` was 0.002 of the engine's tokens.
+    let own = v["engine_own_share"].as_f64().unwrap_or(0.0);
+    eprintln!("no prompt: {share:.3} of the engine's tokens, the engine keeps {own:.3} of its own between fp16 and f32");
+    assert!(tokens.ids.iter().all(|&t| t >= 0 && (t as usize) < cfg.audio_vocab_size), "a token is outside the vocabulary");
+    assert!(share + 0.05 >= own, "we keep only {share:.3} of the engine's tokens, the engine keeps {own:.3} of its own");
+}
+
 /// Topic 10: the product mode keeps the frame count, is repeatable for one seed, and only
 /// ever emits a real token id. A token comparison with the engine is not possible (W1).
 #[test]

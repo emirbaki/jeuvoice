@@ -71,7 +71,7 @@ fn check_forward(gpu: &Gpu, blas: &Blas, w: &OmniVoiceWeights, cfg: &OmniVoiceCo
     let mask: Vec<i32> = taps["audio_mask0"].iter().map(|&v| v as i32).collect();
 
     let mut got: Vec<(String, Vec<f32>)> = Vec::new();
-    forward(w, cfg, gpu, blas, &ids, &mask, 1, t, None, None, &mut |name, ar, ten| {
+    forward(w, cfg, gpu, blas, &ids, &mask, 1, t, None, None, 0, &mut |name, ar, ten| {
         let v: Vec<f32> = if ten.dtype() == DType::F32 {
             ar.download::<f32>(gpu, ten).unwrap()
         } else {
@@ -117,7 +117,7 @@ fn check_forward(gpu: &Gpu, blas: &Blas, w: &OmniVoiceWeights, cfg: &OmniVoiceCo
         uncond_ids[c * target..(c + 1) * target].copy_from_slice(&ids[c * t + t - target..c * t + t]);
     }
     let uncond_mask = vec![1i32; target];
-    forward(w, cfg, gpu, blas, &uncond_ids, &uncond_mask, 1, target, None, None, &mut |_, _, _| {}).unwrap();
+    forward(w, cfg, gpu, blas, &uncond_ids, &uncond_mask, 1, target, None, None, 0, &mut |_, _, _| {}).unwrap();
     let uncond_logits: Vec<f32> = w.arena.download::<f32>(gpu, &w.act.logits.prefix_as(&[target, width])).unwrap();
 
     for (name, want, logits) in [("cond", cond_want, &cond_logits), ("uncond", uncond_want, &uncond_logits)] {

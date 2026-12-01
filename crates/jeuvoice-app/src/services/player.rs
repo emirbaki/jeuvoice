@@ -56,6 +56,15 @@ impl SharedPlayer {
         self.playback.as_mut()
     }
 
+    /// Stop what `owner` plays and forget its audio. The device stays open for the next play.
+    pub fn clear(&mut self, owner: PlayerOwner) {
+        if self.owner == Some(owner) {
+            if let Some(pb) = self.playback.as_mut() {
+                pb.clear();
+            }
+        }
+    }
+
     /// The player for `owner`, taking it from another tab. A press on a play
     /// button uses this: the old tab stops and the new one loads its own audio.
     pub fn take(&mut self, owner: PlayerOwner) -> Option<&mut Playback> {

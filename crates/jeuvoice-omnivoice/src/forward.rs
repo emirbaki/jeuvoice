@@ -18,7 +18,7 @@ use crate::{Result, TtsError};
 /// and the audio mask of `[rows, t]`. `taps` gets the embedding and every block output.
 ///
 /// The logits of `[rows·t, audio_head_rows]` stay in the arena: the caller reads the rows of
-/// the positions it needs.
+/// the positions it needs, starting at `logits_at`.
 #[allow(clippy::too_many_arguments)]
 pub fn forward(
     w: &crate::weights::OmniVoiceWeights,
@@ -34,9 +34,12 @@ pub fn forward(
     // row and the count), and the logits are written compactly from row zero. The decode uses
     // it for the target frames of both rows; the tap path passes `None`.
     head: Option<(usize, usize)>,
+    // The first row of the arena logits that this pass writes. The two rows of a decode step
+    // must land in different rows, or the later pass overwrites the logits of the earlier one.
+    logits_at: usize,
     taps: &mut dyn FnMut(&str, &Arena, &Tensor),
 ) -> Result<()> {
-    forward_inner(w, cfg, gpu, blas, ids, audio_mask, rows, t, valid, head, taps, false)
+    forward_inner(w, cfg, gpu, blas, ids, audio_mask, rows, t, valid, head, logits_at, taps, false)
 }
 
 /// The same pass without the input uploads. Use this inside a CUDA graph capture. The caller
@@ -58,10 +61,12 @@ pub fn forward_compute(
     rows: usize,
     t: usize,
     head: Option<(usize, usize)>,
+    // The first row of the arena logits that the head writes. See [`forward`].
+    logits_at: usize,
     taps: &mut dyn FnMut(&str, &Arena, &Tensor),
 ) -> Result<()> {
     let empty = [];
-    forward_inner(w, cfg, gpu, blas, &empty, &empty, rows, t, None, head, taps, true)
+    forward_inner(w, cfg, gpu, blas, &empty, &empty, rows, t, None, head, logits_at, taps, true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -76,6 +81,7 @@ fn forward_inner(
     t: usize,
     valid: Option<&[i32]>,
     head: Option<(usize, usize)>,
+    logits_at: usize,
     taps: &mut dyn FnMut(&str, &Arena, &Tensor),
     skip_uploads: bool,
 ) -> Result<()> {
@@ -200,7 +206,16 @@ fn forward_inner(
     let hidden = a.x.rows(head_start, head_rows);
     rmsnorm_to_f16(gpu, ar, &hidden, w.get("llm.norm.weight"), &a.h.rows(0, head_rows), eps)?;
     taps("post_norm", ar, &a.h.rows(0, head_rows));
-    let (hs, wh, ls) = (ar.slice(&a.h.rows(0, head_rows)), ar.slice(w.get("audio_heads.weight")), ar.slice(&a.logits.rows(0, head_rows)));
+    // The head block lands at `logits_at`. The row offset of `T_MAX` is 256-byte aligned, so the
+    // GEMM takes the slice.
+    if logits_at + head_rows > a.logits.shape()[0] {
+        return Err(TtsError::Render(format!(
+            "the logits of {head_rows} rows at row {logits_at} pass the end of the {} planned rows",
+            a.logits.shape()[0]
+        )));
+    }
+    let logits = a.logits.rows(logits_at, head_rows);
+    let (hs, wh, ls) = (ar.slice(&a.h.rows(0, head_rows)), ar.slice(w.get("audio_heads.weight")), ar.slice(&logits));
     blas.gemm_f16_f32out(gpu, &hs, Op::N, &wh, Op::T, &ls, head_rows, cfg.audio_head_rows(), d, 1.0, 0.0)?;
     Ok(())
 }
