@@ -59,6 +59,9 @@ pub struct Preset {
     /// The token sampling temperature: 0 picks the likeliest sound, more gives more variety.
     #[serde(default)]
     pub variety: f32,
+    /// Syllables per second for the Turkish length rule. `None` reads as 7.55.
+    #[serde(default)]
+    pub tr_rate: Option<f32>,
 }
 
 /// The engine's render fields of a preset, with the reference clip resolved to files.
@@ -71,6 +74,7 @@ pub fn to_engine_json(preset: &Preset, ref_audio: Option<String>, ref_text: Opti
         "speed": preset.speed,
         "pitch_shift": preset.pitch_shift,
         "variety": preset.variety,
+        "tr_rate": preset.tr_rate,
         "instruct": preset.instruct,
         "ref_audio": ref_audio.or_else(|| preset.ref_audio.clone()),
         "ref_text": ref_text.or_else(|| preset.ref_text.clone()),
@@ -155,6 +159,7 @@ pub fn default_preset() -> Preset {
         speed: 1.0,
         pitch_shift: 0.0,
         variety: 0.0,
+        tr_rate: None,
     }
 }
 

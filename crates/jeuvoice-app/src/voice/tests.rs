@@ -1,6 +1,7 @@
 //! Headless tests of the Voice tab with `FakeEngineApi` and `FakeTranscriber`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -37,6 +38,41 @@ impl Transcriber for Spanning {
     }
 }
 
+/// A transcriber that hears the script words and gives "damara" the duration of each call.
+struct StretchEar {
+    /// One "damara" duration per call; `None` leaves the word out, as a merged word does.
+    plan: Mutex<Vec<Option<f64>>>,
+    calls: AtomicUsize,
+}
+
+impl StretchEar {
+    fn new(plan: Vec<Option<f64>>) -> Self {
+        Self { plan: Mutex::new(plan), calls: AtomicUsize::new(0) }
+    }
+}
+
+impl Transcriber for StretchEar {
+    fn transcribe(
+        &self,
+        _samples: &[f32],
+        opts: &TranscribeOptions,
+        _: &mut dyn FnMut(f32),
+    ) -> Result<Transcript, WhisperError> {
+        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+        let plan = self.plan.lock().unwrap();
+        let seconds = plan.get(call).copied().flatten();
+        drop(plan);
+        let mut words = vec![Word { text: "çenesiyle".into(), start: 0.0, end: 0.3, prob: 1.0 }];
+        let mut at = 0.3;
+        if let Some(seconds) = seconds {
+            words.push(Word { text: "damara".into(), start: at, end: at + seconds, prob: 1.0 });
+            at += seconds;
+        }
+        words.push(Word { text: "tutunur".into(), start: at, end: at + 0.3, prob: 1.0 });
+        Ok(Transcript { language: opts.language.clone(), words })
+    }
+}
+
 /// Records the render requests the engine sees.
 struct Spy {
     inner: FakeEngineApi,
@@ -50,6 +86,8 @@ struct SpyReq {
     respell: Vec<(String, String)>,
     ref_audio: Option<String>,
     paragraphs: Option<Vec<usize>>,
+    tr_rule: bool,
+    tr_rate: Option<f32>,
 }
 
 impl EngineApi for Spy {
@@ -69,6 +107,8 @@ impl EngineApi for Spy {
             respell: req.terms.respell.clone(),
             ref_audio: req.preset.ref_audio.clone(),
             paragraphs: req.paragraphs.clone(),
+            tr_rule: req.preset.tr_rule,
+            tr_rate: req.preset.tr_rate,
         });
         self.inner.render(req)
     }
@@ -111,6 +151,7 @@ fn test_preset(presets: &Path) -> Preset {
         speed: 1.0,
         pitch_shift: 0.0,
         variety: 0.0,
+        tr_rate: None,
     };
     // Seed presets need no clip: save without one.
     save_preset(presets, &preset, None).unwrap();
@@ -709,6 +750,131 @@ fn advanced_guidance_reaches_the_next_render() {
     assert_eq!(retakes.len(), 3, "one job per seed");
     assert!(retakes.iter().all(|r| r.guidance == 3.5), "guidance reaches every retake");
     assert_eq!(rig.rt.state.voice.project.as_ref().unwrap().render.guidance, 3.5, "saved to the project");
+}
+
+#[test]
+fn fix_stretch_scores_six_new_takes_and_picks_the_shortest() {
+    // Call 0 is the Generate transcript; calls 1 to 6 are the stretch takes.
+    let ear = Arc::new(StretchEar::new(vec![
+        Some(0.3),
+        Some(0.5),
+        Some(0.2),
+        Some(0.5),
+        Some(0.2),
+        Some(0.5),
+        Some(0.2),
+        Some(0.5),
+        Some(0.2),
+        Some(0.5),
+    ]));
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    assert!(rig.on_screen("voice-fix-stretch"), "the stretch action sits next to Retake word");
+    rig.tap("voice-fix-stretch");
+    rig.until("six stretch takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 7)
+    });
+
+    let jobs: Vec<_> = spy.seen.lock().unwrap().iter().filter(|r| r.base_seed >= 2000).cloned().collect();
+    assert_eq!(jobs.len(), 6, "six takes, one seed each");
+    assert!(jobs.iter().all(|r| r.tr_rule), "the Turkish rule is on by default");
+
+    let st = rig.rt.state.voice.stretch.as_ref().expect("a stretch session");
+    assert_eq!(st.scores.len(), 6);
+    assert_eq!(st.word, "damara");
+    let shortest = st.best().expect("a best take");
+    let score = st.score(shortest).flatten().expect("the best take has a score");
+    assert!(score < 0.08, "the short take scores {score}");
+    assert_eq!(rig.rt.state.voice.picked_take, Some(shortest), "the best take is picked for Use this take");
+
+    // The list puts the shortest take first and marks a long one.
+    let rows: Vec<String> = rig
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .filter(|k| k.starts_with("take-") && !k.starts_with("take-score-"))
+        .collect();
+    assert_eq!(rows.first(), Some(&format!("take-{shortest}")));
+    let long = st.scores.iter().find(|(_, s)| s.is_some_and(|v| v > jeuvoice_core::transcript::STRETCH_WARN)).expect("a long take").0;
+    assert!(
+        rig.text(&format!("take-score-{long}")).starts_with('⚠'),
+        "a take over the threshold carries the warning"
+    );
+
+    // Three more takes join the same session and re-sort it.
+    rig.tap("voice-try-more");
+    rig.until("three more stretch takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 10)
+    });
+    let st = rig.rt.state.voice.stretch.as_ref().expect("the session grows");
+    assert_eq!(st.scores.len(), 9);
+    assert!(st.best().is_some());
+}
+
+#[test]
+fn fix_stretch_says_when_the_word_is_missing() {
+    let ear = Arc::new(StretchEar::new(vec![
+        Some(0.3),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]));
+    let mut rig = Rig::with_all(Arc::new(FakeEngineApi::new()), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-fix-stretch");
+    rig.until("the takes land without the word", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 7)
+    });
+    let st = rig.rt.state.voice.stretch.as_ref().expect("a stretch session");
+    assert_eq!(st.best(), None, "no take has the word");
+    assert_eq!(rig.rt.state.voice.picked_take, None);
+    assert!(rig.on_screen("voice-stretch-missing"), "the plain message shows");
+    let rows: Vec<String> = rig
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .filter(|k| k.starts_with("take-") && !k.starts_with("take-score-"))
+        .collect();
+    assert_eq!(rows.first().map(String::as_str), Some("take-1"), "the list keeps its order");}
+
+#[test]
+fn the_advanced_switch_turns_the_turkish_rule_off() {
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(Spanning));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    assert!(spy.seen.lock().unwrap().iter().all(|r| r.tr_rule), "the rule is on by default");
+    rig.tap("voice-advanced");
+    assert!(rig.on_screen("voice-tr-rule"), "the switch is in the Advanced panel");
+    rig.tap("voice-tr-rule");
+    assert!(!rig.rt.state.voice.adv_tr_rule);
+    drag_wave(&mut rig, 0.5, 1.0);
+    rig.tap("voice-retake");
+    rig.until("retakes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 4)
+    });
+    let last = spy.seen.lock().unwrap().last().cloned().expect("a retake request");
+    assert!(!last.tr_rule, "the switch reaches the render");
+    assert!(!rig.rt.state.voice.project.as_ref().unwrap().render.tr_rule, "saved with the project");
 }
 
 // -- the Frost look --

@@ -17,7 +17,7 @@ use jeuvoice_core::project::{History, Paragraph, Project, RenderSettings, Take, 
 use jeuvoice_core::script_diff::{DiffOp, script_diff, script_word_for};
 use jeuvoice_core::splice::{plan_splice, timeline};
 use jeuvoice_core::subtitles::to_srt;
-use jeuvoice_core::transcript::{Transcript, Word};
+use jeuvoice_core::transcript::{Transcript, Word, word_stretch};
 use crate::services::engine_api::{EngineApi, JobId};
 use jeuvoice_whisper::{TranscribeOptions, Transcriber};
 use rune::{FileDialogOptions, TextEdit, Tx, Waker};
@@ -149,7 +149,7 @@ pub struct VoiceTimeline {
 enum VoiceEvent {
     Progress(String),
     Done(Box<VoiceDone>),
-    TakesDone(Vec<(usize, Take)>),
+    TakesDone { takes: Vec<(usize, Take)>, stretch: Option<String> },
     Failed(String),
     /// The user stopped the render. The parts finished before the stop stay on disk.
     Stopped,
@@ -171,6 +171,32 @@ struct VoiceDone {
 pub struct FixWord {
     pub index: usize,
     pub field: TextEdit,
+}
+
+/// The takes of one "Fix stretch" run, with the score of each.
+pub struct StretchSession {
+    /// The paragraph the takes belong to.
+    pub para: usize,
+    /// The script word the takes are scored on.
+    pub word: String,
+    /// The take id and its seconds per syllable. `None` = the word was not heard.
+    pub scores: Vec<(u32, Option<f64>)>,
+}
+
+impl StretchSession {
+    /// The take with the lowest score, or `None` when no take has the word.
+    pub fn best(&self) -> Option<u32> {
+        self.scores
+            .iter()
+            .filter_map(|&(id, score)| score.map(|s| (id, s)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+    }
+
+    /// The score of `take`, or `None` when the take is not in this session.
+    pub fn score(&self, take: u32) -> Option<Option<f64>> {
+        self.scores.iter().find(|&&(id, _)| id == take).map(|&(_, score)| score)
+    }
 }
 
 /// What the Voice tab runs on.
@@ -215,12 +241,16 @@ pub struct VoiceTab {
     pub picked_take: Option<u32>,
     pub retake_regions: Vec<(usize, (f64, f64))>,
     pub fix_word: Option<FixWord>,
+    /// The scored takes of the last "Fix stretch" run.
+    pub stretch: Option<StretchSession>,
     pub term_suggest: Option<usize>,
     pub advanced_open: bool,
     pub adv_guidance: TextEdit,
     pub adv_seed: TextEdit,
     pub adv_pause: TextEdit,
     pub adv_para_pause: TextEdit,
+    /// The Turkish syllable length rule, saved with the project. On by default.
+    pub adv_tr_rule: bool,
     pub adv_en: TextEdit,
     pub adv_quote: TextEdit,
     pub adv_respell: TextEdit,
@@ -270,12 +300,14 @@ impl VoiceTab {
             picked_take: None,
             retake_regions: Vec::new(),
             fix_word: None,
+            stretch: None,
             term_suggest: None,
             advanced_open: false,
             adv_guidance: TextEdit::new(""),
             adv_seed: TextEdit::new(""),
             adv_pause: TextEdit::new(""),
             adv_para_pause: TextEdit::new(""),
+            adv_tr_rule: true,
             adv_en: TextEdit::new(""),
             adv_quote: TextEdit::new(""),
             adv_respell: TextEdit::new(""),
@@ -439,6 +471,7 @@ impl VoiceTab {
         self.picked_take = None;
         self.retake_regions.clear();
         self.fix_word = None;
+        self.stretch = None;
         self.term_suggest = None;
         self.status = VoiceStatus::Ready;
         self.sync_advanced_fields();
@@ -524,6 +557,7 @@ impl VoiceTab {
         self.synced_playhead = 0.0;
         self.para_starts = starts.to_vec();
         self.timeline = Some(VoiceTimeline { audio, words, language: "tr".into(), peaks, duration });
+        self.stretch = None;
         self.timeline_in_player = false;
         self.project = Some(project);
         self.refresh_diff();
@@ -554,7 +588,8 @@ impl VoiceTab {
             if self.retake_regions.is_empty() {
                 self.notice = Some(crate::i18n::tr!("Drag a region on the wave first.", "Önce dalga üzerinde bir bölge sürükleyin.").into());
             } else {
-                self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone());
+                self.stretch = None;
+                self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone(), 3, None);
             }
             return;
         };
@@ -574,16 +609,18 @@ impl VoiceTab {
             return;
         }
         self.retake_regions = regions.clone();
-        self.start_retakes(engine, settings, store, force_cpu, regions);
+        self.stretch = None;
+        self.start_retakes(engine, settings, store, force_cpu, regions, 3, None);
     }
 
-    /// Three more takes for the last retake region.
+    /// Three more takes for the last retake region. A stretch session keeps its word and scores.
     pub fn try_more(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>, force_cpu: bool) {
         if self.retake_regions.is_empty() {
             self.notice = Some(crate::i18n::tr!("Drag a region on the wave first.", "Önce dalga üzerinde bir bölge sürükleyin.").into());
             return;
         }
-        self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone());
+        let stretch = self.stretch.as_ref().map(|s| s.word.clone());
+        self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone(), 3, stretch);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -594,6 +631,8 @@ impl VoiceTab {
         store: Arc<dyn TokenStore>,
         force_cpu: bool,
         regions: Vec<(usize, (f64, f64))>,
+        count: usize,
+        stretch: Option<String>,
     ) {
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
             self.status = VoiceStatus::StartingEngine;
@@ -633,10 +672,17 @@ impl VoiceTab {
             let _ = events_tx.send(e);
             wake();
         };
-        self.status = VoiceStatus::Working(crate::i18n::tr!("Retaking…", "Yeniden çekiliyor…").into());
+        self.status = VoiceStatus::Working(
+            if stretch.is_some() {
+                crate::i18n::tr!("Fixing the stretched word…", "Uzama düzeltiliyor…")
+            } else {
+                crate::i18n::tr!("Retaking…", "Yeniden çekiliyor…")
+            }
+            .into(),
+        );
         self.active_para = regions.first().map(|&(p, _)| p);
         std::thread::spawn(move || {
-            run_retakes(api, transcriber, preset, store, worker_settings, ref_audio, ref_prompt, project, projects_dir, regions, language, use_gpu, say);
+            run_retakes(api, transcriber, preset, store, worker_settings, ref_audio, ref_prompt, project, projects_dir, regions, language, use_gpu, count, stretch, say);
         });
     }
 
@@ -740,20 +786,42 @@ impl VoiceTab {
         self.project = Some(project);
         self.save_project_async();
         // The word's paragraph, in paragraph time.
-        for (para, &(_, start)) in self.project.as_ref().unwrap().paragraphs.iter().zip(self.para_starts.iter()) {
+        let Some((para, region)) = self.word_region(&word) else { return };
+        self.retake_regions = vec![(para, region)];
+        self.stretch = None;
+        self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone(), 3, None);
+    }
+
+    /// The paragraph and the word's span in paragraph time.
+    fn word_region(&self, word: &Word) -> Option<(usize, (f64, f64))> {
+        let project = self.project.as_ref()?;
+        for (para, &(_, start)) in project.paragraphs.iter().zip(self.para_starts.iter()) {
             let len = para.words.last().map(|w| w.end).unwrap_or(0.0);
             if word.start >= start && word.start < start + len {
                 let local = ((word.start - start).max(0.0), (word.end - start).max(0.0));
-                self.retake_regions = vec![(para.index, local)];
-                self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone());
-                return;
+                return Some((para.index, local));
             }
         }
-        // Fallback: the first paragraph.
-        if let Some(first) = self.project.as_ref().and_then(|p| p.paragraphs.first()).map(|p| p.index) {
-            self.retake_regions = vec![(first, (word.start, word.end))];
-            self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone());
-        }
+        // Fallback: the first paragraph, with the timeline times as they are.
+        project.paragraphs.first().map(|p| (p.index, (word.start, word.end)))
+    }
+
+    /// Render six takes of the word's paragraph and score the word in each one.
+    pub fn fix_stretch(
+        &mut self,
+        engine: &mut EngineService,
+        settings: &Settings,
+        store: Arc<dyn TokenStore>,
+        force_cpu: bool,
+    ) {
+        let (Some(fix), Some(project)) = (self.fix_word.take(), self.project.clone()) else { return };
+        let Some(word) = self.timeline.as_ref().and_then(|t| t.words.get(fix.index)).cloned() else { return };
+        // The score compares the script word with what Whisper hears in each take.
+        let key = script_word_at(&project, fix.index).unwrap_or_else(|| word.text.clone());
+        let Some((para, region)) = self.word_region(&word) else { return };
+        self.retake_regions = vec![(para, region)];
+        self.stretch = None;
+        self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone(), 6, Some(key));
     }
 
     /// Click a word: play from it, and offer the English-terms hint for foreign words.
@@ -813,6 +881,7 @@ impl VoiceTab {
         self.adv_seed = TextEdit::new(render.base_seed.to_string());
         self.adv_pause = TextEdit::new(render.pause.to_string());
         self.adv_para_pause = TextEdit::new(render.para_pause.to_string());
+        self.adv_tr_rule = render.tr_rule;
         self.adv_en = TextEdit::new(terms.en.join(", "));
         self.adv_quote = TextEdit::new(terms.quote.join(", "));
         self.adv_respell = TextEdit::new(
@@ -856,6 +925,7 @@ impl VoiceTab {
         project.render.base_seed = base_seed;
         project.render.pause = pause.max(0.0);
         project.render.para_pause = para_pause.max(0.0);
+        project.render.tr_rule = self.adv_tr_rule;
         project.terms.en = split_list(&self.adv_en.text);
         project.terms.quote = split_list(&self.adv_quote.text);
         project.terms.respell = split_respell(&self.adv_respell.text);
@@ -1016,14 +1086,14 @@ impl VoiceTab {
                     self.sync_advanced_fields();
                     self.save_project_async();
                 }
-                VoiceEvent::TakesDone(takes) => {
+                VoiceEvent::TakesDone { takes, stretch } => {
                     let mut project = match self.project.clone() {
                         Some(p) => p,
                         None => continue,
                     };
-                    for (para, take) in takes {
-                        if let Some(p) = project.paragraphs.iter_mut().find(|p| p.index == para) {
-                            p.takes.push(take);
+                    for (para, take) in &takes {
+                        if let Some(p) = project.paragraphs.iter_mut().find(|p| p.index == *para) {
+                            p.takes.push(take.clone());
                         }
                     }
                     self.active_para = self.panel_para();
@@ -1031,6 +1101,21 @@ impl VoiceTab {
                     self.project = Some(project);
                     self.save_project_async();
                     self.status = VoiceStatus::Ready;
+                    if let Some(word) = stretch {
+                        let para = takes.first().map(|&(p, _)| p).unwrap_or(0);
+                        // "Try 3 more" adds to the session; a new word starts an empty one.
+                        let mut scores = match self.stretch.take() {
+                            Some(old) if old.para == para && old.word == word => old.scores,
+                            _ => Vec::new(),
+                        };
+                        scores.extend(takes.iter().map(|(_, take)| (take.id, word_stretch(&take.words, &word))));
+                        let session = StretchSession { para, word, scores };
+                        if session.scores.iter().any(|&(_, score)| score.is_some()) {
+                            self.picked_take = session.best();
+                        }
+                        self.active_para = Some(para);
+                        self.stretch = Some(session);
+                    }
                 }
                 VoiceEvent::Failed(e) => self.status = VoiceStatus::Failed(e),
                 VoiceEvent::Stopped => {
@@ -1071,6 +1156,7 @@ fn render_from_preset(preset: &Preset) -> RenderSettings {
         base_seed: preset.seed,
         pause: preset.pause as f64,
         para_pause: preset.para_pause as f64,
+        tr_rule: true,
         overrides: HashMap::new(),
     }
 }
@@ -1210,6 +1296,7 @@ fn run_generate(
         Err(_) => return fail(crate::i18n::tr!("The preset is broken. Make it again in the preset editor.", "Hazır ayar bozuk. Hazır ayar düzenleyicide yeniden oluşturun.").into()),
     };
     wire.guidance = render.guidance;
+    wire.tr_rule = render.tr_rule;
     wire.ref_audio = ref_audio;
     wire.ref_prompt = ref_prompt;
     wire.ref_text = preset.ref_text.clone();
@@ -1328,6 +1415,8 @@ fn run_retakes(
     regions: Vec<(usize, (f64, f64))>,
     language: String,
     use_gpu: bool,
+    count: usize,
+    stretch: Option<String>,
     say: impl Fn(VoiceEvent) + Send + 'static,
 ) {
     let fail = |e: String| say(VoiceEvent::Failed(e));
@@ -1356,7 +1445,7 @@ fn run_retakes(
     let mut done: Vec<(usize, Take)> = Vec::new();
     for &(para_no, _) in &regions {
         let ov = project.render.overrides.get(&para_no).cloned().unwrap_or_default();
-        for _ in 0..3 {
+        for _ in 0..count {
             let take_id = next_id;
             next_id += 1;
             let base = ov.seed.unwrap_or_else(|| project.render.base_seed + 1000 * take_id as u64);
@@ -1367,6 +1456,7 @@ fn run_retakes(
                 Err(_) => return fail(crate::i18n::tr!("The preset is broken. Make it again in the preset editor.", "Hazır ayar bozuk. Hazır ayar düzenleyicide yeniden oluşturun.").into()),
             };
             wire.guidance = ov.guidance.unwrap_or(project.render.guidance);
+            wire.tr_rule = project.render.tr_rule;
             wire.ref_audio = ref_audio.clone();
             wire.ref_prompt = ref_prompt.clone();
             wire.ref_text = preset.ref_text.clone();
@@ -1390,7 +1480,7 @@ fn run_retakes(
                 JobEnd::Done => {}
                 JobEnd::Cancelled => {
                     if !done.is_empty() {
-                        say(VoiceEvent::TakesDone(done));
+                        say(VoiceEvent::TakesDone { takes: done, stretch: stretch.clone() });
                     }
                     return say(VoiceEvent::Stopped);
                 }
@@ -1460,7 +1550,7 @@ fn run_retakes(
         return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
     }
     let _ = std::fs::remove_dir_all(dir.join(TAKE_PREFIX).join(".parts"));
-    say(VoiceEvent::TakesDone(done));
+    say(VoiceEvent::TakesDone { takes: done, stretch });
 }
 
 /// How a waited engine job ended.

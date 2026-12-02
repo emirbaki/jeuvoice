@@ -80,6 +80,7 @@ mod tests {
             speed: 1.0,
             pitch_shift: 0.0,
             variety: 0.0,
+            tr_rate: None,
         }
     }
 

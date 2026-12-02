@@ -14,6 +14,16 @@ pub fn tr_lower(s: &str) -> String {
     out
 }
 
+/// The Turkish vowels that make one syllable each. `â`, `î` and `û` are the long forms.
+pub const SYLLABLE_VOWELS: &str = "aeıioöuüâîû";
+
+/// The number of Turkish syllables in `text`: one for each vowel.
+///
+/// The count reads the text with [`tr_lower`], so `I` and `İ` count like `ı` and `i`.
+pub fn syllable_count(text: &str) -> usize {
+    tr_lower(text).chars().filter(|c| SYLLABLE_VOWELS.contains(*c)).count()
+}
+
 const VOWELS: &str = "aeıioöuü";
 const ONES: [&str; 10] = ["", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz"];
 const TENS: [&str; 10] = ["", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan"];

@@ -252,6 +252,7 @@ mod tests {
             instruct: None,
             params: jeuvoice_omnivoice::decode::Params { num_step: 2, ..Default::default() },
             speed: 1.0,
+            tr: Default::default(),
         };
         let started = std::time::Instant::now();
         let wave = voice.render(&part, &mut |_, _| {}, None).expect("the part renders");

@@ -26,6 +26,7 @@ fn clone_preset() -> Preset {
         speed: 1.0,
         pitch_shift: 0.0,
         variety: 0.0,
+        tr_rate: None,
     }
 }
 
@@ -175,4 +176,19 @@ fn the_engine_gets_the_shape_settings() {
     let json = jeuvoice_core::preset::to_engine_json(&p, None, None);
     assert_eq!(json["pitch_shift"], -3.0);
     assert_eq!(json["variety"].as_f64().unwrap() as f32, 0.4);
+}
+
+#[test]
+fn the_tr_rate_round_trips_and_an_old_preset_reads_none() {
+    let p = Preset { tr_rate: Some(8.2), ..default_preset() };
+    let json = serde_json::to_value(&p).unwrap();
+    assert_eq!(json["tr_rate"].as_f64().unwrap() as f32, 8.2);
+    let back: Preset = serde_json::from_value(json).unwrap();
+    assert_eq!(back.tr_rate, Some(8.2));
+    let mut old = serde_json::to_value(default_preset()).unwrap();
+    old.as_object_mut().unwrap().remove("tr_rate");
+    let parsed: Preset = serde_json::from_value(old).unwrap();
+    assert_eq!(parsed.tr_rate, None);
+    let wire = jeuvoice_core::preset::to_engine_json(&p, None, None);
+    assert_eq!(wire["tr_rate"].as_f64().unwrap() as f32, 8.2);
 }

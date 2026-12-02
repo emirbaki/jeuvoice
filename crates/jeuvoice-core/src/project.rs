@@ -41,9 +41,16 @@ pub struct RenderSettings {
     pub base_seed: u64,
     pub pause: f64,
     pub para_pause: f64,
+    /// Use the Turkish syllable length rule. On by default.
+    #[serde(default = "tr_rule_on")]
+    pub tr_rule: bool,
     /// Per-paragraph overrides, keyed by paragraph index.
     #[serde(default)]
     pub overrides: std::collections::HashMap<usize, ParaOverride>,
+}
+
+fn tr_rule_on() -> bool {
+    true
 }
 
 /// Guidance and seed for one paragraph's render jobs.
@@ -55,7 +62,7 @@ pub struct ParaOverride {
 
 impl Default for RenderSettings {
     fn default() -> Self {
-        Self { guidance: 2.5, base_seed: 1, pause: 0.1, para_pause: 0.3, overrides: Default::default() }
+        Self { guidance: 2.5, base_seed: 1, pause: 0.1, para_pause: 0.3, tr_rule: true, overrides: Default::default() }
     }
 }
 

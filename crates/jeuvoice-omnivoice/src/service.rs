@@ -14,7 +14,7 @@ use crate::audio_decode::{decode_wave, post_process};
 use crate::audio_weights::AudioWeights;
 use crate::config::OmniVoiceConfig;
 use crate::decode::{decode, Params, Tokens};
-use crate::duration::estimate_frames;
+use crate::duration::{TrLength, estimate_frames_for};
 use crate::parts::{seed_for, Part};
 use crate::prompt_file::ClonePrompt;
 use crate::text::{build_layout, Bpe};
@@ -37,6 +37,8 @@ pub struct PartRequest<'a> {
     pub params: Params,
     /// The duration multiplier: 1 is the model's own pace.
     pub speed: f32,
+    /// The Turkish length rule and its rate. Every other language ignores it.
+    pub tr: TrLength,
 }
 
 /// One finished part, ready for the app's take.
@@ -87,6 +89,7 @@ impl Voice {
             // One step is enough: every layer runs and every graph is captured once.
             params: Params { num_step: 1, ..Params::default() },
             speed: 1.0,
+            tr: TrLength::default(),
         };
         self.render(&req, &mut |_, _| {}, None).map(|_| ())
     }
@@ -104,7 +107,7 @@ impl Voice {
         };
         // The duration estimate reads the prompt only when the prompt text says something.
         let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
-        let frames = estimate_frames(req.text, ref_text, ref_frames, req.speed);
+        let frames = estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr);
         let layout = build_layout(
             &self.bpe,
             self.cfg.num_audio_codebook,
@@ -178,7 +181,7 @@ impl Voice {
             Some(p) if p.frames() > 0 => (Some(p.text.as_str()), Some(p.frames())),
             _ => (None, None),
         };
-        estimate_frames(req.text, ref_text, ref_frames, req.speed)
+        estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr)
     }
 }
 
@@ -229,6 +232,8 @@ pub struct ScriptSettings {
     pub instruct: Option<String>,
     /// The pitch shift of the preset in semitones. 0 leaves the wave untouched.
     pub pitch: f32,
+    /// The Turkish length rule and its rate. Every other language ignores it.
+    pub tr: TrLength,
 }
 
 /// Render every part, write `part_<index>.wav`, and stop when `cancel` is set.
@@ -254,6 +259,7 @@ pub fn render_script(
             prompt,
             params: Params { seed, ..settings.params },
             speed: settings.speed,
+            tr: settings.tr,
         };
         voice.render(&req, &mut |_, _| {}, Some(cancel))
     })
@@ -366,7 +372,7 @@ mod tests {
     }
 
     fn settings() -> ScriptSettings {
-        ScriptSettings { params: Params::default(), speed: 1.0, pause: 0.1, para_pause: 0.3, base_seed: 3, instruct: None, pitch: 0.0 }
+        ScriptSettings { params: Params::default(), speed: 1.0, pause: 0.1, para_pause: 0.3, base_seed: 3, instruct: None, pitch: 0.0, tr: TrLength::default() }
     }
 
     fn two_parts() -> Vec<Part> {
@@ -494,6 +500,7 @@ mod tests {
             prompt: None,
             params: Params { seed, ..Params::default() },
             speed: 1.0,
+            tr: TrLength::default(),
         }
     }
 

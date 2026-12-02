@@ -339,6 +339,7 @@ impl PresetEditor {
             speed: self.speed,
             pitch_shift: self.pitch_shift,
             variety: self.variety,
+            tr_rate: None,
         };
         jeuvoice_core::preset::save_preset_with_prompt(presets_dir, &preset, ref_wav.as_deref(), self.prompt.as_deref())
             .map_err(|e| crate::i18n::trf!("The preset could not be saved: {e}", "Hazır ayar kaydedilemedi: {e}"))?;

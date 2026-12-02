@@ -438,7 +438,7 @@ fn a_project_with_a_deleted_voice_opens_with_sami() {
         script: "Bir cümle.".into(),
         preset: "Ece".into(),
         terms: Default::default(),
-        render: jeuvoice_core::project::RenderSettings { guidance: 2.5, base_seed: 1, pause: 0.1, para_pause: 0.3, overrides: Default::default() },
+        render: jeuvoice_core::project::RenderSettings { guidance: 2.5, base_seed: 1, pause: 0.1, para_pause: 0.3, tr_rule: true, overrides: Default::default() },
         paragraphs: vec![],
     };
     jeuvoice_core::project::save(&project, &dir).unwrap();

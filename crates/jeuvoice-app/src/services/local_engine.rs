@@ -20,6 +20,7 @@ use crate::services::engine_api::{
 };
 use jeuvoice_core::train_prep::{FetchError, Hub, HttpHub, fetch_adapter_with};
 use jeuvoice_omnivoice::decode::{Mode, Params};
+use jeuvoice_omnivoice::duration::TrLength;
 use jeuvoice_omnivoice::parts::{Part, plan_parts, seed_for};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
 
@@ -65,6 +66,8 @@ pub struct PartJob {
     pub speed: f32,
     /// The preset's pitch shift in semitones. 0 leaves the wave untouched.
     pub pitch: f32,
+    /// The Turkish length rule and its rate. Every other language ignores it.
+    pub tr: TrLength,
 }
 
 /// Why a part stopped.
@@ -627,6 +630,7 @@ fn render_job(
             params,
             speed: req.preset.speed,
             pitch: req.preset.pitch_shift,
+            tr: TrLength { on: req.preset.tr_rule, rate: req.preset.tr_rate },
         };
         update(&table, job, |s| {
             s.state = JobState::Running;
@@ -764,6 +768,7 @@ impl LocalVoice for RustVoice {
             prompt,
             params: part.params,
             speed: part.speed,
+            tr: part.tr,
         };
         voice.render(&req, progress, Some(cancel)).map_err(|e| match e {
             TtsError::Cancelled => RenderStop::Cancelled,

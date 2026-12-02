@@ -68,6 +68,10 @@ pub struct Preset {
     pub pitch_shift: f32,
     /// The token sampling temperature (0 is the likeliest sound).
     pub variety: f32,
+    /// Syllables per second for the Turkish length rule. `None` reads as 7.55.
+    pub tr_rate: Option<f32>,
+    /// Use the Turkish syllable length rule. On by default.
+    pub tr_rule: bool,
     pub instruct: Option<String>,
     pub ref_audio: Option<String>,
     pub ref_text: Option<String>,
@@ -88,6 +92,8 @@ impl Default for Preset {
             speed: 1.0,
             pitch_shift: 0.0,
             variety: 0.0,
+            tr_rate: None,
+            tr_rule: true,
             instruct: None,
             ref_audio: None,
             ref_text: None,

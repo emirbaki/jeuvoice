@@ -5,6 +5,8 @@
 
 use unicode_general_category::{GeneralCategory, get_general_category};
 
+use jeuvoice_core::turkish::syllable_count;
+
 use crate::duration_table::{RANGES, weight_of};
 
 /// The weight of one character, as `_get_char_weight` (duration.py:145).
@@ -84,6 +86,78 @@ pub fn estimate_frames(text: &str, ref_text: Option<&str>, ref_frames: Option<us
     (estimate.max(0.0) as usize).max(1)
 }
 
+/// The model's frames per second.
+pub const FPS: f64 = 25.0;
+
+/// The Turkish articulation rate in syllables per second, fitted on the user's clips.
+pub const TR_RATE: f32 = 7.55;
+
+/// The Turkish length rule, for a part in Turkish.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrLength {
+    /// Whether the rule is on. Off falls back to [`estimate_frames`].
+    pub on: bool,
+    /// Syllables per second. `None` uses [`TR_RATE`].
+    pub rate: Option<f32>,
+}
+
+impl Default for TrLength {
+    fn default() -> Self {
+        Self { on: true, rate: None }
+    }
+}
+
+/// The seconds of a Turkish part: one syllable per vowel at `rate`, plus short pauses.
+///
+/// The user's clips speak at 7.54 syllables per second without pauses, and the takes the
+/// user liked hold 0.15 to 0.30 s of pauses, so a comma gets 0.12 s and an inner sentence
+/// end 0.15 s. A sentence end at the very end of the text is not a pause.
+pub fn tr_duration(text: &str, rate: f32) -> f64 {
+    let rate = if rate.is_finite() && rate > 0.0 { f64::from(rate) } else { f64::from(TR_RATE) };
+    let syllables = syllable_count(text) as f64;
+    let chars: Vec<char> = text.trim().chars().collect();
+    let (mut commas, mut ends) = (0usize, 0usize);
+    for (i, &c) in chars.iter().enumerate() {
+        match c {
+            ',' | ';' | ':' => commas += 1,
+            '.' | '!' | '?' | '…' => {
+                // One run of end marks is one sentence end.
+                if chars.get(i + 1).is_none_or(|next| next.is_whitespace()) {
+                    ends += 1;
+                }
+            }
+            _ => {}
+        }
+    }
+    syllables / rate + 0.12 * commas as f64 + 0.15 * ends.saturating_sub(1) as f64
+}
+
+/// The frame count of a Turkish part, from [`tr_duration`] at [`FPS`].
+pub fn estimate_frames_tr(text: &str, speed: f32, rate: f32) -> usize {
+    let mut seconds = tr_duration(text, rate);
+    if speed > 0.0 && speed != 1.0 {
+        seconds /= speed as f64;
+    }
+    (seconds.max(0.0) * FPS).round().max(1.0) as usize
+}
+
+/// The frame count of a part in `language`: the Turkish rule for `tr`, otherwise the
+/// engine's estimate.
+pub fn estimate_frames_for(
+    text: &str,
+    language: Option<&str>,
+    ref_text: Option<&str>,
+    ref_frames: Option<usize>,
+    speed: f32,
+    tr: TrLength,
+) -> usize {
+    if tr.on && language.is_some_and(|l| l.eq_ignore_ascii_case("tr")) {
+        estimate_frames_tr(text, speed, tr.rate.unwrap_or(TR_RATE))
+    } else {
+        estimate_frames(text, ref_text, ref_frames, speed)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,5 +188,48 @@ mod tests {
         let base = estimate_frames("bu bir deneme cümlesidir", Some("kısa bir metin"), Some(40), 1.0);
         let fast = estimate_frames("bu bir deneme cümlesidir", Some("kısa bir metin"), Some(40), 2.0);
         assert!(fast < base);
+    }
+
+    /// The part 9 text of the fixture (`tts_lab/data/fixtures/stretch_part9/text.txt`).
+    const PART9: &str = "enfekte karınca yerden yirmi beş santim yükseklikteki bir yaprağa tırmanır, çenesiyle damara tutunur ve ölür. mantar onun kafasından çıkar.";
+
+    #[test]
+    fn the_turkish_rule_matches_the_fitted_length() {
+        let seconds = tr_duration(PART9, TR_RATE);
+        assert!((seconds - 6.63).abs() < 0.01, "seconds {seconds}");
+        let frames = estimate_frames_tr(PART9, 1.0, TR_RATE);
+        assert!((frames as i64 - 166).abs() <= 1, "frames {frames}");
+    }
+
+    #[test]
+    fn a_short_turkish_question_fits_the_rule() {
+        let seconds = tr_duration("zombiler gerçek olabilir mi?", TR_RATE);
+        assert!((seconds - 1.32).abs() < 0.01, "seconds {seconds}");
+    }
+
+    #[test]
+    fn the_dotted_and_dotless_i_count_the_same() {
+        assert_eq!(tr_duration("IŞIK", TR_RATE), tr_duration("ışık", TR_RATE));
+        assert_eq!(tr_duration("İSTANBUL", TR_RATE), tr_duration("istanbul", TR_RATE));
+    }
+
+    #[test]
+    fn an_english_part_keeps_the_old_estimate() {
+        let old = estimate_frames("hello there", Some("reference"), Some(40), 1.0);
+        let now = estimate_frames_for("hello there", Some("en"), Some("reference"), Some(40), 1.0, TrLength::default());
+        assert_eq!(now, old);
+    }
+
+    #[test]
+    fn the_rule_off_keeps_the_old_estimate() {
+        let old = estimate_frames(PART9, Some("reference"), Some(40), 1.0);
+        let off = estimate_frames_for(PART9, Some("tr"), Some("reference"), Some(40), 1.0, TrLength { on: false, rate: None });
+        assert_eq!(off, old);
+    }
+
+    #[test]
+    fn speed_halves_the_turkish_frames() {
+        assert_eq!(estimate_frames_tr(PART9, 1.0, TR_RATE), 166);
+        assert_eq!(estimate_frames_tr(PART9, 2.0, TR_RATE), 83);
     }
 }
