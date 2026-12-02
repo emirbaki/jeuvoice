@@ -144,7 +144,12 @@ in tts_lab (the model's own alignment heads).
 
 - The tr3 adapter in the app. The app ships tr2 from the private HF repo. The tr3 winner is
   `tts_lab/outputs/omnivoice_tr3/checkpoint-10000`. Uploading it is the user's decision.
-- The LoRA strength knob (`--lora-scale` in tts_lab). The user has not picked a value yet.
+- The LoRA strength knob. The user picked **1.15** for tr3 c10000 by ear on 2026-12-02 (1.15 beat 1.0 and 1.25
+  on two seeds). tts_lab keeps it in `outputs/omnivoice_tr3/checkpoint-10000/render_defaults.json` and
+  `try_omnivoice.py --lora-scale`. The math: every weight becomes base + scale × (fine-tuned − base). For the LoRA
+  layers that is the LoRA scaling factor × scale. The fully trained tensors (`audio_embeddings`, `audio_heads`) are
+  interpolated against the base copy. When tr3 goes into the app, add `adapter_scale: Option<f32>` to the preset
+  (default 1.0) and apply it in `crates/jeuvoice-omnivoice/src/lora.rs` at merge time. This is a separate task.
 
 ## 5. Suggested task split for sub-agents
 
