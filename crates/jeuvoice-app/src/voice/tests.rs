@@ -754,17 +754,18 @@ fn advanced_guidance_reaches_the_next_render() {
 
 #[test]
 fn fix_stretch_scores_six_new_takes_and_picks_the_shortest() {
-    // Call 0 is the Generate transcript; calls 1 to 6 are the stretch takes.
+    // Call 0 is the Generate transcript; calls 1 to 6 are the stretch takes. The word spans
+    // match the app's Whisper on the fixture: 0.12 s is 0.040 s/syllable (good), 0.5 s is long.
     let ear = Arc::new(StretchEar::new(vec![
         Some(0.3),
         Some(0.5),
-        Some(0.2),
+        Some(0.12),
         Some(0.5),
-        Some(0.2),
+        Some(0.12),
         Some(0.5),
-        Some(0.2),
+        Some(0.12),
         Some(0.5),
-        Some(0.2),
+        Some(0.12),
         Some(0.5),
     ]));
     let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
@@ -790,7 +791,11 @@ fn fix_stretch_scores_six_new_takes_and_picks_the_shortest() {
     assert_eq!(st.word, "damara");
     let shortest = st.best().expect("a best take");
     let score = st.score(shortest).flatten().expect("the best take has a score");
-    assert!(score < 0.08, "the short take scores {score}");
+    assert!(score < jeuvoice_core::transcript::STRETCH_WARN, "the short take scores {score}");
+    assert!(
+        !rig.text(&format!("take-score-{shortest}")).starts_with('⚠'),
+        "the best take carries no warning"
+    );
     assert_eq!(rig.rt.state.voice.picked_take, Some(shortest), "the best take is picked for Use this take");
 
     // The list puts the shortest take first and marks a long one.

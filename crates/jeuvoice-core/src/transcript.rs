@@ -3,11 +3,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::turkish::{syllable_count, tr_lower};
 
-/// The seconds per syllable above which a take sounds stretched. The value comes from the
-/// part 9 fixture with the Hugging Face Whisper: the good takes were 0.087 to 0.107 and the
-/// stretched ones 0.113 and up. The app's own Whisper word spans are about half as long, so
-/// the warning is a first guide, not a fixed boundary (see the 2026-12-02 result).
-pub const STRETCH_WARN: f64 = 0.110;
+/// The seconds per syllable above which a take sounds stretched, for the app's own Whisper.
+///
+/// The value comes from the part 9 fixture (one word, "damara", 15 takes the user marked):
+/// the good takes scored 0.037 to 0.047 and 9 of the 10 stretched takes 0.053 to 0.060.
+/// The Hugging Face Whisper gives word spans about twice as long (good 0.087 to 0.107), so the
+/// value is only valid for this Whisper. It is a hint, not a gate: the user listens last.
+/// The user chose this value on 2026-12-02.
+pub const STRETCH_WARN: f64 = 0.050;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Word {

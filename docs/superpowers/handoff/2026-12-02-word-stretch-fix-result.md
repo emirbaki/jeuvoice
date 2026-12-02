@@ -123,3 +123,26 @@ app, the rule must be on there and the frame rule revisited; that is a separate 
 
 `65d4a36` the length rule, the rate, the switch and the stretch feature · `5528e9d` the fixture
 check · the docs commit follows.
+
+## The decision (2026-12-02, later the same day)
+
+The user chose options 1 and 2 together:
+
+1. **The acceptance is the ranking, not a strict split.** The fixture check passes when the AUC
+   is at least 0.9 (`MIN_AUC`) and no good take scores above the warning. The user listens
+   last, so a rare tie is acceptable.
+2. **The warning is 0.050 s/syllable** (`STRETCH_WARN`), for the app's Whisper only. It comes
+   from one word in one fixture, so it is a hint, not a gate.
+
+The fixture run after the change (GPU, `ggml-large-v3-turbo.bin`):
+
+- AUC 0.963. The scores are the same as in the table above. One stretched take (part9_15)
+  ties the worst good take at 0.047.
+- The warning marks 9 of the 10 stretched takes that have a score, and no good take.
+- part9_03 has no score: Whisper heard "damasa tutur tutur".
+
+The app test `fix_stretch_scores_six_new_takes_and_picks_the_shortest` now uses word spans
+like the app's Whisper (0.12 s = 0.040 s/syllable for a good take) and checks that the best
+take has no warning. The fixture test is now `the_stretch_score_ranks_the_part9_takes`.
+
+B2 is closed. Open: the ear check in the app, and merge and push when the user says so.

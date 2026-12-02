@@ -3,26 +3,31 @@
 //! The fixture folder holds 15 renders of one Turkish paragraph, `labels.tsv` with the
 //! user's good/bad mark, and `text.txt`. The test transcribes every file with the app's
 //! Whisper on the GPU path and scores the word "damara": seconds per syllable from the
-//! word's times. It passes when every good take scores lower than every stretched take
-//! that Whisper heard.
+//! word's times. It passes when the score ranks the takes with an AUC of at least
+//! `MIN_AUC` (a stretched take scores higher than a good one) and no good take is above
+//! `STRETCH_WARN`. A stretched take that Whisper merged into a neighbour has no score.
 //!
 //!     $env:JEUVOICE_STRETCH_FIXTURE="D:\MLProjelerim\tts_lab\data\fixtures\stretch_part9"
 //!     $env:JEUVOICE_WHISPER_MODEL="C:\path\to\ggml-large-v3-turbo.bin"   (optional)
 //!     $env:JEUVOICE_STRETCH_CPU="1"                                      (optional, whisper.cpp)
 //!     scripts\cargo.cmd oxide test -- -p jeuvoice-whisper --features cuda-kernels --release --test stretch_fixture -- --ignored --nocapture
 //!
-//! The threshold is not fitted here. A failure prints the table and stops.
+//! The user set the warning and the AUC minimum on 2026-12-02 from this fixture. A failure prints the table.
 #![cfg(feature = "cuda-kernels")]
 
 use std::path::PathBuf;
 
 use jeuvoice_core::audio;
-use jeuvoice_core::transcript::word_stretch;
+use jeuvoice_core::transcript::{STRETCH_WARN, word_stretch};
 use jeuvoice_whisper::cuda::transcriber::CudaWhisper;
 use jeuvoice_whisper::{TranscribeOptions, Transcriber, WhisperRs, model_path};
 
 /// The word the user hears stretched.
 const WORD: &str = "damara";
+
+/// The lowest ranking quality the feature accepts. The user chose it on 2026-12-02: the takes
+/// are sorted, the best one is picked, and the user listens last, so a rare tie is acceptable.
+const MIN_AUC: f64 = 0.9;
 
 struct Row {
     file: String,
@@ -33,7 +38,7 @@ struct Row {
 
 #[test]
 #[ignore = "needs the GPU, the whisper model and the labelled tts_lab fixture"]
-fn the_good_part9_takes_score_below_the_stretched_ones() {
+fn the_stretch_score_ranks_the_part9_takes() {
     let Ok(dir) = std::env::var("JEUVOICE_STRETCH_FIXTURE") else {
         eprintln!("SKIP: set JEUVOICE_STRETCH_FIXTURE to the stretch_part9 folder");
         return;
@@ -78,23 +83,33 @@ fn the_good_part9_takes_score_below_the_stretched_ones() {
     }
     assert!(!rows.is_empty(), "the labels file has no rows");
 
-    let mut best_good = f64::NEG_INFINITY;
-    let mut worst_bad = f64::INFINITY;
+    let mut good = Vec::new();
+    let mut bad = Vec::new();
     for row in &rows {
         match (row.good, row.score) {
-            (true, Some(score)) => best_good = best_good.max(score),
+            (true, Some(score)) => good.push(score),
             (true, None) => panic!(
                 "the good take {} has no {WORD} in its words, so the score cannot rank it: {}",
                 row.file, row.text
             ),
-            (false, Some(score)) => worst_bad = worst_bad.min(score),
+            (false, Some(score)) => bad.push(score),
             // Whisper merged this word into its neighbour: it has no value to compare.
             (false, None) => {}
         }
     }
-    eprintln!("worst good {best_good:.3} s/syllable against best stretched {worst_bad:.3}");
-    assert!(
-        best_good < worst_bad,
-        "the score does not separate the good takes from the stretched ones: worst good {best_good:.3}, best stretched {worst_bad:.3}"
-    );
+    assert!(!good.is_empty() && !bad.is_empty(), "the fixture needs good and stretched takes with a score");
+    // AUC: the chance that a stretched take scores higher than a good one; a tie counts half.
+    let pairs = (good.len() * bad.len()) as f64;
+    let wins: f64 = bad
+        .iter()
+        .flat_map(|b| good.iter().map(move |g| if b > g { 1.0 } else if b == g { 0.5 } else { 0.0 }))
+        .sum();
+    let auc = wins / pairs;
+    let warned_bad = bad.iter().filter(|&&b| b > STRETCH_WARN).count();
+    eprintln!("AUC {auc:.3}; the warning ({STRETCH_WARN}) marks {warned_bad} of {} stretched takes", bad.len());
+    assert!(auc >= MIN_AUC, "the score ranks the takes too badly: AUC {auc:.3}, the minimum is {MIN_AUC}");
+    // A warning on a good take sends the user away from it: that is the worse error.
+    for g in &good {
+        assert!(*g <= STRETCH_WARN, "a good take scores {g:.3}, above the warning {STRETCH_WARN}");
+    }
 }
