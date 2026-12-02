@@ -3,9 +3,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::turkish::{syllable_count, tr_lower};
 
-/// The seconds per syllable above which a take sounds stretched. Fitted on the part 9
-/// fixture: the four takes the user liked were 0.087 to 0.107, the stretched ones 0.113
-/// and up. The value is not tuned per word.
+/// The seconds per syllable above which a take sounds stretched. The value comes from the
+/// part 9 fixture with the Hugging Face Whisper: the good takes were 0.087 to 0.107 and the
+/// stretched ones 0.113 and up. The app's own Whisper word spans are about half as long, so
+/// the warning is a first guide, not a fixed boundary (see the 2026-12-02 result).
 pub const STRETCH_WARN: f64 = 0.110;
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
