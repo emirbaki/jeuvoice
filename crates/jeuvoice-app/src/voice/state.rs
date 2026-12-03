@@ -685,6 +685,9 @@ impl VoiceTab {
         let ref_audio =
             preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
         let ref_prompt = preset.ref_prompt.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        // The takes of a retake splice over their region, so the inpaint flag of an earlier run
+        // must not turn "Use this take" into a full replacement.
+        self.full_take = None;
         // Sync terms and render (the Advanced panel may have changed them).
         let mut project = project;
         if let Err(e) = self.read_advanced(&mut project) {

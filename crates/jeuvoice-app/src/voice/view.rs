@@ -371,6 +371,7 @@ fn fix_panel(s: &App) -> El {
         .child(
             row()
                 .gap(space::S2)
+                .flex_wrap()
                 .child(field)
                 .child(button("voice-retake-word", tr!("Retake word", "Sözcüğü yeniden çek"), !s.voices.is_busy(), |s, _| {
                     let store = s.token_store();
