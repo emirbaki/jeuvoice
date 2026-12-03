@@ -28,9 +28,9 @@ pub const FRAME_RATE: f64 = FPS;
 /// The margin on each side of the picked span, in frames. One frame is 40 ms.
 pub const MARGIN_FRAMES: i64 = 1;
 
-/// The most words before a last word the span takes. The prototype showed that a sentence end
-/// needs two words of context: "tam üç gün sürdü" from "tam".
-pub const TAIL_CONTEXT_WORDS: usize = 2;
+/// The most words before a last word the span takes. The prototype span the user liked was
+/// "tam üç gün sürdü" for a click on "sürdü", so a sentence end takes three words of context.
+pub const TAIL_CONTEXT_WORDS: usize = 3;
 
 /// One word of a take: its text and its times in the take, in seconds.
 #[derive(Debug, Clone, PartialEq)]
@@ -248,7 +248,8 @@ mod tests {
 
     #[test]
     fn the_new_span_length_is_the_consonant_rule_of_the_span_words() {
-        // The sentence-end fixture: "tam üç gün sürdü" is 20 frames, the take the user liked.
+        // The sentence-end fixture: the span of the click on "sürdü" is "tam üç gün sürdü",
+        // the span the user liked, and the consonant rule gives it 20 frames.
         let words = vec![
             TimedWord { text: "tam".into(), start: 1.9, end: 2.1 },
             TimedWord { text: "üç".into(), start: 2.15, end: 2.3 },
@@ -256,29 +257,27 @@ mod tests {
             TimedWord { text: "sürdü".into(), start: 2.64, end: 3.0 },
         ];
         let pick = pick_span(&words, 3, 62, PAD_S).expect("a span");
-        assert_eq!((pick.first, pick.last), (1, 3));
-        assert_eq!(pick.text, "üç gün sürdü");
-        assert_eq!(pick.new_frames, crate::duration::estimate_frames_tr_consonants(&pick.text));
+        assert_eq!((pick.first, pick.last), (0, 3));
+        assert_eq!(pick.text, "tam üç gün sürdü");
+        assert_eq!(pick.new_frames, 20, "0.772 s is 19.3 frames, rounded up");
         assert!(pick.tail);
-        // Two words before the last one is the prototype's context, but its span started at
-        // "tam". The rule of the section 2 keeps two words, and the length rule does the rest.
-        let all = vec![
-            TimedWord { text: "tam".into(), start: 1.9, end: 2.1 },
-            TimedWord { text: "üç".into(), start: 2.15, end: 2.3 },
-            TimedWord { text: "gün".into(), start: 2.35, end: 2.6 },
-            TimedWord { text: "sürdü".into(), start: 2.64, end: 3.0 },
-        ];
-        let pick = pick_span(&all, 1, 62, PAD_S).expect("a span");
+        // A middle word keeps the one-word-on-each-side rule.
+        let pick = pick_span(&words, 1, 62, PAD_S).expect("a span");
         assert_eq!((pick.first, pick.last), (0, 2), "a middle word takes its neighbour on each side");
         assert_eq!(pick.text, "tam üç gün");
     }
 
     #[test]
-    fn the_last_word_takes_the_words_before_it_and_the_tail() {
+    fn the_last_word_takes_three_words_before_it_and_the_tail() {
         let words = part9_words();
         let pick = pick_span(&words, 4, 165, PAD_S).expect("a span");
-        assert_eq!((pick.first, pick.last), (2, 4), "two words before the last one");
+        assert_eq!((pick.first, pick.last), (1, 4), "three words before the last one");
+        assert_eq!(pick.text, "karınca çenesiyle damara tutunur");
         assert!(pick.tail, "the last word needs the tail");
+        // A part with fewer words keeps what it has.
+        let short = &part9_words()[..2];
+        let pick = pick_span(short, 1, 165, PAD_S).expect("a span");
+        assert_eq!((pick.first, pick.last), (0, 1), "two words are the whole part");
     }
 
     #[test]
