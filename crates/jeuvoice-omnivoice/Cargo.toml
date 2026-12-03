@@ -15,11 +15,14 @@ hound.workspace = true
 realfft.workspace = true
 jeuvoice-core = { path = "../jeuvoice-core" }
 jeuvoice-gpu = { path = "../jeuvoice-gpu", optional = true }
+# The app's Whisper for the GPU acceptance test of the inpaint path. The test needs the GPU
+# build of the whisper crate, so the dependency follows the same feature.
+jeuvoice-whisper = { path = "../jeuvoice-whisper", optional = true }
 
 [features]
 # The GPU path on the Rust kernels. Build and test it only with scripts\cargo.cmd oxide ...
 # Without the feature, the config, the weight index and the paths still build and test.
-cuda-kernels = ["dep:jeuvoice-gpu"]
+cuda-kernels = ["dep:jeuvoice-gpu", "dep:jeuvoice-whisper", "jeuvoice-whisper/cuda-kernels"]
 
 [dev-dependencies]
 tempfile.workspace = true
