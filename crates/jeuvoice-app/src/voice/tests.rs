@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jeuvoice_core::preset::{AdapterRef, ModelRef, Preset, PresetKind, save_preset};
+use jeuvoice_core::preset::{AdapterRef, DEFAULT_ADAPTER_SCALE, ModelRef, Preset, PresetKind, save_preset};
 use jeuvoice_core::transcript::{Transcript, Word};
 use crate::services::engine_api::{EngineApi, FakeEngineApi, JobId, JobState, JobStatus, RenderRequest};
 use jeuvoice_whisper::{FakeTranscriber, TranscribeOptions, Transcriber, WhisperError};
@@ -100,8 +100,8 @@ impl EngineApi for Spy {
     fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
         self.inner.health()
     }
-    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
-        self.inner.load(m, a, d)
+    fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.load(m, a, s, d)
     }
     fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.unload()
@@ -162,8 +162,74 @@ fn heard(text: &str) -> jeuvoice_core::transcript::Transcript {
     }
 }
 
-fn test_preset(presets: &Path) -> Preset {
-    let preset = Preset {
+/// A preset saved under `name` with an adapter strength. `None` reads as the trained adapter.
+fn preset_with_scale(dir: &Path, name: &str, scale: Option<f32>) -> Preset {
+    let mut preset = jeuvoice_core::preset::default_preset();
+    preset.name = name.into();
+    // A seed preset needs no reference clip, so the fake engine loads with no file.
+    preset.kind = PresetKind::Seed;
+    preset.ref_audio = None;
+    preset.ref_text = None;
+    preset.adapter_scale = scale;
+    save_preset(dir, &preset, None).unwrap();
+    preset
+}
+
+/// Records the adapter strength of every load call.
+struct LoadSpy {
+    inner: FakeEngineApi,
+    scales: Mutex<Vec<f32>>,
+}
+
+impl LoadSpy {
+    fn new() -> Self {
+        Self { inner: FakeEngineApi::new(), scales: Mutex::new(Vec::new()) }
+    }
+
+    fn scales(&self) -> Vec<f32> {
+        self.scales.lock().unwrap().clone()
+    }
+}
+
+impl EngineApi for LoadSpy {
+    fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
+        self.inner.health()
+    }
+    fn load(
+        &self,
+        model: &str,
+        adapter_dir: Option<&str>,
+        adapter_scale: f32,
+        device: &str,
+    ) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.scales.lock().unwrap().push(adapter_scale);
+        self.inner.load(model, adapter_dir, adapter_scale, device)
+    }
+    fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
+        self.inner.unload()
+    }
+    fn render(&self, req: &RenderRequest) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.render(req)
+    }
+    fn inpaint(
+        &self,
+        req: &RenderRequest,
+        spec: &crate::services::engine_api::InpaintSpec,
+    ) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.inpaint(req, spec)
+    }
+    fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
+        self.inner.job(id)
+    }
+    fn cancel(&self, id: &JobId) -> Result<(), crate::services::engine_api::EngineError> {
+        self.inner.cancel(id)
+    }
+    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, crate::services::engine_api::EngineError> {
+        self.inner.fetch_adapter(r, s, t)
+    }
+}
+
+fn test_preset(presets: &Path) -> Preset {    let preset = Preset {
         name: "test".into(),
         kind: PresetKind::Seed,
         ref_audio: None,
@@ -201,7 +267,7 @@ impl EngineApi for FailingEngine {
             version: "test".into(),
         })
     }
-    fn load(&self, _: &str, _: Option<&str>, _: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+    fn load(&self, _: &str, _: Option<&str>, _: f32, _: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
         Err(crate::services::engine_api::EngineError::Stopped)
     }
     fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
@@ -230,8 +296,8 @@ impl EngineApi for Stopping {
     fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
         self.inner.health()
     }
-    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
-        self.inner.load(m, a, d)
+    fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.load(m, a, s, d)
     }
     fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.unload()
@@ -1187,6 +1253,49 @@ fn fix_stretch_falls_back_to_the_paragraph_retake_with_a_reason() {
     assert_eq!(jobs.len(), 6, "six takes, one seed each");
     let notice = rig.rt.state.voice.notice.clone().unwrap_or_default();
     assert!(!notice.is_empty(), "the app says why the word was not fixed in place");
+}
+
+#[test]
+fn the_load_carries_the_adapter_strength_of_the_preset() {
+    // The built-in preset (tr3) renders at 1.15, the strength the user picked by ear.
+    let spy = Arc::new(LoadSpy::new());
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(StretchEar::new(vec![Some(0.3), Some(0.12)])));
+    preset_with_scale(&rig.dir().join("presets"), "tr3", Some(DEFAULT_ADAPTER_SCALE));
+    rig.rt.update(|s, _| {
+        s.voice.preset_name = "tr3".into();
+        s.voice.refresh_presets();
+    });
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    assert_eq!(spy.scales(), vec![DEFAULT_ADAPTER_SCALE], "the default preset renders at its own strength");
+
+    // "Redo word" loads the model again, and the same preset strength reaches the engine.
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+    let scales = spy.scales();
+    assert!(scales.len() > 1, "the inpaint path loads the model: {scales:?}");
+    assert!(scales.iter().all(|&s| s == DEFAULT_ADAPTER_SCALE), "every load uses the preset strength: {scales:?}");
+}
+
+#[test]
+fn a_preset_without_adapter_scale_loads_at_one() {
+    let spy = Arc::new(LoadSpy::new());
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(FakeTranscriber(heard("Joel Ellie"))));
+    preset_with_scale(&rig.dir().join("presets"), "plain", None);
+    rig.rt.update(|s, _| {
+        s.voice.preset_name = "plain".into();
+        s.voice.refresh_presets();
+    });
+    rig.paste_script("Bir paragraf.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    assert_eq!(spy.scales(), vec![1.0], "no adapter_scale reads as the adapter as trained");
 }
 
 #[test]

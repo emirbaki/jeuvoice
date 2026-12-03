@@ -228,7 +228,9 @@ impl JobStatus {
 /// The engine API. All methods are blocking; call them on a worker.
 pub trait EngineApi: Send + Sync {
     fn health(&self) -> Result<Health, EngineError>;
-    fn load(&self, model: &str, adapter_dir: Option<&str>, device: &str) -> Result<JobId, EngineError>;
+    /// Load a model and, when given, a LoRA adapter at `adapter_scale` (`preset.adapter_strength()`).
+    /// 1.0 is the adapter as trained, 0.0 the base model.
+    fn load(&self, model: &str, adapter_dir: Option<&str>, adapter_scale: f32, device: &str) -> Result<JobId, EngineError>;
     fn unload(&self) -> Result<(), EngineError>;
     fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError>;
     /// Render one span of a take again and keep every other token (handoff 2026-12-04).
@@ -308,7 +310,7 @@ impl EngineApi for FakeEngineApi {
         })
     }
 
-    fn load(&self, _model: &str, _adapter_dir: Option<&str>, _device: &str) -> Result<JobId, EngineError> {
+    fn load(&self, _model: &str, _adapter_dir: Option<&str>, _adapter_scale: f32, _device: &str) -> Result<JobId, EngineError> {
         let id = format!("job-{}", self.jobs.lock().unwrap().len() + 1);
         self.jobs.lock().unwrap().push(JobStatus {
             state: JobState::Done,

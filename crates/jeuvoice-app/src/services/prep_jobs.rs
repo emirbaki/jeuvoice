@@ -230,8 +230,8 @@ impl EngineApi for WithPrep {
     fn health(&self) -> Result<Health, EngineError> {
         self.voice.health()
     }
-    fn load(&self, model: &str, adapter_dir: Option<&str>, device: &str) -> Result<JobId, EngineError> {
-        self.voice.load(model, adapter_dir, device)
+    fn load(&self, model: &str, adapter_dir: Option<&str>, adapter_scale: f32, device: &str) -> Result<JobId, EngineError> {
+        self.voice.load(model, adapter_dir, adapter_scale, device)
     }
     fn unload(&self) -> Result<(), EngineError> {
         self.voice.unload()

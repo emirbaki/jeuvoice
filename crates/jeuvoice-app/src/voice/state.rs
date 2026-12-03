@@ -1583,7 +1583,7 @@ fn run_generate(
     };
     say(VoiceEvent::Progress(crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into()));
     let load_started = Instant::now();
-    let load = match api.load(&preset.model.base, adapter_dir.as_deref(), "auto") {
+    let load = match api.load(&preset.model.base, adapter_dir.as_deref(), preset.adapter_strength(), "auto") {
         Ok(job) => job,
         Err(e) => return fail(e.to_string()),
     };
@@ -1750,7 +1750,7 @@ fn run_retakes(
         Err(e) => return fail(e),
     };
     say(VoiceEvent::Progress(crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into()));
-    let load = match api.load(&preset.model.base, adapter_dir.as_deref(), "auto") {
+    let load = match api.load(&preset.model.base, adapter_dir.as_deref(), preset.adapter_strength(), "auto") {
         Ok(job) => job,
         Err(e) => return fail(e.to_string()),
     };
@@ -1921,7 +1921,7 @@ fn run_inpaint_takes(
         Err(e) => return fail(e),
     };
     say(VoiceEvent::Progress(crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into()));
-    let load = match api.load(&preset.model.base, adapter_dir.as_deref(), "auto") {
+    let load = match api.load(&preset.model.base, adapter_dir.as_deref(), preset.adapter_strength(), "auto") {
         Ok(job) => job,
         Err(e) => return fail(e.to_string()),
     };

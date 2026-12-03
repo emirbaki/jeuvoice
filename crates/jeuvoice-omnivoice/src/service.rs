@@ -108,12 +108,20 @@ pub struct Voice {
 }
 
 impl Voice {
-    /// Load the model folder and, when given, a LoRA adapter.
+    /// Load the model folder and, when given, a LoRA adapter at its trained strength.
     pub fn load(model_dir: &Path, adapter: Option<&Path>) -> Result<Voice> {
+        Self::load_with_scale(model_dir, adapter, 1.0)
+    }
+
+    /// Load the model folder and, when given, a LoRA adapter at `adapter_scale`.
+    ///
+    /// `adapter_scale` is the preset's strength: 1.0 is the adapter as trained, 0.0 the base
+    /// model, and 1.15 the tr3 preset of the app (`preset.adapter_strength()`).
+    pub fn load_with_scale(model_dir: &Path, adapter: Option<&Path>, adapter_scale: f32) -> Result<Voice> {
         let gpu = Gpu::open(0)?;
         let blas = Blas::load(&gpu)?;
         let cfg = OmniVoiceConfig::from_file(&model_dir.join("config.json"))?;
-        let weights = OmniVoiceWeights::load(&gpu, model_dir, adapter, &cfg)?;
+        let weights = OmniVoiceWeights::load_with_scale(&gpu, model_dir, adapter, adapter_scale, &cfg)?;
         let bpe = Bpe::load(&model_dir.join("tokenizer.json"))?;
         let audio = AudioWeights::load(&gpu, model_dir)?;
         Ok(Voice { gpu, blas, cfg, bpe, weights, audio })

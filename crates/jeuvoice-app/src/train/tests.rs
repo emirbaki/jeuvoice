@@ -672,9 +672,9 @@ impl crate::services::engine_api::EngineApi for SpyEngine {
     fn health(&self) -> Result<Health, crate::services::engine_api::EngineError> {
         self.inner.health()
     }
-    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+    fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
         self.loads.lock().unwrap().push((m.into(), a.map(str::to_string), d.into()));
-        self.inner.load(m, a, d)
+        self.inner.load(m, a, s, d)
     }
     fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.unload()

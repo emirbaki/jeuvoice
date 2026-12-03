@@ -91,7 +91,7 @@ impl EngineApi for NoEngine {
     fn health(&self) -> Result<Health, EngineError> {
         Err(off())
     }
-    fn load(&self, _: &str, _: Option<&str>, _: &str) -> Result<JobId, EngineError> {
+    fn load(&self, _: &str, _: Option<&str>, _: f32, _: &str) -> Result<JobId, EngineError> {
         Err(off())
     }
     fn unload(&self) -> Result<(), EngineError> {

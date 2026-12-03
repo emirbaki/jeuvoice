@@ -12,15 +12,15 @@
 //! `inpaint_end_t2b/info.json`), the takes the user confirmed by ear. Nothing here is tuned to
 //! pass.
 //!
-//! The fixtures came from the `omnivoice_tr3/checkpoint-10000` adapter at LoRA scale 1.15. The
-//! Rust loader merges the adapter at `alpha / r` with no extra scale, so these runs use the
-//! adapter at 1.0 and the numbers can differ from the prototype.
+//! The fixtures came from the `omnivoice_tr3/checkpoint-10000` adapter at LoRA scale 1.15, the
+//! strength of the app's tr3 preset (`jeuvoice_core::preset::DEFAULT_ADAPTER_SCALE`). The test
+//! loads the adapter at that strength, so the numbers match the prototype.
 //!
 //! Run one test at a time: the model, the decoder and Whisper need the 4 GB card alone.
 //!
 //! ```text
 //! set JEUVOICE_WHISPER_MODEL=C:\...\ggml-large-v3-turbo.bin
-//! set JEUVOICE_INPAINT_OUT=D:\MLProjelerim\tts_lab\outputs\inpaint_rust
+//! set JEUVOICE_INPAINT_OUT=D:\MLProjelerim\tts_lab\outputs\inpaint_rust_tr3
 //! scripts\cargo.cmd oxide test -- -p jeuvoice-omnivoice --features cuda-kernels --release ^
 //!     --test inpaint_gpu -- --ignored --nocapture --test-threads 1
 //! ```
@@ -82,6 +82,24 @@ fn out_dir() -> PathBuf {
 fn model_folder() -> PathBuf {
     model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())
         .unwrap_or_else(|e| panic!("the OmniVoice model folder: {e}"))
+}
+
+/// The adapter strength of the tr3 preset: 1.15, the strength the fixtures used. A run can
+/// change it with `JEUVOICE_INPAINT_ADAPTER_SCALE`.
+fn adapter_scale() -> f32 {
+    std::env::var("JEUVOICE_INPAINT_ADAPTER_SCALE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(jeuvoice_core::preset::DEFAULT_ADAPTER_SCALE)
+}
+
+/// The voice at the tr3 strength, with the adapter when its folder is there.
+fn load_voice() -> Voice {
+    let model = model_folder();
+    let adapter = path_from("JEUVOICE_INPAINT_ADAPTER", ADAPTER);
+    let scale = adapter_scale();
+    eprintln!("the voice loads at adapter strength {scale}");
+    Voice::load_with_scale(&model, adapter.is_dir().then_some(adapter.as_path()), scale).expect("the voice loads")
 }
 
 /// The cleaned text of a fixture, as the app's part planner writes it.
@@ -226,10 +244,9 @@ fn the_inpaint_keeps_every_token_outside_the_span() {
     jeuvoice_omnivoice::audio_encode::release_encoder().expect("the encoder frees the card");
 
     let model = model_folder();
-    let adapter = path_from("JEUVOICE_INPAINT_ADAPTER", ADAPTER);
     let cfg = OmniVoiceConfig::from_file(&model.join("config.json")).expect("the config");
     assert_eq!(cfg.num_audio_codebook, tokens.codebooks, "the take has the model's codebooks");
-    let voice = Voice::load(&model, adapter.is_dir().then_some(adapter.as_path())).expect("the voice loads");
+    let voice = load_voice();
 
     // A middle span, one frame longer than the damara span, so the identity check runs on a
     // decode with a left and a right context.
@@ -289,9 +306,7 @@ fn the_stretched_damara_comes_back_good_in_two_of_four_seeds() {
 
     let run = Run { text: part_text(&take), tokens, span: DAMARA_SPAN, new_frames: DAMARA_NEW, tail: false };
     let files: Vec<PathBuf> = {
-        let model = model_folder();
-        let adapter = path_from("JEUVOICE_INPAINT_ADAPTER", ADAPTER);
-        let voice = Voice::load(&model, adapter.is_dir().then_some(adapter.as_path())).expect("the voice loads");
+        let voice = load_voice();
         render(&voice, &prompt, &run, &[1, 2, 3, 4], "damara").into_iter().map(|(f, _)| f).collect()
     };
 
@@ -322,9 +337,7 @@ fn the_cut_sentence_end_says_surdu_in_three_of_four_seeds() {
 
     let run = Run { text: part_text(&take), tokens, span: END_SPAN, new_frames, tail: true };
     let files: Vec<PathBuf> = {
-        let model = model_folder();
-        let adapter = path_from("JEUVOICE_INPAINT_ADAPTER", ADAPTER);
-        let voice = Voice::load(&model, adapter.is_dir().then_some(adapter.as_path())).expect("the voice loads");
+        let voice = load_voice();
         render(&voice, &prompt, &run, &[1, 2, 3, 4], "end").into_iter().map(|(f, _)| f).collect()
     };
 

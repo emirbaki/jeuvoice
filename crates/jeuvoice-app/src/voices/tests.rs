@@ -48,9 +48,9 @@ impl EngineApi for Gate {
     fn health(&self) -> Result<Health, EngineError> {
         self.inner.health()
     }
-    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, EngineError> {
+    fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, EngineError> {
         self.calls.lock().unwrap().push(format!("load {m} {} {d}", a.unwrap_or("-")));
-        self.inner.load(m, a, d)
+        self.inner.load(m, a, s, d)
     }
     fn unload(&self) -> Result<(), EngineError> {
         self.inner.unload()

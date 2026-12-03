@@ -102,7 +102,7 @@ pub struct InpaintJob {
 /// a fake.
 pub trait LocalVoice {
     /// Load the main model and, when given, an adapter.
-    fn load(&mut self, model: &str, adapter: Option<&Path>) -> Result<(), String>;
+    fn load(&mut self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<(), String>;
     /// Build the clone prompt from a reference clip, when the preset has no prompt file.
     fn prompt_from_clip(&mut self, clip: &Path, text: &str) -> Result<ClonePrompt, String>;
     /// Render one short text once and throw it away. The default does nothing, so a fake and a
@@ -159,7 +159,7 @@ pub trait LocalVoice {
 
 /// What the worker works on.
 enum Command {
-    Load { model: String, adapter: Option<PathBuf>, job: JobId },
+    Load { model: String, adapter: Option<PathBuf>, adapter_scale: f32, job: JobId },
     Render { req: Box<RenderRequest>, job: JobId, cancel: Arc<AtomicBool> },
     Inpaint { req: Box<RenderRequest>, spec: Box<InpaintSpec>, job: JobId, cancel: Arc<AtomicBool> },
     Unload { reply: mpsc::Sender<()> },
@@ -321,8 +321,8 @@ impl LocalEngine {
 
     /// Load and wait for the answer. The switch in `EngineService` uses this to find out
     /// whether the Rust path works before the app hands it a render.
-    pub fn load_now(&self, model: &str, adapter: Option<&Path>) -> Result<(), EngineError> {
-        let job = self.queue_load(model, adapter)?;
+    pub fn load_now(&self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<(), EngineError> {
+        let job = self.queue_load(model, adapter, adapter_scale)?;
         let started = std::time::Instant::now();
         loop {
             let status = self.job(&job)?;
@@ -340,9 +340,14 @@ impl LocalEngine {
         }
     }
 
-    fn queue_load(&self, model: &str, adapter: Option<&Path>) -> Result<JobId, EngineError> {
+    fn queue_load(&self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<JobId, EngineError> {
         let (job, _) = self.table.lock().unwrap_or_else(|e| e.into_inner()).add(JobState::Waiting);
-        self.send(Command::Load { model: model.to_string(), adapter: adapter.map(Path::to_path_buf), job: job.clone() })?;
+        self.send(Command::Load {
+            model: model.to_string(),
+            adapter: adapter.map(Path::to_path_buf),
+            adapter_scale,
+            job: job.clone(),
+        })?;
         Ok(job)
     }
 
@@ -363,9 +368,9 @@ impl EngineApi for LocalEngine {
         })
     }
 
-    fn load(&self, model: &str, adapter_dir: Option<&str>, _device: &str) -> Result<JobId, EngineError> {
+    fn load(&self, model: &str, adapter_dir: Option<&str>, adapter_scale: f32, _device: &str) -> Result<JobId, EngineError> {
         let adapter = adapter_dir.map(Path::new);
-        self.queue_load(model, adapter)
+        self.queue_load(model, adapter, adapter_scale)
     }
 
     fn unload(&self) -> Result<(), EngineError> {
@@ -447,16 +452,19 @@ fn worker_loop(
 ) {
     let Worker { holds, busy, card } = worker;
     let mut voice = voice;
-    // What the card holds now: the app calls `load` before every render.
-    let mut loaded_with: Option<(String, Option<PathBuf>)> = None;
+    // What the card holds now: the app calls `load` before every render. The adapter strength is
+    // part of the key: another preset strength must merge the adapter again.
+    let mut loaded_with: Option<(String, Option<PathBuf>, f32)> = None;
     while let Ok(command) = rx.recv() {
         match command {
             Command::Stop => break,
-            Command::Load { model, adapter, job } => {
-                let same = loaded_with.as_ref().is_some_and(|(m, a)| m == &model && a == &adapter);
+            Command::Load { model, adapter, adapter_scale, job } => {
+                let same = loaded_with
+                    .as_ref()
+                    .is_some_and(|(m, a, s)| m == &model && a == &adapter && *s == adapter_scale);
                 let other_family = matches!(card.holder(), Some(f) if f != Family::Voice);
                 if same && holds.load(Ordering::SeqCst) && !other_family {
-                    // The same model and adapter are on the card: nothing to do, no reload.
+                    // The same model, adapter and strength are on the card: nothing to do.
                     update(&table, &job, |s| {
                         s.state = JobState::Done;
                         s.progress = 1.0;
@@ -472,7 +480,10 @@ fn worker_loop(
                 });
                 // One model family on the card: Whisper and the encoder go first.
                 let loaded = card.acquire(Family::Voice).map_err(|e| e.to_string()).and_then(|()| {
-                    voice.as_mut().ok_or_else(|| "The Rust voice engine did not start.".to_string())?.load(&model, adapter.as_deref())
+                    voice
+                        .as_mut()
+                        .ok_or_else(|| "The Rust voice engine did not start.".to_string())?
+                        .load(&model, adapter.as_deref(), adapter_scale)
                 });
                 let loaded = loaded.and_then(|()| {
                     if warm_up.load(Ordering::SeqCst) {
@@ -490,7 +501,7 @@ fn worker_loop(
                 match loaded {
                     Ok(()) => {
                         holds.store(true, Ordering::SeqCst);
-                        loaded_with = Some((model.clone(), adapter.clone()));
+                        loaded_with = Some((model.clone(), adapter.clone(), adapter_scale));
                         table.lock().unwrap_or_else(|e| e.into_inner()).loaded = true;
                         update(&table, &job, |s| {
                             s.state = JobState::Done;
@@ -605,7 +616,7 @@ fn worker_loop(
 struct Swap<'a> {
     card: &'a CardOwner,
     holds: &'a AtomicBool,
-    loaded_with: &'a Option<(String, Option<PathBuf>)>,
+    loaded_with: &'a Option<(String, Option<PathBuf>, f32)>,
 }
 
 /// The voice prompt of a render: the prompt file, or a prompt made from the reference clip.
@@ -637,9 +648,9 @@ fn resolve_prompt(voice: &mut dyn LocalVoice, req: &RenderRequest, swap: &mut Sw
             let prompt = voice.prompt_from_clip(Path::new(clip), &text);
             swap.card.release(Family::Encoder);
             let prompt = prompt?;
-            if let Some((model, adapter)) = swap.loaded_with {
+            if let Some((model, adapter, scale)) = swap.loaded_with {
                 swap.card.acquire(Family::Voice)?;
-                voice.load(model, adapter.as_deref())?;
+                voice.load(model, adapter.as_deref(), *scale)?;
                 swap.holds.store(true, Ordering::SeqCst);
             }
             Ok(Some(prompt))
@@ -664,9 +675,9 @@ fn with_card_alone<T>(
     let out = f(voice);
     swap.card.release(Family::Encoder);
     let out = out?;
-    if let Some((model, adapter)) = swap.loaded_with {
+    if let Some((model, adapter, scale)) = swap.loaded_with {
         swap.card.acquire(Family::Voice)?;
-        voice.load(model, adapter.as_deref())?;
+        voice.load(model, adapter.as_deref(), *scale)?;
         swap.holds.store(true, Ordering::SeqCst);
     }
     Ok(out)
@@ -956,7 +967,7 @@ impl Default for RustVoice {
 }
 
 impl LocalVoice for RustVoice {
-    fn load(&mut self, model: &str, adapter: Option<&Path>) -> Result<(), String> {
+    fn load(&mut self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<(), String> {
         use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 
         // The preset names the Hugging Face repo. A path is used as it is, so a test and a
@@ -969,7 +980,7 @@ impl LocalVoice for RustVoice {
         }
         .map_err(|e| e.to_string())?;
         let started = std::time::Instant::now();
-        let voice = jeuvoice_omnivoice::service::Voice::load(&dir, adapter).map_err(|e| e.to_string())?;
+        let voice = jeuvoice_omnivoice::service::Voice::load_with_scale(&dir, adapter, adapter_scale).map_err(|e| e.to_string())?;
         eprintln!("the voice model loads in {:.1} s", started.elapsed().as_secs_f64());
         self.voice = Some(voice);
         Ok(())
@@ -1177,7 +1188,7 @@ mod tests {
     }
 
     impl LocalVoice for FakeVoice {
-        fn load(&mut self, model: &str, _adapter: Option<&Path>) -> Result<(), String> {
+        fn load(&mut self, model: &str, _adapter: Option<&Path>, _adapter_scale: f32) -> Result<(), String> {
             if model == "missing" {
                 return Err("The model folder is not there.".into());
             }
@@ -1348,7 +1359,7 @@ mod tests {
         let (loads, unloads, during) = (fake.loads.clone(), fake.unloads.clone(), fake.clip_while_loaded.clone());
         let api = engine_on(card.clone(), fake);
         api.set_warm_up(false);
-        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         assert_eq!(wait(&api, &job).state, JobState::Done);
 
         let mut req = request(dir.path());
@@ -1376,7 +1387,7 @@ mod tests {
         fake.steps = 200;
         let api = engine_on(card.clone(), fake);
         api.set_warm_up(false);
-        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         assert_eq!(wait(&api, &job).state, JobState::Done);
         let job = api.render(&request(dir.path())).unwrap();
         while api.job(&job).unwrap().state != JobState::Running {
@@ -1424,7 +1435,7 @@ mod tests {
         card.register(encoder.clone());
         let api = engine_on(card.clone(), FakeVoice::new());
         api.set_warm_up(false);
-        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         assert_eq!(wait(&api, &job).state, JobState::Done);
         drop(api);
         // The worker leaves its loop on Stop. Its family must not hold the card after that.
@@ -1509,7 +1520,7 @@ mod tests {
     #[test]
     fn a_load_job_reports_the_model() {
         let api = engine(FakeVoice::new());
-        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         let status = wait(&api, &job);
         assert_eq!(status.state, JobState::Done, "{:?}", status.error);
         assert_eq!(status.result.unwrap()["model"], "k2-fsa/OmniVoice");
@@ -1519,7 +1530,7 @@ mod tests {
     #[test]
     fn a_failed_load_says_why() {
         let api = engine(FakeVoice::new());
-        let job = api.load("missing", None, "auto").unwrap();
+        let job = api.load("missing", None, 1.0, "auto").unwrap();
         let status = wait(&api, &job);
         assert_eq!(status.state, JobState::Failed);
         assert!(status.error.unwrap().contains("model folder"));
@@ -1530,7 +1541,7 @@ mod tests {
     fn a_render_writes_the_engine_part_names() {
         let dir = tempfile::tempdir().unwrap();
         let api = engine(FakeVoice::new());
-        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         assert_eq!(wait(&api, &job).state, JobState::Done);
 
         let job = api.render(&request(dir.path())).unwrap();
@@ -1554,7 +1565,7 @@ mod tests {
     fn the_pitch_shift_reaches_the_voice_and_zero_keeps_the_wav() {
         let dir = tempfile::tempdir().unwrap();
         let (api, _loads, seen) = engine_with(FakeVoice::new());
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
 
         let status = wait(&api, &api.render(&request(dir.path())).unwrap());
         assert_eq!(status.state, JobState::Done, "{:?}", status.error);
@@ -1579,7 +1590,7 @@ mod tests {
         let prompt = dir.path().join("ref.bin");
         ClonePrompt::new(vec![1; 8 * 3], 0.2, "referans".into()).unwrap().write(&prompt).unwrap();
         let api = engine(FakeVoice::new());
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         let mut req = request(dir.path());
         req.preset.ref_prompt = Some(prompt.to_string_lossy().into_owned());
         let status = wait(&api, &api.render(&req).unwrap());
@@ -1613,7 +1624,7 @@ mod tests {
     fn the_voice_receives_the_params_and_the_instruct() {
         let dir = tempfile::tempdir().unwrap();
         let (api, _loads, seen) = engine_with(FakeVoice::new());
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
 
         let mut req = request(dir.path());
         req.preset.variety = 0.0;
@@ -1640,23 +1651,23 @@ mod tests {
     fn a_second_load_of_the_same_model_keeps_the_model() {
         let (api, loads, _seen) = engine_with(FakeVoice::new());
         let adapter = std::path::PathBuf::from("tr2/checkpoint-6000");
-        assert_eq!(wait(&api, &api.load("k", Some(adapter.to_str().unwrap()), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("k", Some(adapter.to_str().unwrap()), 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 1);
 
-        assert_eq!(wait(&api, &api.load("k", Some(adapter.to_str().unwrap()), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("k", Some(adapter.to_str().unwrap()), 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 1, "the same model and adapter do not load again");
 
         // A different adapter reloads.
-        assert_eq!(wait(&api, &api.load("k", Some("tr2/checkpoint-9000"), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("k", Some("tr2/checkpoint-9000"), 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 2, "a different adapter loads the model again");
 
         // A different model reloads too.
-        assert_eq!(wait(&api, &api.load("other", Some("tr2/checkpoint-9000"), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("other", Some("tr2/checkpoint-9000"), 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 3);
 
         // An unload takes the model off the card, so the next load reads it again.
         api.unload().unwrap();
-        assert_eq!(wait(&api, &api.load("other", Some("tr2/checkpoint-9000"), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("other", Some("tr2/checkpoint-9000"), 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 4, "a load after an unload reads the model");
     }
 
@@ -1666,11 +1677,11 @@ mod tests {
         let warm_ups = fake.warm_ups.clone();
         let api = engine(fake);
         api.set_warm_up(false);
-        assert_eq!(wait(&api, &api.load("a", None, "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("a", None, 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(warm_ups.load(Ordering::SeqCst), 0, "off skips the warm-up");
 
         api.set_warm_up(true);
-        assert_eq!(wait(&api, &api.load("b", None, "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("b", None, 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(warm_ups.load(Ordering::SeqCst), 1, "on runs one warm-up");
     }
 
@@ -1680,7 +1691,7 @@ mod tests {
         let mut fake = FakeVoice::new();
         fake.stop_at = Some(2);
         let api = engine(fake);
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         let status = wait(&api, &api.render(&request(dir.path())).unwrap());
         assert_eq!(status.state, JobState::Cancelled);
         let result = status.render_result().expect("the parts done so far");
@@ -1693,7 +1704,7 @@ mod tests {
     fn a_cancel_before_the_render_starts_renders_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let api = engine(FakeVoice::new());
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         // A cancel of a waiting job marks it cancelled, so the worker skips it.
         let job = api.render(&request(dir.path())).unwrap();
         api.cancel(&job).unwrap();
@@ -1712,7 +1723,7 @@ mod tests {
         let mut fake = FakeVoice::new();
         fake.fail_at = Some(1);
         let api = engine(fake);
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         let status = wait(&api, &api.render(&request(dir.path())).unwrap());
         assert_eq!(status.state, JobState::Failed);
         assert!(status.error.unwrap().contains("out of memory"));
@@ -1721,7 +1732,7 @@ mod tests {
     #[test]
     fn an_unload_frees_the_voice() {
         let api = engine(FakeVoice::new());
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         assert!(api.health().unwrap().model_loaded);
         api.unload().unwrap();
         assert!(!api.health().unwrap().model_loaded);
@@ -1746,7 +1757,7 @@ mod tests {
         let mut fake = FakeVoice::new();
         fake.slow = true;
         let api = engine(fake);
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         let job = api.render(&request(dir.path())).unwrap();
         let mut seen = Vec::new();
         let started = std::time::Instant::now();
@@ -1784,7 +1795,7 @@ mod tests {
     }
 
     impl LocalVoice for CountingVoice {
-        fn load(&mut self, _model: &str, _adapter: Option<&Path>) -> Result<(), String> {
+        fn load(&mut self, _model: &str, _adapter: Option<&Path>, _adapter_scale: f32) -> Result<(), String> {
             Ok(())
         }
 
