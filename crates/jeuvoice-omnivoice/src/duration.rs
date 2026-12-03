@@ -5,7 +5,7 @@
 
 use unicode_general_category::{GeneralCategory, get_general_category};
 
-use jeuvoice_core::turkish::syllable_count;
+use jeuvoice_core::turkish::{consonant_count, syllable_count};
 
 use crate::duration_table::{RANGES, weight_of};
 
@@ -107,14 +107,11 @@ impl Default for TrLength {
     }
 }
 
-/// The seconds of a Turkish part: one syllable per vowel at `rate`, plus short pauses.
+/// The commas and the inner sentence ends of `text`: the pause markers of the Turkish rule.
 ///
-/// The user's clips speak at 7.54 syllables per second without pauses, and the takes the
-/// user liked hold 0.15 to 0.30 s of pauses, so a comma gets 0.12 s and an inner sentence
-/// end 0.15 s. A sentence end at the very end of the text is not a pause.
-pub fn tr_duration(text: &str, rate: f32) -> f64 {
-    let rate = if rate.is_finite() && rate > 0.0 { f64::from(rate) } else { f64::from(TR_RATE) };
-    let syllables = syllable_count(text) as f64;
+/// A run of end marks is one sentence end, and the end at the very end of the text is not a
+/// pause, so the caller drops one end.
+fn pause_counts(text: &str) -> (usize, usize) {
     let chars: Vec<char> = text.trim().chars().collect();
     let (mut commas, mut ends) = (0usize, 0usize);
     for (i, &c) in chars.iter().enumerate() {
@@ -129,7 +126,48 @@ pub fn tr_duration(text: &str, rate: f32) -> f64 {
             _ => {}
         }
     }
+    (commas, ends)
+}
+
+/// The seconds of a Turkish part: one syllable per vowel at `rate`, plus short pauses.
+///
+/// The user's clips speak at 7.54 syllables per second without pauses, and the takes the
+/// user liked hold 0.15 to 0.30 s of pauses, so a comma gets 0.12 s and an inner sentence
+/// end 0.15 s. A sentence end at the very end of the text is not a pause.
+pub fn tr_duration(text: &str, rate: f32) -> f64 {
+    let rate = if rate.is_finite() && rate > 0.0 { f64::from(rate) } else { f64::from(TR_RATE) };
+    let syllables = syllable_count(text) as f64;
+    let (commas, ends) = pause_counts(text);
     syllables / rate + 0.12 * commas as f64 + 0.15 * ends.saturating_sub(1) as f64
+}
+
+/// The speech time of one Turkish syllable in the consonant rule, fitted on the clips on
+/// 2026-12-03 (`try_omnivoice.py`, `tr_duration(..., consonants=True)`).
+pub const TR_SEC_PER_SYLLABLE: f64 = 0.0317;
+
+/// The speech time of one Turkish consonant in the consonant rule, from the same fit.
+pub const TR_SEC_PER_CONSONANT: f64 = 0.0767;
+
+/// The seconds of a Turkish text with the consonant term: 0.0317 s per syllable plus
+/// 0.0767 s per consonant, plus the pauses of [`tr_duration`].
+///
+/// The fit on 2026-12-03 gave a median error of 6.3% against 8.3% for the syllable rule. Use
+/// it for an inpaint span only: a user A/B test on 2026-12-03 showed that it helps a short
+/// part with many consonants and hurts a long part, such as "damara".
+pub fn tr_duration_with_consonants(text: &str) -> f64 {
+    let syllables = syllable_count(text) as f64;
+    let consonants = consonant_count(text) as f64;
+    let (commas, ends) = pause_counts(text);
+    let speech = TR_SEC_PER_SYLLABLE * syllables + TR_SEC_PER_CONSONANT * consonants;
+    speech + 0.12 * commas as f64 + 0.15 * ends.saturating_sub(1) as f64
+}
+
+/// The frame count of a Turkish text from [`tr_duration_with_consonants`], rounded up.
+///
+/// The rule gives 19.3 frames for "tam üç gün sürdü", and the take the user liked held 20
+/// frames. A frame count therefore rounds up: the span then never speaks faster than the fit.
+pub fn estimate_frames_tr_consonants(text: &str) -> usize {
+    (tr_duration_with_consonants(text).max(0.0) * FPS).ceil().max(1.0) as usize
 }
 
 /// The frame count of a Turkish part, from [`tr_duration`] at [`FPS`].
@@ -231,5 +269,28 @@ mod tests {
     fn speed_halves_the_turkish_frames() {
         assert_eq!(estimate_frames_tr(PART9, 1.0, TR_RATE), 166);
         assert_eq!(estimate_frames_tr(PART9, 2.0, TR_RATE), 83);
+    }
+
+    #[test]
+    fn the_consonant_rule_matches_the_liked_take() {
+        // 5 syllables and 8 consonants: 0.0317 * 5 + 0.0767 * 8 = 0.772 s.
+        let seconds = tr_duration_with_consonants("tam üç gün sürdü");
+        assert!((seconds - 0.772).abs() < 0.001, "seconds {seconds}");
+        // 19.3 frames, and the take the user liked held 20 frames: the rule rounds up.
+        assert_eq!(estimate_frames_tr_consonants("tam üç gün sürdü"), 20);
+    }
+
+    #[test]
+    fn the_consonant_rule_counts_the_pauses() {
+        // The same words with one comma add 0.12 s: a sentence end at the end is no pause.
+        let seconds = tr_duration_with_consonants("tam üç gün, sürdü.");
+        assert!((seconds - 0.8921).abs() < 1e-9, "seconds {seconds}");
+    }
+
+    #[test]
+    fn many_consonants_take_more_time_than_the_syllable_rule() {
+        // 5 syllables and 10 consonants: 0.9255 s, against 0.66 s at the syllable rate.
+        let text = "Trabzon'dan Kars'a";
+        assert!(tr_duration_with_consonants(text) > tr_duration(text, TR_RATE));
     }
 }

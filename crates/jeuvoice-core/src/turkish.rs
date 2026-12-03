@@ -24,6 +24,14 @@ pub fn syllable_count(text: &str) -> usize {
     tr_lower(text).chars().filter(|c| SYLLABLE_VOWELS.contains(*c)).count()
 }
 
+/// The number of Turkish consonants in `text`: one for each letter that is not a vowel.
+///
+/// Spaces, punctuation marks and digits are not letters, so they never count. The count
+/// reads the text with [`tr_lower`], so `I` and `İ` count like `ı` and `i`.
+pub fn consonant_count(text: &str) -> usize {
+    tr_lower(text).chars().filter(|c| c.is_alphabetic() && !SYLLABLE_VOWELS.contains(*c)).count()
+}
+
 const VOWELS: &str = "aeıioöuü";
 const ONES: [&str; 10] = ["", "bir", "iki", "üç", "dört", "beş", "altı", "yedi", "sekiz", "dokuz"];
 const TENS: [&str; 10] = ["", "on", "yirmi", "otuz", "kırk", "elli", "altmış", "yetmiş", "seksen", "doksan"];
@@ -223,4 +231,33 @@ fn normalize_parts<'a>(parts: impl Iterator<Item = (usize, &'a str)>) -> Vec<(St
 /// Lowercase, drop punctuation, expand numbers to words (one token per word).
 pub fn normalize(text: &str) -> Vec<String> {
     normalize_indexed(text).into_iter().map(|(t, _)| t).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_syllable_is_one_vowel() {
+        assert_eq!(syllable_count("tam üç gün sürdü"), 5);
+    }
+
+    #[test]
+    fn a_consonant_is_a_letter_that_is_not_a_vowel() {
+        // "tam üç gün sürdü" holds 13 letters and 5 vowels.
+        assert_eq!(consonant_count("tam üç gün sürdü"), 8);
+        assert_eq!(consonant_count("k"), 1);
+        assert_eq!(consonant_count("aeıioöuüâîû"), 0);
+    }
+
+    #[test]
+    fn the_dotted_and_dotless_i_are_vowels_in_both_cases() {
+        assert_eq!(consonant_count("IŞIK"), consonant_count("ışık"));
+        assert_eq!(consonant_count("İKİ"), consonant_count("iki"));
+    }
+
+    #[test]
+    fn punctuation_and_digits_are_not_consonants() {
+        assert_eq!(consonant_count("123, .!? 4.5"), 0);
+    }
 }
