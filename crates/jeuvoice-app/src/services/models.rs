@@ -81,6 +81,7 @@ mod tests {
             pitch_shift: 0.0,
             variety: 0.0,
             tr_rate: None,
+            adapter_scale: None,
         }
     }
 
@@ -118,6 +119,39 @@ mod tests {
         let ctx = ResolveCtx { store: &store, engine: Some(engine) };
         let dir = resolve_adapter(&hf_preset().model.adapter, &settings, &ctx).unwrap();
         assert!(dir.is_dir(), "the fake engine makes the folder");
+    }
+
+    /// The built-in voice downloads tr3: its files sit at the repo root, with no subfolder.
+    #[test]
+    fn the_default_preset_downloads_the_tr3_adapter_at_the_repo_root() {
+        use crate::services::engine_api::FakeEngineApi;
+
+        let preset = jeuvoice_core::preset::default_preset();
+        let settings = Settings::default();
+        let store = MemStore::default();
+        store.set(HF_TOKEN_KEY, "tok").unwrap();
+        let engine: Arc<dyn EngineApi> = Arc::new(FakeEngineApi::new());
+        let ctx = ResolveCtx { store: &store, engine: Some(engine) };
+        let dir = resolve_adapter(&preset.model.adapter, &settings, &ctx).unwrap().to_string_lossy().replace('\\', "/");
+        assert!(dir.contains("jeuvoice-omnivoice-tr3"), "the download names tr3: {dir}");
+        assert!(!dir.contains("checkpoint"), "the tr3 files are at the repo root: {dir}");
+        assert_eq!(preset.adapter_strength(), 1.15);
+    }
+
+    /// A preset that still names tr2 keeps its repo and its checkpoint subfolder.
+    #[test]
+    fn a_tr2_preset_still_resolves() {
+        use crate::services::engine_api::FakeEngineApi;
+
+        let settings = Settings::default();
+        let store = MemStore::default();
+        store.set(HF_TOKEN_KEY, "tok").unwrap();
+        let engine: Arc<dyn EngineApi> = Arc::new(FakeEngineApi::new());
+        let ctx = ResolveCtx { store: &store, engine: Some(engine) };
+        let adapter = AdapterRef::HfRepo { repo: "emirbakid/jeuvoice-omnivoice-tr2".into(), subfolder: "checkpoint-6000".into() };
+        let dir = resolve_adapter(&adapter, &settings, &ctx).unwrap();
+        assert!(dir.is_dir());
+        assert_eq!(dir.file_name().unwrap(), "checkpoint-6000");
     }
 
     #[test]

@@ -172,6 +172,7 @@ fn test_preset(presets: &Path) -> Preset {
         pitch_shift: 0.0,
         variety: 0.0,
         tr_rate: None,
+        adapter_scale: None,
     };
     // Seed presets need no clip: save without one.
     save_preset(presets, &preset, None).unwrap();
