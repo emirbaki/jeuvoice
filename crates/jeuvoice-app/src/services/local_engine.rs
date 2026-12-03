@@ -704,23 +704,38 @@ fn inpaint_job(
         .and_then(|w| w.first().copied())
         .or_else(|| parts.first().map(|p| p.paragraph))
         .ok_or_else(|| crate::i18n::tr!("The script has no paragraph to redo.", "Yeniden üretilecek paragraf yok.").to_string())?;
-    let part = parts.iter().find(|p| p.paragraph == para).ok_or_else(|| {
-        crate::i18n::tr!(
-            "The paragraph of the word is not in the script. Generate again.",
-            "Sözcüğün paragrafı metinde yok. Yeniden üretin."
-        )
-        .to_string()
-    })?;
+    // The app sends the part's own text and language when the take keeps its parts. An empty
+    // text means the whole paragraph: the engine then uses the planned part, as before.
+    let planned = parts.iter().find(|p| p.paragraph == para);
+    let text = if spec.text.trim().is_empty() {
+        planned
+            .map(|p| p.text.clone())
+            .ok_or_else(|| {
+                crate::i18n::tr!(
+                    "The paragraph of the word is not in the script. Generate again.",
+                    "Sözcüğün paragrafı metinde yok. Yeniden üretin."
+                )
+                .to_string()
+            })?
+    } else {
+        spec.text.clone()
+    };
+    let language = match (spec.language.trim().is_empty(), planned) {
+        (true, Some(p)) => p.language.clone(),
+        (true, None) => "tr".to_string(),
+        (false, _) => spec.language.clone(),
+    };
+    let index = spec.part_index.or_else(|| planned.map(|p| p.index)).unwrap_or(1);
     std::fs::create_dir_all(&req.out_dir)
         .map_err(|e| crate::i18n::trf!("The output folder could not be made: {e}", "Çıktı klasörü oluşturulamadı: {e}"))?;
 
-    let override_ = req.part_overrides.get(&part.index.to_string());
+    let override_ = req.part_overrides.get(&index.to_string());
     let seed = override_.and_then(|o| o.seed).unwrap_or(req.base_seed);
     let guidance = override_.and_then(|o| o.guidance).unwrap_or(req.preset.guidance);
     let params = part_params(req.preset.num_step, guidance, req.preset.variety, seed);
     let work = InpaintJob {
-        text: part.text.clone(),
-        language: part.language.clone(),
+        text: text.clone(),
+        language: language.clone(),
         instruct: req.preset.instruct.clone(),
         params,
         pitch: req.preset.pitch_shift,
@@ -744,14 +759,15 @@ fn inpaint_job(
     };
     // The engine shifts the pitch after the post-process and before the part file.
     let wave = jeuvoice_omnivoice::pitch::shift(&wave, RATE, work.pitch);
-    let file = req.out_dir.join(format!("part_{}.wav", part.index));
+    let file = req.out_dir.join(format!("part_{index}.wav"));
     write_wav(&file, &wave)?;
     // The tokens of the result let the next inpaint of this take start from the exact audio.
-    let tokens_path = token_file::part_path(&req.out_dir, part.index);
+    let tokens_path = token_file::part_path(&req.out_dir, index);
     let tokens_file = match &tokens {
         Some(tokens) => {
-            token_file::write(&tokens_path, tokens)
-                .map_err(|e| crate::i18n::trf!("{e}", "{e}"))?;
+            token_file::write(&tokens_path, tokens).map_err(|e| {
+                crate::i18n::trf!("{e}", "{e}")
+            })?;
             Some(tokens_path.to_string_lossy().into_owned())
         }
         None => {
@@ -760,10 +776,10 @@ fn inpaint_job(
         }
     };
     Ok(vec![PartResult {
-        index: part.index,
-        paragraph: part.paragraph,
-        language: part.language.clone(),
-        text: part.text.clone(),
+        index,
+        paragraph: para,
+        language,
+        text,
         seed,
         guidance,
         file: file.to_string_lossy().into_owned(),

@@ -19,6 +19,8 @@ use jeuvoice_core::splice::{plan_splice, timeline};
 use jeuvoice_core::subtitles::to_srt;
 use jeuvoice_core::transcript::{Transcript, Word, word_stretch};
 use jeuvoice_omnivoice::inpaint::{PAD_S, TimedWord, pick_span, take_frames};
+use jeuvoice_omnivoice::join::join_parts;
+use jeuvoice_omnivoice::token_file;
 use crate::services::engine_api::{EngineApi, InpaintSpec, JobId};
 use jeuvoice_whisper::{TranscribeOptions, Transcriber};
 use rune::{FileDialogOptions, TextEdit, Tx, Waker};
@@ -27,6 +29,7 @@ use crate::services::engine::EngineService;
 use crate::services::models::{ResolveCtx, resolve_adapter};
 use crate::services::player::{PlayerOwner, SharedPlayer};
 use crate::settings::{Settings, TokenStore, default_terms};
+use crate::voice::take_parts::{self, NewPart, TakeParts};
 use crate::waveform::WaveView;
 
 /// The voice engine runs on this OS (flipped by the Mac spike result; default on).
@@ -208,22 +211,34 @@ impl StretchSession {
 
 /// One word to render again on the inpaint path, with the audio it comes from.
 ///
-/// The take is the paragraph's take WAV. Its tokens cover the wave without the 0.1 s pad on
-/// each side, so the span frames count from there.
+/// The take keeps its parts (`take_parts`), so the fix renders one part again from that part's
+/// own tokens. An old take without a part folder falls back to its WAV: `parts` is `None` and
+/// the engine encodes the whole take.
 pub struct InpaintPlan {
     pub para: usize,
+    /// The take WAV of the paragraph.
     pub take: PathBuf,
-    /// The tokens of the take, when a file next to the WAV has them.
-    pub tokens: Option<PathBuf>,
-    /// The frames of the take to render again.
+    /// The frames of the part to render again.
     pub span: (usize, usize),
     /// The new length of the span, from the Turkish length rule with consonants.
     pub new_frames: usize,
-    /// The span runs to the end of the take: add the silence tail.
+    /// The span runs to the end of the part: add the silence tail.
     pub tail: bool,
     /// The paragraph region the result replaces. An inpaint result is a full part, so the
     /// region is the whole take.
     pub region: (f64, f64),
+    /// The text of the part the decode sees.
+    pub text: String,
+    /// The language of that part.
+    pub language: String,
+    /// The part index in the script, for the part file name.
+    pub part_index: usize,
+    /// The tokens of the part, when the take has them.
+    pub tokens: Option<PathBuf>,
+    /// The take's parts and the one to render again. `None` falls back to the whole take.
+    pub parts: Option<(TakeParts, usize)>,
+    /// The pause the render put between the parts, for the rebuild.
+    pub pause: f64,
 }
 
 /// What the Voice tab runs on.
@@ -939,6 +954,62 @@ impl VoiceTab {
             )
             .to_string());
         }
+        let seconds = audio.samples.len() as f64 / f64::from(audio.rate.max(1));
+        let pause = project.render.pause.max(0.0);
+        let Some(word) = para.words.get(local) else {
+            return Err(crate::i18n::tr!(
+                "The word has no time in the take. Transcribe it again.",
+                "Sözcüğün çekimde zamanı yok. Yeniden yazıya dökün."
+            )
+            .to_string());
+        };
+
+        // The take keeps its parts, so the fix renders the part that holds the word again and
+        // every other part comes back unchanged.
+        if let Some(parts) = take_parts::load(&path)
+            && let Some(at) = parts.part_at(word.start)
+            && let Some((start_s, end_s)) = parts.span_seconds(at)
+            && let Some(tokens) = take_parts::tokens_path(&path, &parts.parts[at])
+            && let Ok(known) = token_file::read(&tokens)
+        {
+            // The words of the part, and the clicked one among them.
+            let mut part_words = Vec::new();
+            let mut clicked = None;
+            for (k, w) in para.words.iter().enumerate() {
+                if w.start + 1e-6 >= start_s && w.start < end_s {
+                    if k == local {
+                        clicked = Some(part_words.len());
+                    }
+                    part_words.push(TimedWord { text: w.text.clone(), start: w.start - start_s, end: w.end - start_s });
+                }
+            }
+            if let Some(clicked) = clicked
+                && let Some(pick) = pick_span(&part_words, clicked, known.len, PAD_S)
+            {
+                let part = &parts.parts[at];
+                return Ok(InpaintPlan {
+                    para: para_no,
+                    take: path,
+                    span: (pick.frames.start, pick.frames.end),
+                    new_frames: pick.new_frames,
+                    tail: pick.tail,
+                    region: (0.0, seconds),
+                    text: part.text.clone(),
+                    language: part.language.clone(),
+                    part_index: part.index,
+                    tokens: Some(tokens),
+                    parts: Some((parts, at)),
+                    pause,
+                });
+            }
+        }
+
+        // An old take has no part tokens: the engine encodes the whole WAV. The log line says
+        // which take took this path.
+        eprintln!(
+            "the take {} has no part tokens: the whole WAV is encoded for the word fix",
+            path.display()
+        );
         let frames = take_frames(audio.samples.len());
         if frames == 0 {
             return Err(crate::i18n::tr!("The take is too short to fix one word.", "Çekim tek sözcüğü düzeltmek için çok kısa.").to_string());
@@ -951,16 +1022,21 @@ impl VoiceTab {
             )
             .to_string()
         })?;
-        let tokens = path.with_extension("tokens");
-        let seconds = audio.samples.len() as f64 / f64::from(audio.rate.max(1));
+        let language = take.parts.first().map(|p| p.language.clone()).unwrap_or_else(|| "tr".into());
+        let part_index = take.parts.first().map(|p| p.index).unwrap_or(1);
         Ok(InpaintPlan {
             para: para_no,
             take: path,
-            tokens: tokens.is_file().then_some(tokens),
             span: (pick.frames.start, pick.frames.end),
             new_frames: pick.new_frames,
             tail: pick.tail,
             region: (0.0, seconds),
+            text: para.text.clone(),
+            language,
+            part_index,
+            tokens: None,
+            parts: None,
+            pause,
         })
     }
 
@@ -1571,21 +1647,36 @@ fn run_generate(
         if parts.is_empty() {
             continue;
         }
-        let mut samples = Vec::new();
-        for (k, pt) in parts.iter().enumerate() {
-            if k > 0 {
-                samples.extend(std::iter::repeat_n(0.0, (render.pause.max(0.0) * 24_000.0).round() as usize));
-            }
-            match hound::WavReader::open(&pt.file) {
-                Ok(mut reader) => samples.extend(reader.samples::<i16>().filter_map(|s| s.ok()).map(|s| s as f32 / i16::MAX as f32)),
-                Err(_) => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
+        // The parts and the pauses between them, as the engine joins them.
+        let mut items: Vec<(usize, Vec<f32>)> = Vec::with_capacity(parts.len());
+        for pt in &parts {
+            match read_part(&pt.file) {
+                Some(wave) => items.push((0, wave)),
+                None => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
             }
         }
+        let samples = join_parts(&items, render.pause as f32, render.pause as f32, 24_000);
         let file = format!("p{para_no:02}_t{take_id}.wav");
         if write_wav_16(&audio_dir.join(&file), &Audio { samples, rate: 24_000 }).is_err() {
             return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
         }
         let path = audio_dir.join(&file);
+        // Keep the parts with the take, so a word fix renders one part again and needs no
+        // re-encode of the joined WAV.
+        let drafts: Vec<NewPart<'_>> = parts
+            .iter()
+            .zip(&items)
+            .map(|(pt, (_, wave))| NewPart {
+                index: pt.index,
+                text: pt.text.clone(),
+                language: pt.language.clone(),
+                samples: wave,
+                tokens: pt.tokens_file.clone().map(PathBuf::from),
+            })
+            .collect();
+        if take_parts::save_take(&path, &drafts, render.pause, 24_000).is_err() {
+            return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
+        }
         let data = match audio::decode(&path) {
             Ok(a) => audio::to_whisper(&a),
             Err(e) => return fail(crate::core_text::audio_error(&e)),
@@ -1726,21 +1817,33 @@ fn run_retakes(
             if parts.is_empty() {
                 return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
             }
-            let mut samples = Vec::new();
-            for (k, pt) in parts.iter().enumerate() {
-                if k > 0 {
-                    samples.extend(std::iter::repeat_n(0.0, (project.render.pause.max(0.0) * 24_000.0).round() as usize));
-                }
-                match hound::WavReader::open(&pt.file) {
-                    Ok(mut reader) => samples.extend(reader.samples::<i16>().filter_map(|s| s.ok()).map(|s| s as f32 / i16::MAX as f32)),
-                    Err(_) => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
+            let mut items: Vec<(usize, Vec<f32>)> = Vec::with_capacity(parts.len());
+            for pt in &parts {
+                match read_part(&pt.file) {
+                    Some(wave) => items.push((0, wave)),
+                    None => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
                 }
             }
+            let samples = join_parts(&items, project.render.pause as f32, project.render.pause as f32, 24_000);
             let file = format!("p{para_no:02}_t{take_id}.wav");
             if write_wav_16(&audio_dir.join(&file), &Audio { samples, rate: 24_000 }).is_err() {
                 return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
             }
             let path = audio_dir.join(&file);
+            let drafts: Vec<NewPart<'_>> = parts
+                .iter()
+                .zip(&items)
+                .map(|(pt, (_, wave))| NewPart {
+                    index: pt.index,
+                    text: pt.text.clone(),
+                    language: pt.language.clone(),
+                    samples: wave,
+                    tokens: pt.tokens_file.clone().map(PathBuf::from),
+                })
+                .collect();
+            if take_parts::save_take(&path, &drafts, project.render.pause, 24_000).is_err() {
+                return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
+            }
             let data = match audio::decode(&path) {
                 Ok(a) => audio::to_whisper(&a),
                 Err(e) => return fail(crate::core_text::audio_error(&e)),
@@ -1782,10 +1885,12 @@ fn run_retakes(
     say(VoiceEvent::TakesDone { takes: done, stretch, full: false });
 }
 
-/// The inpaint worker: one inpaint job per seed, one full take each, scored on `word`.
+/// The inpaint worker: one inpaint job per seed, one rebuilt take each, scored on `word`.
 ///
-/// The take is the paragraph's take WAV, and the engine renders only the span again. The
-/// result is a full part, so the take file is that one wave with no join and no splice.
+/// The engine renders the part that holds the word again from that part's own tokens. The take
+/// is then rebuilt: the other parts come back as they were, the new part goes in its place, and
+/// the parts join with the pauses of the render. An old take without part tokens falls back to
+/// the whole WAV (`plan.parts` is `None`).
 #[allow(clippy::too_many_arguments)]
 fn run_inpaint_takes(
     api: Arc<dyn EngineApi>,
@@ -1830,6 +1935,18 @@ fn run_inpaint_takes(
     let ov = project.render.overrides.get(&plan.para).cloned().unwrap_or_default();
     let mut next_id = project.paragraphs.iter().flat_map(|p| p.takes.iter().map(|t| t.id)).max().unwrap_or(0) + 1;
     let mut done: Vec<(usize, Take)> = Vec::new();
+    // The take the word sits in, and its words: the rebuild keeps the parts the fix does not
+    // touch, and the words after the new part move by the length change.
+    let old_audio = match audio::decode(&plan.take) {
+        Ok(a) => a,
+        Err(e) => return fail(crate::core_text::audio_error(&e)),
+    };
+    let old_words = project
+        .paragraphs
+        .iter()
+        .find(|p| p.index == plan.para)
+        .map(|p| p.words.clone())
+        .unwrap_or_default();
     for _ in 0..count {
         let take_id = next_id;
         next_id += 1;
@@ -1868,6 +1985,9 @@ fn run_inpaint_takes(
             span: plan.span,
             new_frames: plan.new_frames,
             tail: plan.tail,
+            text: plan.text.clone(),
+            language: plan.language.clone(),
+            part_index: Some(plan.part_index),
         };
         say(VoiceEvent::Progress(crate::i18n::trf!("Take {take_id}…", "Çekim {take_id}…")));
         let job = match api.inpaint(&req, &spec) {
@@ -1893,43 +2013,102 @@ fn run_inpaint_takes(
         let Some(part) = result.parts.iter().find(|pt| pt.paragraph == plan.para) else {
             return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
         };
-        let mut samples = Vec::new();
-        match hound::WavReader::open(&part.file) {
-            Ok(mut reader) => samples.extend(reader.samples::<i16>().filter_map(|s| s.ok()).map(|s| s as f32 / i16::MAX as f32)),
-            Err(_) => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
-        }
+        let Some(new_part) = read_part(&part.file) else {
+            return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+        };
+
+        // Rebuild the take: the other parts as they were, the new part in its place, the same
+        // pauses as the render.
+        let mut waves: Vec<Vec<f32>> = Vec::new();
+        let mut drafts: Vec<(usize, String, String)> = Vec::new();
+        let (at, part_start, part_end, delta) = match &plan.parts {
+            Some((parts, at)) => {
+                for span in &parts.parts {
+                    let start = span.offset.min(old_audio.samples.len());
+                    let end = (span.offset + span.samples).min(old_audio.samples.len());
+                    waves.push(old_audio.samples[start..end].to_vec());
+                }
+                let old_samples = waves[*at].len();
+                waves[*at] = new_part;
+                for span in &parts.parts {
+                    drafts.push((span.index, span.text.clone(), span.language.clone()));
+                }
+                let (start, end) = parts.span_seconds(*at).unwrap_or((0.0, 0.0));
+                let delta = (waves[*at].len() as f64 - old_samples as f64) / 24_000.0;
+                (*at, start, end, delta)
+            }
+            None => {
+                let old_samples = old_audio.samples.len();
+                waves.push(new_part);
+                drafts.push((plan.part_index, plan.text.clone(), plan.language.clone()));
+                let delta = (waves[0].len() as f64 - old_samples as f64) / 24_000.0;
+                (0, 0.0, old_samples as f64 / 24_000.0, delta)
+            }
+        };
+        let joined: Vec<(usize, Vec<f32>)> = waves.iter().cloned().map(|w| (0, w)).collect();
+        let samples = join_parts(&joined, plan.pause as f32, plan.pause as f32, 24_000);
         let file = format!("p{:02}_t{take_id}.wav", plan.para);
         if write_wav_16(&audio_dir.join(&file), &Audio { samples, rate: 24_000 }).is_err() {
             return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
         }
-        // The tokens of the take sit next to its WAV, so the next redo of it starts from the
-        // exact audio instead of a re-encode.
-        if let Some(tokens) = &part.tokens_file {
-            let _ = std::fs::copy(tokens, audio_dir.join(format!("p{:02}_t{take_id}.tokens", plan.para)));
-        }
         let path = audio_dir.join(&file);
-        let data = match audio::decode(&path) {
-            Ok(a) => audio::to_whisper(&a),
-            Err(e) => return fail(crate::core_text::audio_error(&e)),
+        // Keep the parts of the new take too: a second word fix of it needs no encode.
+        let new_tokens = part.tokens_file.clone().map(PathBuf::from);
+        let keep: Vec<NewPart<'_>> = drafts
+            .iter()
+            .enumerate()
+            .map(|(i, (index, text, language))| NewPart {
+                index: *index,
+                text: text.clone(),
+                language: language.clone(),
+                samples: &waves[i],
+                tokens: if i == at {
+                    new_tokens.clone()
+                } else {
+                    plan.parts
+                        .as_ref()
+                        .and_then(|(parts, _)| parts.parts.get(i))
+                        .and_then(|span| take_parts::tokens_path(&plan.take, span))
+                },
+            })
+            .collect();
+        let kept = match take_parts::save_take(&path, &keep, plan.pause, 24_000) {
+            Ok(kept) => kept,
+            Err(_) => return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into()),
         };
+
+        // Transcribe the new part, then put its words in the take: the words before the part
+        // stay, and the words after it move by the length change.
+        let data = audio::to_whisper(&Audio { samples: waves[at].clone(), rate: 24_000 });
         let opts = TranscribeOptions { language: language.clone(), use_gpu };
-        let words = match transcriber.transcribe(&data, &opts, &mut |_| {}) {
+        let part_words = match transcriber.transcribe(&data, &opts, &mut |_| {}) {
             Ok(t) => t.words,
             Err(e) => return fail(e.to_string()),
         };
+        let shifted: Vec<Word> = part_words
+            .iter()
+            .map(|w| Word { start: w.start + part_start, end: w.end + part_start, ..w.clone() })
+            .collect();
+        let words = take_parts::merge_words(&old_words, part_start, part_end, delta, &shifted);
         done.push((
             plan.para,
             Take {
                 id: take_id,
                 seed: base,
                 guidance: ov.guidance.unwrap_or(project.render.guidance),
-                parts: vec![jeuvoice_core::project::TakePart {
-                    index: part.index,
-                    file: part.file.clone(),
-                    language: part.language.clone(),
-                    text: part.text.clone(),
-                    audio_s: part.audio_s,
-                }],
+                parts: kept
+                    .parts
+                    .iter()
+                    .map(|span| jeuvoice_core::project::TakePart {
+                        index: span.index,
+                        file: take_parts::tokens_path(&path, span)
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                        language: span.language.clone(),
+                        text: span.text.clone(),
+                        audio_s: span.samples as f32 / 24_000.0,
+                    })
+                    .collect(),
                 file,
                 words,
             },
@@ -1945,7 +2124,8 @@ fn run_inpaint_takes(
 
 /// How a waited engine job ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum JobEnd {    Done,
+pub(crate) enum JobEnd {
+    Done,
     Cancelled,
     Failed,
 }
@@ -1978,6 +2158,12 @@ pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration)
         }
         std::thread::sleep(Duration::from_millis(500));
     }
+}
+
+/// The samples of a part WAV the engine wrote, or `None` when the file does not read.
+fn read_part(path: &str) -> Option<Vec<f32>> {
+    let mut reader = hound::WavReader::open(path).ok()?;
+    Some(reader.samples::<i16>().filter_map(|s| s.ok()).map(|s| s as f32 / i16::MAX as f32).collect())
 }
 
 fn write_wav_16(path: &Path, audio: &Audio) -> std::io::Result<()> {

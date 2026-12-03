@@ -90,6 +90,10 @@ struct SpyReq {
     tr_rate: Option<f32>,
     /// `(span start, span end, new frames, tail)` for an inpaint job, `None` for a render.
     inpaint: Option<(usize, usize, usize, bool)>,
+    /// The part tokens of an inpaint job, `None` when the engine must encode the WAV.
+    tokens: Option<PathBuf>,
+    /// The text the inpaint job decodes.
+    text: String,
 }
 
 impl EngineApi for Spy {
@@ -112,6 +116,8 @@ impl EngineApi for Spy {
             tr_rule: req.preset.tr_rule,
             tr_rate: req.preset.tr_rate,
             inpaint: None,
+            tokens: None,
+            text: String::new(),
         });
         self.inner.render(req)
     }
@@ -129,6 +135,8 @@ impl EngineApi for Spy {
             tr_rule: req.preset.tr_rule,
             tr_rate: req.preset.tr_rate,
             inpaint: Some((spec.span.0, spec.span.1, spec.new_frames, spec.tail)),
+            tokens: spec.tokens_file.clone(),
+            text: spec.text.clone(),
         });
         self.inner.inpaint(req, spec)
     }
@@ -889,6 +897,193 @@ fn inpaint_jobs(spy: &Spy) -> Vec<(u64, (usize, usize, usize, bool))> {
         .iter()
         .filter_map(|r| r.inpaint.map(|shape| (r.base_seed, shape)))
         .collect()
+}
+
+/// The take WAV of paragraph `para`'s base take.
+fn take_path(rig: &Rig, para: usize) -> PathBuf {
+    let voice = &rig.rt.state.voice;
+    let project = voice.project.as_ref().expect("a project");
+    let paragraph = project.paragraphs.iter().find(|p| p.index == para).expect("the paragraph");
+    let take = paragraph.takes.get(paragraph.base_take).expect("a base take");
+    voice.deps.projects_dir.join(&project.name).join("audio").join(&take.file)
+}
+
+/// The take WAV of the newest take of paragraph `para`.
+fn last_take_path(rig: &Rig, para: usize) -> PathBuf {
+    let voice = &rig.rt.state.voice;
+    let project = voice.project.as_ref().expect("a project");
+    let paragraph = project.paragraphs.iter().find(|p| p.index == para).expect("the paragraph");
+    let take = paragraph.takes.last().expect("a take");
+    voice.deps.projects_dir.join(&project.name).join("audio").join(&take.file)
+}
+
+/// The samples of a WAV file.
+fn wav_samples(path: &Path) -> usize {
+    let reader = hound::WavReader::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    reader.duration() as usize
+}
+
+#[test]
+fn redo_word_uses_the_part_tokens_of_the_take() {
+    let ear = Arc::new(StretchEar::new(vec![
+        Some(0.3),
+        Some(0.12),
+        Some(0.5),
+        Some(0.12),
+        Some(0.5),
+        Some(0.12),
+        Some(0.5),
+        Some(0.12),
+        Some(0.5),
+    ]));
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+
+    // The take keeps its parts next to the WAV, with the part's tokens.
+    let take = take_path(&rig, 0);
+    let parts = crate::voice::take_parts::load(&take).expect("the take keeps its parts");
+    assert_eq!(parts.parts.len(), 1, "the paragraph is one part");
+    let tokens = crate::voice::take_parts::tokens_path(&take, &parts.parts[0]).expect("the part keeps tokens");
+    assert!(tokens.is_file(), "{}", tokens.display());
+    assert_eq!(parts.total_samples(), wav_samples(&take), "the offsets count the whole take");
+
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+
+    let jobs = inpaint_jobs(&spy);
+    assert_eq!(jobs.len(), 4);
+    let seen = spy.seen.lock().unwrap();
+    let job = seen.iter().rev().find(|r| r.inpaint.is_some()).expect("an inpaint job");
+    assert_eq!(job.tokens.as_ref(), Some(&tokens), "the fix starts from the part tokens, no encode");
+    assert_eq!(job.text, parts.parts[0].text, "the decode sees the part text");
+    drop(seen);
+
+    // The new take keeps its own parts and tokens, so a second fix needs no encode either.
+    let made = last_take_path(&rig, 0);
+    let kept = crate::voice::take_parts::load(&made).expect("the new take keeps its parts");
+    assert_eq!(kept.parts.len(), 1);
+    let made_tokens = crate::voice::take_parts::tokens_path(&made, &kept.parts[0]).expect("the new part keeps tokens");
+    assert!(made_tokens.is_file(), "{}", made_tokens.display());
+    assert_eq!(kept.total_samples(), wav_samples(&made), "the new take and its manifest agree");
+
+    // Use the take, then fix the word again: the second fix reads the new take's part tokens.
+    rig.tap("voice-use-take");
+    let used = take_path(&rig, 0);
+    assert!(used != take, "the used take is an inpaint take: {}", used.display());
+    assert!(crate::voice::take_parts::load(&used).is_some(), "the used take keeps its parts");
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four more inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 9)
+    });
+    let seen = spy.seen.lock().unwrap();
+    let job = seen.iter().rev().find(|r| r.inpaint.is_some()).expect("a second inpaint job");
+    let second = job.tokens.clone().expect("the second fix needs no encode");
+    assert!(
+        second.starts_with(crate::voice::take_parts::folder(&used)),
+        "the second fix reads the used take's tokens: {}",
+        second.display()
+    );
+}
+
+#[test]
+fn an_old_take_without_part_tokens_encodes_its_wav() {
+    let ear = Arc::new(StretchEar::new(vec![Some(0.3), Some(0.12), Some(0.5), Some(0.12), Some(0.5)]));
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    // An old project has the take WAV and no part folder.
+    let take = take_path(&rig, 0);
+    std::fs::remove_dir_all(crate::voice::take_parts::folder(&take)).unwrap();
+    assert!(crate::voice::take_parts::load(&take).is_none());
+
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+
+    let seen = spy.seen.lock().unwrap();
+    let job = seen.iter().rev().find(|r| r.inpaint.is_some()).expect("an inpaint job");
+    assert_eq!(job.tokens, None, "no part tokens: the engine encodes the take WAV");
+    assert!(!job.text.is_empty(), "the whole paragraph text reaches the decode");
+    drop(seen);
+    // The take the fix makes still keeps its parts, so the next fix needs no encode.
+    let made = last_take_path(&rig, 0);
+    assert!(crate::voice::take_parts::load(&made).is_some());
+}
+
+#[test]
+fn the_rebuilt_take_keeps_the_other_parts() {
+    let ear = Arc::new(StretchEar::new(vec![Some(0.3), Some(0.12), Some(0.5), Some(0.12), Some(0.5)]));
+    let mut rig = Rig::with_all(Arc::new(FakeEngineApi::new()), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+
+    // Split the take into two parts by hand: the words of the first part and the "tutunur"
+    // of the second one.
+    let take = take_path(&rig, 0);
+    let audio = jeuvoice_core::audio::decode(&take).expect("the take reads");
+    let first = audio.samples[..12_000].to_vec(); // 0.0 to 0.5 s
+    let second = audio.samples[14_400..].to_vec(); // 0.6 s to the end
+    let dir = rig.dir().join("tokens");
+    std::fs::create_dir_all(&dir).unwrap();
+    let write_tokens = |name: &str, frames: usize| {
+        let path = dir.join(name);
+        let tokens = jeuvoice_omnivoice::decode::Tokens { codebooks: 8, len: frames, ids: vec![1; 8 * frames] };
+        jeuvoice_omnivoice::token_file::write(&path, &tokens).unwrap();
+        path
+    };
+    let a = write_tokens("a.tokens", 18);
+    let b = write_tokens("b.tokens", 27);
+    let drafts = [
+        crate::voice::take_parts::NewPart { index: 1, text: "çenesiyle damara".into(), language: "tr".into(), samples: &first, tokens: Some(a) },
+        crate::voice::take_parts::NewPart { index: 2, text: "tutunur.".into(), language: "tr".into(), samples: &second, tokens: Some(b) },
+    ];
+    let parts = crate::voice::take_parts::save_take(&take, &drafts, 0.1, 24_000).expect("the parts save");
+    assert_eq!(parts.parts.len(), 2);
+    let old_len = wav_samples(&take);
+
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four rebuilt takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+
+    let made = last_take_path(&rig, 0);
+    let kept = crate::voice::take_parts::load(&made).expect("the new take keeps both parts");
+    assert_eq!(kept.parts.len(), 2, "the take keeps every part");
+    assert_eq!(kept.parts[1].samples, parts.parts[1].samples, "the second part is untouched");
+    let new_len = wav_samples(&made);
+    let delta = new_len as f64 - old_len as f64;
+    assert_eq!(kept.parts[1].offset as f64, parts.parts[1].offset as f64 + delta, "the second part moves by the change");
+    assert_eq!(kept.total_samples(), new_len, "the manifest follows the rebuilt take");
+    assert_ne!(delta, 0.0, "the fake take has another length");
+
+    // The word after the new part moves by the change.
+    let words = &rig.rt.state.voice.project.as_ref().unwrap().paragraphs[0].takes.last().unwrap().words;
+    let moved = 0.6 + delta / 24_000.0;
+    assert!(
+        words.iter().any(|w| w.text == "tutunur" && (w.start - moved).abs() < 1e-6),
+        "the word after the part moves to {moved}: {words:?}"
+    );
 }
 
 #[test]
