@@ -18,7 +18,8 @@ use jeuvoice_core::script_diff::{DiffOp, script_diff, script_word_for};
 use jeuvoice_core::splice::{plan_splice, timeline};
 use jeuvoice_core::subtitles::to_srt;
 use jeuvoice_core::transcript::{Transcript, Word, word_stretch};
-use crate::services::engine_api::{EngineApi, JobId};
+use jeuvoice_omnivoice::inpaint::{PAD_S, TimedWord, pick_span, take_frames};
+use crate::services::engine_api::{EngineApi, InpaintSpec, JobId};
 use jeuvoice_whisper::{TranscribeOptions, Transcriber};
 use rune::{FileDialogOptions, TextEdit, Tx, Waker};
 
@@ -37,6 +38,10 @@ pub const VOICE_SUPPORTED: bool = true;
 
 /// Project audio lives here, relative to the project folder.
 const TAKE_PREFIX: &str = "audio";
+
+/// The takes of one "Redo word" run. One seed gave two other words in the prototype, so the
+/// user picks by ear from four.
+const INPAINT_TAKES: usize = 4;
 
 /// At most this many projects in the recent list.
 pub(crate) const RECENT_MAX: usize = 8;
@@ -149,7 +154,9 @@ pub struct VoiceTimeline {
 enum VoiceEvent {
     Progress(String),
     Done(Box<VoiceDone>),
-    TakesDone { takes: Vec<(usize, Take)>, stretch: Option<String> },
+    /// `full` says the takes are full paragraphs from the inpaint path: "Use this take" then
+    /// replaces the paragraph's take, with no splice.
+    TakesDone { takes: Vec<(usize, Take)>, stretch: Option<String>, full: bool },
     Failed(String),
     /// The user stopped the render. The parts finished before the stop stay on disk.
     Stopped,
@@ -199,6 +206,26 @@ impl StretchSession {
     }
 }
 
+/// One word to render again on the inpaint path, with the audio it comes from.
+///
+/// The take is the paragraph's take WAV. Its tokens cover the wave without the 0.1 s pad on
+/// each side, so the span frames count from there.
+pub struct InpaintPlan {
+    pub para: usize,
+    pub take: PathBuf,
+    /// The tokens of the take, when a file next to the WAV has them.
+    pub tokens: Option<PathBuf>,
+    /// The frames of the take to render again.
+    pub span: (usize, usize),
+    /// The new length of the span, from the Turkish length rule with consonants.
+    pub new_frames: usize,
+    /// The span runs to the end of the take: add the silence tail.
+    pub tail: bool,
+    /// The paragraph region the result replaces. An inpaint result is a full part, so the
+    /// region is the whole take.
+    pub region: (f64, f64),
+}
+
 /// What the Voice tab runs on.
 pub struct VoiceDeps {
     pub transcriber: Arc<dyn Transcriber>,
@@ -243,6 +270,9 @@ pub struct VoiceTab {
     pub fix_word: Option<FixWord>,
     /// The scored takes of the last "Fix stretch" run.
     pub stretch: Option<StretchSession>,
+    /// The paragraph whose last takes are full inpaint results. "Use this take" then replaces
+    /// the paragraph's take instead of splicing a region.
+    pub full_take: Option<usize>,
     pub term_suggest: Option<usize>,
     pub advanced_open: bool,
     pub adv_guidance: TextEdit,
@@ -301,6 +331,7 @@ impl VoiceTab {
             retake_regions: Vec::new(),
             fix_word: None,
             stretch: None,
+            full_take: None,
             term_suggest: None,
             advanced_open: false,
             adv_guidance: TextEdit::new(""),
@@ -710,12 +741,34 @@ impl VoiceTab {
     }
 
     /// Use the picked take: splice it over its region and remember undo.
+    ///
+    /// A take from the inpaint path is a full paragraph: it becomes the paragraph's take, with
+    /// no splice, and its words replace the paragraph's words.
     pub fn use_take(&mut self) {
         let (Some(para_idx), Some(take_id)) = (self.active_para.or(self.retake_regions.first().map(|&(p, _)| p)), self.picked_take) else {
             self.notice = Some(crate::i18n::tr!("Pick a take first.", "Önce bir çekim seçin.").into());
             return;
         };
         let Some(mut project) = self.project.clone() else { return };
+        if self.full_take == Some(para_idx) {
+            let Some(para_no) = project.paragraphs.iter().position(|p| p.index == para_idx) else { return };
+            let Some(pos) = project.paragraphs[para_no].takes.iter().position(|t| t.id == take_id) else {
+                self.notice = Some(crate::i18n::tr!("Pick a take first.", "Önce bir çekim seçin.").into());
+                return;
+            };
+            let words = project.paragraphs[para_no].takes[pos].words.clone();
+            self.history.push(project.clone());
+            let para = &mut project.paragraphs[para_no];
+            // One decode, one wave: the take replaces the part, so the old splices go.
+            para.base_take = pos;
+            para.splices.clear();
+            para.words = words;
+            self.project = Some(project);
+            self.rebuild_timeline();
+            self.save_project_async();
+            self.status = VoiceStatus::Ready;
+            return;
+        }
         let Some(region) = self.retake_regions.iter().find(|&&(p, _)| p == para_idx).map(|&(_, r)| r) else {
             self.notice = Some(crate::i18n::tr!("Retake first.", "Önce yeniden çekin.").into());
             return;
@@ -807,6 +860,10 @@ impl VoiceTab {
     }
 
     /// Render six takes of the word's paragraph and score the word in each one.
+    ///
+    /// The inpaint path does the same work in place when it can: four takes of the word's span
+    /// with every other token of the take kept. The paragraph retake stays the fallback, and
+    /// the notice says why.
     pub fn fix_stretch(
         &mut self,
         engine: &mut EngineService,
@@ -818,10 +875,165 @@ impl VoiceTab {
         let Some(word) = self.timeline.as_ref().and_then(|t| t.words.get(fix.index)).cloned() else { return };
         // The score compares the script word with what Whisper hears in each take.
         let key = script_word_at(&project, fix.index).unwrap_or_else(|| word.text.clone());
-        let Some((para, region)) = self.word_region(&word) else { return };
-        self.retake_regions = vec![(para, region)];
+        match self.inpaint_plan(fix.index) {
+            Ok(plan) => self.start_inpaint(engine, settings, store, force_cpu, plan, key, INPAINT_TAKES),
+            Err(why) => {
+                let Some((para, region)) = self.word_region(&word) else { return };
+                self.retake_regions = vec![(para, region)];
+                self.stretch = None;
+                self.full_take = None;
+                self.notice = Some(why);
+                self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone(), 6, Some(key));
+            }
+        }
+    }
+
+    /// "Redo word": render the word's span again on the inpaint path.
+    ///
+    /// Every other token of the take stays as it was, so the take keeps its other words. Four
+    /// seeds come back scored, and the best one is picked for "Use this take".
+    pub fn redo_word(
+        &mut self,
+        engine: &mut EngineService,
+        settings: &Settings,
+        store: Arc<dyn TokenStore>,
+        force_cpu: bool,
+    ) {
+        let (Some(fix), Some(project)) = (self.fix_word.take(), self.project.clone()) else { return };
+        let Some(word) = self.timeline.as_ref().and_then(|t| t.words.get(fix.index)).cloned() else { return };
+        let key = script_word_at(&project, fix.index).unwrap_or_else(|| word.text.clone());
+        match self.inpaint_plan(fix.index) {
+            Ok(plan) => self.start_inpaint(engine, settings, store, force_cpu, plan, key, INPAINT_TAKES),
+            Err(why) => self.notice = Some(why),
+        }
+    }
+
+    /// The inpaint plan of timeline word `i`: the span words, the frame span and the take WAV.
+    ///
+    /// The plan fails in plain words when the timeline has no take or no word times, so the
+    /// caller can fall back to the paragraph retake.
+    pub fn inpaint_plan(&self, i: usize) -> Result<InpaintPlan, String> {
+        let project = self.project.as_ref().ok_or_else(|| crate::i18n::tr!("Open a project first.", "Önce bir proje açın.").to_string())?;
+        let (para_no, local) = para_word_at(project, i).ok_or_else(|| {
+            crate::i18n::tr!("Click a word in the timeline first.", "Önce zaman çizelgesinde bir sözcüğe tıklayın.").to_string()
+        })?;
+        let para = project.paragraphs.iter().find(|p| p.index == para_no).ok_or_else(|| {
+            crate::i18n::tr!("The paragraph of the word is not in the project.", "Sözcüğün paragrafı projede yok.").to_string()
+        })?;
+        let take = para.takes.get(para.base_take).ok_or_else(|| {
+            crate::i18n::tr!(
+                "This paragraph has no take to fix a word in. Generate first.",
+                "Bu paragrafta düzeltilecek çekim yok. Önce üretin."
+            )
+            .to_string()
+        })?;
+        let path = self.deps.projects_dir.join(&project.name).join(TAKE_PREFIX).join(&take.file);
+        let audio = audio::decode(&path).map_err(|e| crate::core_text::audio_error(&e))?;
+        if audio.rate != 24_000 {
+            return Err(crate::i18n::tr!(
+                "The take is not a 24 kHz render, so a word cannot be fixed in place.",
+                "Çekim 24 kHz değil, bu yüzden sözcük yerinde düzeltilemez."
+            )
+            .to_string());
+        }
+        let frames = take_frames(audio.samples.len());
+        if frames == 0 {
+            return Err(crate::i18n::tr!("The take is too short to fix one word.", "Çekim tek sözcüğü düzeltmek için çok kısa.").to_string());
+        }
+        let words: Vec<TimedWord> = para.words.iter().map(|w| TimedWord { text: w.text.clone(), start: w.start, end: w.end }).collect();
+        let pick = pick_span(&words, local, frames, PAD_S).ok_or_else(|| {
+            crate::i18n::tr!(
+                "The word has no time in the take. Transcribe it again.",
+                "Sözcüğün çekimde zamanı yok. Yeniden yazıya dökün."
+            )
+            .to_string()
+        })?;
+        let tokens = path.with_extension("tokens");
+        let seconds = audio.samples.len() as f64 / f64::from(audio.rate.max(1));
+        Ok(InpaintPlan {
+            para: para_no,
+            take: path,
+            tokens: tokens.is_file().then_some(tokens),
+            span: (pick.frames.start, pick.frames.end),
+            new_frames: pick.new_frames,
+            tail: pick.tail,
+            region: (0.0, seconds),
+        })
+    }
+
+    /// Start `count` inpaint takes of `plan`, scored on `word`.
+    ///
+    /// The setup is the retake setup: the encoder goes first, then the model. The engine takes
+    /// the take's tokens and renders only the span.
+    #[allow(clippy::too_many_arguments)]
+    fn start_inpaint(
+        &mut self,
+        engine: &mut EngineService,
+        settings: &Settings,
+        store: Arc<dyn TokenStore>,
+        force_cpu: bool,
+        plan: InpaintPlan,
+        word: String,
+        count: usize,
+    ) {
+        let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
+            self.status = VoiceStatus::StartingEngine;
+            self.pending_generate = true;
+            return;
+        };
+        let Some(project) = self.project.clone() else { return };
+        let wanted = jeuvoice_core::preset::canonical_preset_name(&project.preset);
+        let Some(preset) = self.presets.iter().find(|p| p.name == wanted).cloned().or_else(|| {
+            self.presets.iter().find(|p| p.name == self.preset_name).cloned()
+        }) else {
+            self.status = VoiceStatus::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
+            return;
+        };
+        let preset_dir = self.deps.presets_dir.join(&preset.name);
+        let ref_audio = preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        let ref_prompt = preset.ref_prompt.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        let mut project = project;
+        if let Err(e) = self.read_advanced(&mut project) {
+            self.notice = Some(e);
+            return;
+        }
+        self.project = Some(project.clone());
+        self.save_project_async();
+        let transcriber = self.deps.transcriber.clone();
+        let projects_dir = self.deps.projects_dir.clone();
+        let language = settings.whisper_language.clone();
+        let use_gpu = settings.use_gpu && !force_cpu;
+        let worker_settings = settings.clone();
+        let (events_tx, wake) = (self.events_tx.clone(), self.waker.clone());
+        let say = move |e: VoiceEvent| {
+            let _ = events_tx.send(e);
+            wake();
+        };
+        self.status = VoiceStatus::Working(crate::i18n::tr!("Redoing the word…", "Sözcük yeniden üretiliyor…").into());
+        self.active_para = Some(plan.para);
+        // The result replaces the whole part, so the region is the whole take.
+        self.retake_regions = vec![(plan.para, plan.region)];
         self.stretch = None;
-        self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone(), 6, Some(key));
+        self.full_take = None;
+        std::thread::spawn(move || {
+            run_inpaint_takes(
+                api,
+                transcriber,
+                preset,
+                store,
+                worker_settings,
+                ref_audio,
+                ref_prompt,
+                project,
+                projects_dir,
+                plan,
+                language,
+                use_gpu,
+                count,
+                word,
+                say,
+            );
+        });
     }
 
     /// Click a word: play from it, and offer the English-terms hint for foreign words.
@@ -1086,7 +1298,7 @@ impl VoiceTab {
                     self.sync_advanced_fields();
                     self.save_project_async();
                 }
-                VoiceEvent::TakesDone { takes, stretch } => {
+                VoiceEvent::TakesDone { takes, stretch, full } => {
                     let mut project = match self.project.clone() {
                         Some(p) => p,
                         None => continue,
@@ -1101,6 +1313,9 @@ impl VoiceTab {
                     self.project = Some(project);
                     self.save_project_async();
                     self.status = VoiceStatus::Ready;
+                    if full {
+                        self.full_take = takes.first().map(|&(p, _)| p);
+                    }
                     if let Some(word) = stretch {
                         let para = takes.first().map(|&(p, _)| p).unwrap_or(0);
                         // "Try 3 more" adds to the session; a new word starts an empty one.
@@ -1192,6 +1407,17 @@ fn script_word_at(project: &Project, mut i: usize) -> Option<String> {
         if i < para.words.len() {
             let heard = Transcript { language: String::new(), words: para.words.clone() };
             return script_word_for(&para.text, &heard, i);
+        }
+        i -= para.words.len();
+    }
+    None
+}
+
+/// The paragraph and the word inside it for timeline word `i`, like [`script_word_at`].
+fn para_word_at(project: &Project, mut i: usize) -> Option<(usize, usize)> {
+    for para in &project.paragraphs {
+        if i < para.words.len() {
+            return Some((para.index, i));
         }
         i -= para.words.len();
     }
@@ -1480,7 +1706,7 @@ fn run_retakes(
                 JobEnd::Done => {}
                 JobEnd::Cancelled => {
                     if !done.is_empty() {
-                        say(VoiceEvent::TakesDone { takes: done, stretch: stretch.clone() });
+                        say(VoiceEvent::TakesDone { takes: done, stretch: stretch.clone(), full: false });
                     }
                     return say(VoiceEvent::Stopped);
                 }
@@ -1550,13 +1776,173 @@ fn run_retakes(
         return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
     }
     let _ = std::fs::remove_dir_all(dir.join(TAKE_PREFIX).join(".parts"));
-    say(VoiceEvent::TakesDone { takes: done, stretch });
+    say(VoiceEvent::TakesDone { takes: done, stretch, full: false });
+}
+
+/// The inpaint worker: one inpaint job per seed, one full take each, scored on `word`.
+///
+/// The take is the paragraph's take WAV, and the engine renders only the span again. The
+/// result is a full part, so the take file is that one wave with no join and no splice.
+#[allow(clippy::too_many_arguments)]
+fn run_inpaint_takes(
+    api: Arc<dyn EngineApi>,
+    transcriber: Arc<dyn Transcriber>,
+    preset: Preset,
+    store: Arc<dyn TokenStore>,
+    settings: Settings,
+    ref_audio: Option<String>,
+    ref_prompt: Option<String>,
+    project: Project,
+    projects_dir: PathBuf,
+    plan: InpaintPlan,
+    language: String,
+    use_gpu: bool,
+    count: usize,
+    word: String,
+    say: impl Fn(VoiceEvent) + Send + 'static,
+) {
+    let fail = |e: String| say(VoiceEvent::Failed(e));
+    say(VoiceEvent::Progress(crate::i18n::tr!("Preparing the voice model…", "Ses modeli hazırlanıyor…").into()));
+    // The encoder and the main model share the card. The engine asks for the encoder again only
+    // when the take has no token file.
+    if let Err(e) = crate::services::clone_prompt::release() {
+        return fail(e);
+    }
+    let adapter_dir = match resolved_adapter(&api, &preset, &settings, store.as_ref()) {
+        Ok(dir) => dir,
+        Err(e) => return fail(e),
+    };
+    say(VoiceEvent::Progress(crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into()));
+    let load = match api.load(&preset.model.base, adapter_dir.as_deref(), "auto") {
+        Ok(job) => job,
+        Err(e) => return fail(e.to_string()),
+    };
+    if wait_job(&api, &load, Duration::from_secs(600)) != JobEnd::Done {
+        return fail(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
+    }
+    let audio_dir = projects_dir.join(&project.name).join(TAKE_PREFIX);
+    if std::fs::create_dir_all(&audio_dir).is_err() {
+        return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
+    }
+    let ov = project.render.overrides.get(&plan.para).cloned().unwrap_or_default();
+    let mut next_id = project.paragraphs.iter().flat_map(|p| p.takes.iter().map(|t| t.id)).max().unwrap_or(0) + 1;
+    let mut done: Vec<(usize, Take)> = Vec::new();
+    for _ in 0..count {
+        let take_id = next_id;
+        next_id += 1;
+        let base = ov.seed.unwrap_or_else(|| project.render.base_seed + 1000 * take_id as u64);
+        let mut wire = match serde_json::from_value::<crate::services::engine_api::Preset>(
+            jeuvoice_core::preset::to_engine_json(&preset, None, None),
+        ) {
+            Ok(w) => w,
+            Err(_) => {
+                return fail(crate::i18n::tr!(
+                    "The preset is broken. Make it again in the preset editor.",
+                    "Hazır ayar bozuk. Hazır ayar düzenleyicide yeniden oluşturun."
+                )
+                .into());
+            }
+        };
+        wire.guidance = ov.guidance.unwrap_or(project.render.guidance);
+        wire.tr_rule = project.render.tr_rule;
+        wire.ref_audio = ref_audio.clone();
+        wire.ref_prompt = ref_prompt.clone();
+        wire.ref_text = preset.ref_text.clone();
+        let req = crate::services::engine_api::RenderRequest {
+            script: project.script.clone(),
+            paragraphs: Some(vec![plan.para]),
+            preset: wire,
+            terms: project.terms.clone(),
+            base_seed: base,
+            part_overrides: Default::default(),
+            out_dir: PathBuf::from(
+                projects_dir.join(&project.name).join(TAKE_PREFIX).join(".parts").to_string_lossy().into_owned(),
+            ),
+        };
+        let spec = InpaintSpec {
+            take_wav: plan.take.clone(),
+            tokens_file: plan.tokens.clone(),
+            span: plan.span,
+            new_frames: plan.new_frames,
+            tail: plan.tail,
+        };
+        say(VoiceEvent::Progress(crate::i18n::trf!("Take {take_id}…", "Çekim {take_id}…")));
+        let job = match api.inpaint(&req, &spec) {
+            Ok(job) => job,
+            Err(e) => return fail(e.to_string()),
+        };
+        match wait_job(&api, &job, Duration::from_secs(1800)) {
+            JobEnd::Done => {}
+            JobEnd::Cancelled => {
+                if !done.is_empty() {
+                    say(VoiceEvent::TakesDone { takes: done, stretch: Some(word.clone()), full: true });
+                }
+                return say(VoiceEvent::Stopped);
+            }
+            JobEnd::Failed => {
+                return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+            }
+        }
+        let result = match api.job(&job).ok().and_then(|s| s.render_result()) {
+            Some(r) => r,
+            None => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
+        };
+        let Some(part) = result.parts.iter().find(|pt| pt.paragraph == plan.para) else {
+            return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+        };
+        let mut samples = Vec::new();
+        match hound::WavReader::open(&part.file) {
+            Ok(mut reader) => samples.extend(reader.samples::<i16>().filter_map(|s| s.ok()).map(|s| s as f32 / i16::MAX as f32)),
+            Err(_) => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
+        }
+        let file = format!("p{:02}_t{take_id}.wav", plan.para);
+        if write_wav_16(&audio_dir.join(&file), &Audio { samples, rate: 24_000 }).is_err() {
+            return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
+        }
+        // The tokens of the take sit next to its WAV, so the next redo of it starts from the
+        // exact audio instead of a re-encode.
+        if let Some(tokens) = &part.tokens_file {
+            let _ = std::fs::copy(tokens, audio_dir.join(format!("p{:02}_t{take_id}.tokens", plan.para)));
+        }
+        let path = audio_dir.join(&file);
+        let data = match audio::decode(&path) {
+            Ok(a) => audio::to_whisper(&a),
+            Err(e) => return fail(crate::core_text::audio_error(&e)),
+        };
+        let opts = TranscribeOptions { language: language.clone(), use_gpu };
+        let words = match transcriber.transcribe(&data, &opts, &mut |_| {}) {
+            Ok(t) => t.words,
+            Err(e) => return fail(e.to_string()),
+        };
+        done.push((
+            plan.para,
+            Take {
+                id: take_id,
+                seed: base,
+                guidance: ov.guidance.unwrap_or(project.render.guidance),
+                parts: vec![jeuvoice_core::project::TakePart {
+                    index: part.index,
+                    file: part.file.clone(),
+                    language: part.language.clone(),
+                    text: part.text.clone(),
+                    audio_s: part.audio_s,
+                }],
+                file,
+                words,
+            },
+        ));
+    }
+    let dir = projects_dir.join(&project.name);
+    if jeuvoice_core::project::save(&project, &dir).is_err() {
+        return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
+    }
+    let _ = std::fs::remove_dir_all(dir.join(TAKE_PREFIX).join(".parts"));
+    say(VoiceEvent::TakesDone { takes: done, stretch: Some(word), full: true });
 }
 
 /// How a waited engine job ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum JobEnd {
-    Done,
+pub(crate) enum JobEnd {    Done,
     Cancelled,
     Failed,
 }

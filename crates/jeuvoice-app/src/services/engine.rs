@@ -68,6 +68,9 @@ impl EngineApi for NoVoice {
     fn render(&self, _req: &RenderRequest) -> Result<JobId, EngineError> {
         self.fail()
     }
+    fn inpaint(&self, _req: &RenderRequest, _spec: &crate::services::engine_api::InpaintSpec) -> Result<JobId, EngineError> {
+        self.fail()
+    }
     fn job(&self, _id: &JobId) -> Result<JobStatus, EngineError> {
         self.fail()
     }

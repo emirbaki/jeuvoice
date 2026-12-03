@@ -131,6 +131,28 @@ pub struct PartResult {
     pub guidance: f32,
     pub file: String,
     pub audio_s: f32,
+    /// The `part_<index>.tokens` file next to the part WAV, when the render kept the tokens.
+    /// An inpaint decode starts from them.
+    #[serde(default)]
+    pub tokens_file: Option<String>,
+}
+
+/// One span of a take to render again: the inpaint path of the app.
+///
+/// The span is a frame range of the take's audio tokens, which cover the take without the
+/// 0.1 s pad on each side. Every token outside the span stays as it was.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InpaintSpec {
+    /// The take WAV that holds the word. The engine encodes it when `tokens_file` is `None`.
+    pub take_wav: std::path::PathBuf,
+    /// The tokens of the take, when a file has them (`part_<index>.tokens` next to the WAV).
+    pub tokens_file: Option<std::path::PathBuf>,
+    /// The first and last-plus-one frames of the span.
+    pub span: (usize, usize),
+    /// The new length of the span, from the Turkish length rule with consonants.
+    pub new_frames: usize,
+    /// The span runs to the end of the take: add the silence tail.
+    pub tail: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -203,6 +225,16 @@ pub trait EngineApi: Send + Sync {
     fn load(&self, model: &str, adapter_dir: Option<&str>, device: &str) -> Result<JobId, EngineError>;
     fn unload(&self) -> Result<(), EngineError>;
     fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError>;
+    /// Render one span of a take again and keep every other token (handoff 2026-12-04).
+    ///
+    /// The job answers a [`RenderResult`] with the one part of the take, so the app writes and
+    /// transcribes it as it does a retake. An engine without the inpaint path says so in plain
+    /// words, and the app falls back to the paragraph retake.
+    fn inpaint(&self, _req: &RenderRequest, _spec: &InpaintSpec) -> Result<JobId, EngineError> {
+        Err(EngineError::Failed(
+            crate::i18n::tr!("This engine cannot redo one word.", "Bu motor tek sözcüğü yeniden üretemez.").into(),
+        ))
+    }
     fn job(&self, id: &JobId) -> Result<JobStatus, EngineError>;
     /// Stop a job. No tab has a cancel button yet, so only the tests call it.
     #[allow(dead_code)]
@@ -314,6 +346,7 @@ impl EngineApi for FakeEngineApi {
                 guidance: req.preset.guidance,
                 file: file.to_string_lossy().into_owned(),
                 audio_s: secs,
+                tokens_file: None,
             });
         }
         let id = format!("job-{}", self.jobs.lock().unwrap().len() + 1);
@@ -326,6 +359,14 @@ impl EngineApi for FakeEngineApi {
             error: None,
         });
         Ok(id)
+    }
+
+    /// The inpaint path of the fake: one silent part, as a render of the paragraph writes it.
+    fn inpaint(&self, req: &RenderRequest, spec: &InpaintSpec) -> Result<JobId, EngineError> {
+        if !spec.take_wav.exists() {
+            return Err(EngineError::Failed("The take file is not there.".into()));
+        }
+        self.render(req)
     }
 
     fn job(&self, id: &JobId) -> Result<JobStatus, EngineError> {

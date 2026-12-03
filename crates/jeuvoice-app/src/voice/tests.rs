@@ -88,6 +88,8 @@ struct SpyReq {
     paragraphs: Option<Vec<usize>>,
     tr_rule: bool,
     tr_rate: Option<f32>,
+    /// `(span start, span end, new frames, tail)` for an inpaint job, `None` for a render.
+    inpaint: Option<(usize, usize, usize, bool)>,
 }
 
 impl EngineApi for Spy {
@@ -109,8 +111,26 @@ impl EngineApi for Spy {
             paragraphs: req.paragraphs.clone(),
             tr_rule: req.preset.tr_rule,
             tr_rate: req.preset.tr_rate,
+            inpaint: None,
         });
         self.inner.render(req)
+    }
+    fn inpaint(
+        &self,
+        req: &RenderRequest,
+        spec: &crate::services::engine_api::InpaintSpec,
+    ) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.seen.lock().unwrap().push(SpyReq {
+            base_seed: req.base_seed,
+            guidance: req.preset.guidance,
+            respell: req.terms.respell.clone(),
+            ref_audio: req.preset.ref_audio.clone(),
+            paragraphs: req.paragraphs.clone(),
+            tr_rule: req.preset.tr_rule,
+            tr_rate: req.preset.tr_rate,
+            inpaint: Some((spec.span.0, spec.span.1, spec.new_frames, spec.tail)),
+        });
+        self.inner.inpaint(req, spec)
     }
     fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
         self.inner.job(id)
@@ -753,8 +773,8 @@ fn advanced_guidance_reaches_the_next_render() {
 }
 
 #[test]
-fn fix_stretch_scores_six_new_takes_and_picks_the_shortest() {
-    // Call 0 is the Generate transcript; calls 1 to 6 are the stretch takes. The word spans
+fn fix_stretch_uses_the_inpaint_path_and_picks_the_shortest() {
+    // Call 0 is the Generate transcript; calls 1 to 4 are the inpaint takes. The word spans
     // match the app's Whisper on the fixture: 0.12 s is 0.040 s/syllable (good), 0.5 s is long.
     let ear = Arc::new(StretchEar::new(vec![
         Some(0.3),
@@ -778,16 +798,16 @@ fn fix_stretch_scores_six_new_takes_and_picks_the_shortest() {
     rig.rt.frame(1.0 / 60.0);
     assert!(rig.on_screen("voice-fix-stretch"), "the stretch action sits next to Retake word");
     rig.tap("voice-fix-stretch");
-    rig.until("six stretch takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 7)
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
     });
 
-    let jobs: Vec<_> = spy.seen.lock().unwrap().iter().filter(|r| r.base_seed >= 2000).cloned().collect();
-    assert_eq!(jobs.len(), 6, "six takes, one seed each");
-    assert!(jobs.iter().all(|r| r.tr_rule), "the Turkish rule is on by default");
+    let jobs = inpaint_jobs(&spy);
+    assert_eq!(jobs.len(), 4, "a word fix renders four seeds in place");
+    assert!(jobs.iter().all(|&(_, (start, end, _, _))| start < end), "every job has a span");
 
     let st = rig.rt.state.voice.stretch.as_ref().expect("a stretch session");
-    assert_eq!(st.scores.len(), 6);
+    assert_eq!(st.scores.len(), 4);
     assert_eq!(st.word, "damara");
     let shortest = st.best().expect("a best take");
     let score = st.score(shortest).flatten().expect("the best take has a score");
@@ -814,13 +834,14 @@ fn fix_stretch_scores_six_new_takes_and_picks_the_shortest() {
         "a take over the threshold carries the warning"
     );
 
-    // Three more takes join the same session and re-sort it.
+    // Three more takes join the same session and re-sort it. "+ Try 3 more" keeps the old
+    // paragraph retake path, so these are whole-paragraph takes.
     rig.tap("voice-try-more");
     rig.until("three more stretch takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 10)
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 8)
     });
     let st = rig.rt.state.voice.stretch.as_ref().expect("the session grows");
-    assert_eq!(st.scores.len(), 9);
+    assert_eq!(st.scores.len(), 7);
     assert!(st.best().is_some());
 }
 
@@ -844,7 +865,7 @@ fn fix_stretch_says_when_the_word_is_missing() {
     rig.rt.frame(1.0 / 60.0);
     rig.tap("voice-fix-stretch");
     rig.until("the takes land without the word", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 7)
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
     });
     let st = rig.rt.state.voice.stretch.as_ref().expect("a stretch session");
     assert_eq!(st.best(), None, "no take has the word");
@@ -860,9 +881,120 @@ fn fix_stretch_says_when_the_word_is_missing() {
         .collect();
     assert_eq!(rows.first().map(String::as_str), Some("take-1"), "the list keeps its order");}
 
+/// The inpaint jobs of a spy, in the order the engine saw them.
+fn inpaint_jobs(spy: &Spy) -> Vec<(u64, (usize, usize, usize, bool))> {
+    spy.seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r.inpaint.map(|shape| (r.base_seed, shape)))
+        .collect()
+}
+
 #[test]
-fn the_advanced_switch_turns_the_turkish_rule_off() {
+fn redo_word_renders_four_inpaint_takes_and_picks_the_best() {
+    // Call 0 is the Generate transcript; calls 1 to 4 are the four inpaint takes.
+    let ear = Arc::new(StretchEar::new(vec![Some(0.3), Some(0.5), Some(0.12), Some(0.5), Some(0.12)]));
     let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    assert!(rig.on_screen("voice-redo-word"), "the redo action sits next to Fix stretch");
+    rig.tap("voice-redo-word");
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+
+    let jobs = inpaint_jobs(&spy);
+    assert_eq!(jobs.len(), 4, "four seeds, four inpaint jobs");
+    assert!(jobs.iter().all(|&(_, (start, end, _, _))| start < end && start == 0), "the span holds the click");
+    let span_text = "çenesiyle damara tutunur";
+    let want_frames = jeuvoice_omnivoice::duration::estimate_frames_tr_consonants(span_text);
+    assert!(
+        jobs.iter().all(|&(_, (_, _, frames, _))| frames == want_frames),
+        "the new span uses the consonant rule: {jobs:?}"
+    );
+    assert!(jobs.iter().all(|&(_, (_, _, _, tail))| !tail), "a middle word needs no tail");
+    assert!(jobs.windows(2).all(|w| w[0].0 != w[1].0), "each take has its own seed");
+
+    let st = rig.rt.state.voice.stretch.as_ref().expect("a scored session");
+    assert_eq!(st.word, "damara");
+    assert_eq!(st.scores.len(), 4, "every inpaint take is scored");
+    let best = st.best().expect("a best take");
+    let score = st.score(best).flatten().expect("the best take has a score");
+    assert!(score < jeuvoice_core::transcript::STRETCH_WARN, "the short take scores {score}");
+    assert_eq!(rig.rt.state.voice.picked_take, Some(best), "the best take is picked");
+    assert_eq!(rig.rt.state.voice.full_take, Some(0), "the takes are full paragraphs");
+
+    // The list puts the shortest take first.
+    let rows: Vec<String> = rig
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .filter(|k| k.starts_with("take-") && !k.starts_with("take-score-"))
+        .collect();
+    assert_eq!(rows.first(), Some(&format!("take-{best}")));
+
+    // An inpaint take replaces the paragraph, with no splice.
+    rig.tap("voice-use-take");
+    let para = &rig.rt.state.voice.project.as_ref().unwrap().paragraphs[0];
+    assert!(para.splices.is_empty(), "a full part needs no splice");
+    assert_eq!(para.takes[para.base_take].id, best, "the best take becomes the paragraph's take");
+}
+
+#[test]
+fn redo_word_at_the_last_word_adds_the_tail() {
+    let ear = Arc::new(StretchEar::new(vec![Some(0.3), Some(0.3), Some(0.3), Some(0.3), Some(0.3)]));
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| s.voice.fix_word(2));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+    let jobs = inpaint_jobs(&spy);
+    assert_eq!(jobs.len(), 4);
+    assert!(jobs.iter().all(|&(_, (_, _, _, tail))| tail), "the last word takes the silence tail");
+    let (_, (_, _, frames, _)) = jobs[0];
+    assert_eq!(frames, jeuvoice_omnivoice::duration::estimate_frames_tr_consonants("çenesiyle damara tutunur"));
+}
+
+#[test]
+fn fix_stretch_falls_back_to_the_paragraph_retake_with_a_reason() {
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(StretchEar::new(vec![Some(0.3)])));
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    // A paragraph with no take cannot be inpainted: the old path must take over.
+    rig.rt.update(|s, _| s.voice.project.as_mut().unwrap().paragraphs[0].takes.clear());
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-fix-stretch");
+    rig.until("six paragraph retakes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 6)
+    });
+    assert!(inpaint_jobs(&spy).is_empty(), "the fallback renders whole paragraphs");
+    let jobs: Vec<_> = spy.seen.lock().unwrap().iter().filter(|r| r.inpaint.is_none() && r.base_seed >= 1000).cloned().collect();
+    assert_eq!(jobs.len(), 6, "six takes, one seed each");
+    let notice = rig.rt.state.voice.notice.clone().unwrap_or_default();
+    assert!(!notice.is_empty(), "the app says why the word was not fixed in place");
+}
+
+#[test]
+fn the_advanced_switch_turns_the_turkish_rule_off() {    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
     let mut rig = Rig::with_all(spy.clone(), Arc::new(Spanning));
     rig.paste_script("Birinci paragraf burada bitiyor.");
     rig.tap("voice-generate");

@@ -386,6 +386,13 @@ fn fix_panel(s: &App) -> El {
                     let (engine, voice) = (&mut s.transcribe, &mut s.voice);
                     voice.fix_stretch(engine.engine_mut(), &settings, store, cpu)
                 }))
+                .child(button("voice-redo-word", tr!("Redo word", "Kelimeyi yeniden üret"), !s.voices.is_busy(), |s, _| {
+                    let store = s.token_store();
+                    let settings = s.settings.clone();
+                    let cpu = false;
+                    let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+                    voice.redo_word(engine.engine_mut(), &settings, store, cpu)
+                }))
                 .child(button("voice-fix-cancel", tr!("Cancel", "İptal"), true, |s, _| s.voice.cancel_fix())),
         )
 }
