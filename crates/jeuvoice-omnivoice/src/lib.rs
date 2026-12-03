@@ -14,6 +14,7 @@ pub mod config;
 pub mod decode;
 pub mod duration;mod duration_table;
 pub mod index;
+pub mod inpaint;
 pub mod inputs;
 pub mod instruct;
 mod lang;

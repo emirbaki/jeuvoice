@@ -13,7 +13,7 @@ use jeuvoice_gpu::Gpu;
 use crate::audio_decode::{decode_wave, post_process};
 use crate::audio_weights::AudioWeights;
 use crate::config::OmniVoiceConfig;
-use crate::decode::{decode, Params, Tokens};
+use crate::decode::{decode, decode_inpaint, Inpaint, Params, Tokens};
 use crate::duration::{TrLength, estimate_frames_for};
 use crate::parts::{seed_for, Part};
 use crate::prompt_file::ClonePrompt;
@@ -22,6 +22,8 @@ use crate::token_file;
 use crate::weights::OmniVoiceWeights;
 use crate::Result;
 use crate::TtsError;
+
+use std::ops::Range;
 
 /// The sample rate of the rendered audio.
 pub const RATE: u32 = 24_000;
@@ -49,6 +51,30 @@ pub struct PartRequest<'a> {
 pub struct PartAudio {
     pub wave: Vec<f32>,
     pub tokens: Option<Tokens>,
+}
+
+/// One inpaint request: render `span` of a take again and keep every other token.
+///
+/// The take's audio tokens are the start of the decode, so the wave of the result is a full
+/// part: the take with the new word in it, not a splice.
+pub struct InpaintRequest<'a> {
+    /// The part text of the take.
+    pub text: &'a str,
+    /// The engine's language name or ISO code; `None` lets the model decide.
+    pub language: Option<&'a str>,
+    /// The style instruction (`preset.instruct`): it changes the style ids of the layout.
+    pub instruct: Option<&'a str>,
+    /// The voice prompt, from `prompt_file::ClonePrompt` or the encoder.
+    pub prompt: Option<&'a ClonePrompt>,
+    pub params: Params,
+    /// The audio tokens of the take, codebook-major `[8, frames]`.
+    pub known: &'a Tokens,
+    /// The frames of the take to render again.
+    pub span: Range<usize>,
+    /// The new length of the span, from the Turkish length rule with consonants.
+    pub new_frames: usize,
+    /// Add the 0.3 s silence tail as fixed right context, and cut its samples from the wave.
+    pub tail: bool,
 }
 
 impl From<Vec<f32>> for PartAudio {
@@ -145,6 +171,63 @@ impl Voice {
     pub fn wave_from_tokens(&self, tokens: &Tokens, ref_rms: Option<f32>) -> Result<Vec<f32>> {
         let wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
         Ok(post_process(&wave, ref_rms))
+    }
+
+    /// Render one span of a take again and keep every other token.
+    ///
+    /// The target of the decode is the left context, the new span (masked), the right context
+    /// and, at a sentence end, the fixed silence tail (`crate::inpaint`, handoff 2026-12-04,
+    /// section 2). The wave is one part from one decode: the take with the new word, not a
+    /// splice. The tokens of the result leave out the tail frames, whose samples the cut
+    /// removed, so a following inpaint starts from audio that exists.
+    pub fn render_inpaint(
+        &self,
+        req: &InpaintRequest,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+    ) -> Result<PartAudio> {
+        let target = crate::inpaint::build_target(req.known, req.span.clone(), req.new_frames, req.tail)?;
+        let codebooks = self.cfg.num_audio_codebook;
+        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
+            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
+            None => (None, &[][..], 0),
+        };
+        let layout = build_layout(
+            &self.bpe,
+            codebooks,
+            self.cfg.audio_mask_id as i32,
+            req.text,
+            ref_text,
+            req.language,
+            req.instruct,
+            prompt_ids,
+            prompt_len,
+            target.len,
+        )?;
+        let input = Inpaint { known: &target.known, span: target.span.clone() };
+        let tokens = decode_inpaint(
+            &self.weights,
+            &self.cfg,
+            &self.gpu,
+            &self.blas,
+            &layout,
+            prompt_len,
+            target.len,
+            &req.params,
+            Some(&input),
+            progress,
+            cancel,
+        )?;
+        // The wave of the target, before the post-process, so the tail samples cut cleanly.
+        let mut wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
+        if target.tail_frames > 0 {
+            let cut = crate::silence::silence_samples().min(wave.len());
+            wave.truncate(wave.len() - cut);
+        }
+        let wave = post_process(&wave, req.prompt.map(|p| p.rms));
+        // The tail frames described samples that are no longer in the wave: leave them out.
+        let tokens = crate::inpaint::strip_tail(&tokens, target.tail_frames);
+        Ok(PartAudio { wave, tokens: Some(tokens) })
     }
 
     /// Tokens and audio in one call.
