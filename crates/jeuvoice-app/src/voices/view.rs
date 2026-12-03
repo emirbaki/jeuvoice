@@ -284,8 +284,8 @@ fn settings_block(s: &App) -> El {
             )
         } else {
             tr!(
-                "tr2 speaks Turkish well, but follows the pitch words less. Use Pitch shift for a lower or higher voice.",
-                "tr2 Türkçeyi iyi okur, ama perde kelimelerini az uygular. Kalın veya ince ses için Perde kaydırmayı kullanın."
+                "tr3 speaks Turkish well, but follows the pitch words less. Use Pitch shift for a lower or higher voice.",
+                "tr3 Türkçeyi iyi okur, ama perde kelimelerini az uygular. Kalın veya ince ses için Perde kaydırmayı kullanın."
             )
         };
         let group = |title: &str| text(title).font(type_::LABEL).color(p.text).pt(space::S1);
@@ -294,7 +294,7 @@ fn settings_block(s: &App) -> El {
             .child(
                 row()
                     .gap(space::S1)
-                    .child(model_chip("voices-model-tr2", tr!("tr2 (Turkish)", "tr2 (Türkçe)"), false))
+                    .child(model_chip("voices-model-tr2", tr!("tr3 (Turkish)", "tr3 (Türkçe)"), false))
                     .child(model_chip("voices-model-base", tr!("Base model", "Temel model"), true)),
             )
             .child(text(model_hint).font(type_::LABEL).color(p.text_secondary).wrap())

@@ -1,7 +1,8 @@
-//! Training data model and the tr2 recipe (pure logic).
+//! Training data model and the shipped recipes (pure logic).
 //!
 //! A [`Recipe`] names the mix a run trains on: sources with weights, the training
-//! settings and the base model. `assets/recipes/tr2.json` rebuilds the mix tr2 used.
+//! settings and the base model. `assets/recipes/tr2.json` rebuilds the mix tr2 used, and
+//! `assets/recipes/tr3.json` adds the narrator folder and the 10,000 steps of tr3.
 
 use serde::{Deserialize, Serialize};
 
