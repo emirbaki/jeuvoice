@@ -149,7 +149,7 @@ fn render_checkpoint(
 ) -> Result<PathBuf, String> {
     // The encoder and the main model share the card.
     crate::services::clone_prompt::release()?;
-    let load = api.load(&preset.model.base, Some(ck_dir), "auto").map_err(|e| e.to_string())?;
+    let load = api.load(&preset.model.base, Some(ck_dir), preset.adapter_strength(), "auto").map_err(|e| e.to_string())?;
     wait_job(api, &load)?;
     let mut wire: crate::services::engine_api::Preset =
         serde_json::from_value(jeuvoice_core::preset::to_engine_json(preset, None, None))

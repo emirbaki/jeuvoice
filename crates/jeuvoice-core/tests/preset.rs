@@ -26,6 +26,8 @@ fn clone_preset() -> Preset {
         speed: 1.0,
         pitch_shift: 0.0,
         variety: 0.0,
+        tr_rate: None,
+        adapter_scale: None,
     }
 }
 
@@ -59,9 +61,59 @@ fn default_preset_matches_the_chosen_sound() {
     assert_eq!(p.kind, PresetKind::Clone);
     assert_eq!(
         p.model.adapter,
+        AdapterRef::HfRepo { repo: "emirbakid/jeuvoice-omnivoice-tr3".into(), subfolder: String::new() }
+    );
+    assert_eq!(p.adapter_scale, Some(1.15), "the strength the user picked by ear for tr3");
+    assert_eq!(p.adapter_strength(), 1.15);
+    assert_eq!((p.guidance, p.pause, p.para_pause, p.num_step, p.speed), (2.5, 0.1, 0.3, 32, 1.0));
+}
+
+/// A preset that names tr2 still loads: the repo and its checkpoint subfolder are plain data.
+#[test]
+fn a_tr2_preset_still_loads() {
+    let mut p = clone_preset();
+    p.adapter_scale = Some(1.0);
+    let json = serde_json::to_value(&p).unwrap();
+    let back: Preset = serde_json::from_value(json).unwrap();
+    assert_eq!(
+        back.model.adapter,
         AdapterRef::HfRepo { repo: "emirbakid/jeuvoice-omnivoice-tr2".into(), subfolder: "checkpoint-6000".into() }
     );
-    assert_eq!((p.guidance, p.pause, p.para_pause, p.num_step, p.speed), (2.5, 0.1, 0.3, 32, 1.0));
+    assert_eq!(back.adapter_strength(), 1.0);
+}
+
+/// An old preset file has no `adapter_scale`: the adapter then applies as trained.
+#[test]
+fn an_old_preset_reads_the_adapter_at_full_strength() {
+    let mut old = serde_json::to_value(default_preset()).unwrap();
+    old.as_object_mut().unwrap().remove("adapter_scale");
+    let parsed: Preset = serde_json::from_value(old).unwrap();
+    assert_eq!(parsed.adapter_scale, None);
+    assert_eq!(parsed.adapter_strength(), 1.0);
+}
+
+/// The shipped Sami asset matches the built-in preset: tr3 at the strength the user picked.
+#[test]
+fn the_shipped_sami_preset_names_tr3_at_1_15() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets/Sami/preset.json");
+    let p: Preset = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(
+        p.model.adapter,
+        AdapterRef::HfRepo { repo: "emirbakid/jeuvoice-omnivoice-tr3".into(), subfolder: String::new() }
+    );
+    assert_eq!(p.adapter_scale, Some(1.15));
+    assert_eq!(p.adapter_strength(), 1.15);
+    assert_eq!(p.name, default_preset().name);
+}
+
+#[test]
+fn the_adapter_scale_round_trips() {
+    let p = Preset { adapter_scale: Some(0.0), ..default_preset() };
+    let json = serde_json::to_value(&p).unwrap();
+    assert_eq!(json["adapter_scale"].as_f64().unwrap(), 0.0);
+    let back: Preset = serde_json::from_value(json).unwrap();
+    assert_eq!(back.adapter_scale, Some(0.0));
+    assert_eq!(back.adapter_strength(), 0.0);
 }
 
 #[test]
@@ -175,4 +227,19 @@ fn the_engine_gets_the_shape_settings() {
     let json = jeuvoice_core::preset::to_engine_json(&p, None, None);
     assert_eq!(json["pitch_shift"], -3.0);
     assert_eq!(json["variety"].as_f64().unwrap() as f32, 0.4);
+}
+
+#[test]
+fn the_tr_rate_round_trips_and_an_old_preset_reads_none() {
+    let p = Preset { tr_rate: Some(8.2), ..default_preset() };
+    let json = serde_json::to_value(&p).unwrap();
+    assert_eq!(json["tr_rate"].as_f64().unwrap() as f32, 8.2);
+    let back: Preset = serde_json::from_value(json).unwrap();
+    assert_eq!(back.tr_rate, Some(8.2));
+    let mut old = serde_json::to_value(default_preset()).unwrap();
+    old.as_object_mut().unwrap().remove("tr_rate");
+    let parsed: Preset = serde_json::from_value(old).unwrap();
+    assert_eq!(parsed.tr_rate, None);
+    let wire = jeuvoice_core::preset::to_engine_json(&p, None, None);
+    assert_eq!(wire["tr_rate"].as_f64().unwrap() as f32, 8.2);
 }

@@ -9,8 +9,8 @@
     "base": "k2-fsa/OmniVoice",
     "adapter": {
       "HfRepo": {
-        "repo": "emirbakid/jeuvoice-omnivoice-tr2",
-        "subfolder": "checkpoint-6000"
+        "repo": "emirbakid/jeuvoice-omnivoice-tr3",
+        "subfolder": ""
       }
     }
   },
@@ -18,5 +18,6 @@
   "pause": 0.1,
   "para_pause": 0.3,
   "num_step": 32,
-  "speed": 1.0
+  "speed": 1.0,
+  "adapter_scale": 1.15
 }

@@ -22,7 +22,8 @@ pub enum PresetKind {
 pub enum AdapterRef {
     /// No adapter: the base model.
     None,
-    /// Download from Hugging Face (`subfolder` inside `repo`).
+    /// Download from Hugging Face. `subfolder` is empty when the adapter files sit at the
+    /// root of the repo, as the tr3 adapter does.
     HfRepo { repo: String, subfolder: String },
     /// A folder on this disk (development).
     Local { dir: String },
@@ -59,6 +60,20 @@ pub struct Preset {
     /// The token sampling temperature: 0 picks the likeliest sound, more gives more variety.
     #[serde(default)]
     pub variety: f32,
+    /// Syllables per second for the Turkish length rule. `None` reads as 7.55.
+    #[serde(default)]
+    pub tr_rate: Option<f32>,
+    /// How much of the adapter to apply: 1.0 is the adapter as trained, 0.0 the base model.
+    /// `None` reads as 1.0, so an old preset file keeps the adapter as trained.
+    #[serde(default)]
+    pub adapter_scale: Option<f32>,
+}
+
+impl Preset {
+    /// The adapter strength this preset renders with: `adapter_scale`, or 1.0 when unset.
+    pub fn adapter_strength(&self) -> f32 {
+        self.adapter_scale.unwrap_or(1.0)
+    }
 }
 
 /// The engine's render fields of a preset, with the reference clip resolved to files.
@@ -71,6 +86,7 @@ pub fn to_engine_json(preset: &Preset, ref_audio: Option<String>, ref_text: Opti
         "speed": preset.speed,
         "pitch_shift": preset.pitch_shift,
         "variety": preset.variety,
+        "tr_rate": preset.tr_rate,
         "instruct": preset.instruct,
         "ref_audio": ref_audio.or_else(|| preset.ref_audio.clone()),
         "ref_text": ref_text.or_else(|| preset.ref_text.clone()),
@@ -80,6 +96,12 @@ pub fn to_engine_json(preset: &Preset, ref_audio: Option<String>, ref_text: Opti
 
 /// The name of the built-in voice. It cannot be deleted.
 pub const BUILTIN_PRESET: &str = "Sami";
+/// The id of the repo that holds the built-in adapter: the tr3 Turkish LoRA (2026-12-02).
+pub const DEFAULT_ADAPTER_REPO: &str = "emirbakid/jeuvoice-omnivoice-tr3";
+/// The adapter files of that repo sit next to `adapter_config.json`, with no subfolder.
+pub const REPO_ROOT: &str = "";
+/// The adapter strength the user picked by ear for tr3 on 2026-12-02: 1.15 beat 1.0 and 1.25.
+pub const DEFAULT_ADAPTER_SCALE: f32 = 1.15;
 /// The name the built-in voice had before. Old projects and installs still use it.
 pub const LEGACY_BUILTIN_PRESET: &str = "ses_0007";
 
@@ -134,7 +156,7 @@ pub fn delete_preset(presets_dir: &Path, name: &str) -> Result<(), PresetDeleteE
     std::fs::remove_dir_all(&folder).map_err(PresetDeleteError::Io)
 }
 
-/// The built-in preset Sami: the user's chosen sound (base + tr2 adapter, reference clip).
+/// The built-in preset Sami: the user's chosen sound (base + tr3 adapter, reference clip).
 pub fn default_preset() -> Preset {
     Preset {
         name: BUILTIN_PRESET.into(),
@@ -146,7 +168,7 @@ pub fn default_preset() -> Preset {
         instruct: None,
         model: ModelRef {
             base: "k2-fsa/OmniVoice".into(),
-            adapter: AdapterRef::HfRepo { repo: "emirbakid/jeuvoice-omnivoice-tr2".into(), subfolder: "checkpoint-6000".into() },
+            adapter: AdapterRef::HfRepo { repo: DEFAULT_ADAPTER_REPO.into(), subfolder: REPO_ROOT.into() },
         },
         guidance: 2.5,
         pause: 0.1,
@@ -155,6 +177,8 @@ pub fn default_preset() -> Preset {
         speed: 1.0,
         pitch_shift: 0.0,
         variety: 0.0,
+        tr_rate: None,
+        adapter_scale: Some(DEFAULT_ADAPTER_SCALE),
     }
 }
 

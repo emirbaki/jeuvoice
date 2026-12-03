@@ -14,14 +14,18 @@ pub mod config;
 pub mod decode;
 pub mod duration;mod duration_table;
 pub mod index;
+pub mod inpaint;
 pub mod inputs;
 pub mod instruct;
+pub mod join;
 mod lang;
 pub mod lora;
 pub mod parts;
 pub mod pitch;
 pub mod prompt_file;
+pub mod silence;
 pub mod text;
+pub mod token_file;
 pub mod trnorm;
 #[cfg(feature = "cuda-kernels")]
 pub mod audio_decode;

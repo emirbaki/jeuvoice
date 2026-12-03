@@ -16,12 +16,14 @@ use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
 use crate::services::engine_api::{
-    EngineApi, EngineError, Health, JobId, JobState, JobStatus, PartResult, RenderRequest, RenderResult,
+    EngineApi, EngineError, Health, InpaintSpec, JobId, JobState, JobStatus, PartResult, RenderRequest, RenderResult,
 };
 use jeuvoice_core::train_prep::{FetchError, Hub, HttpHub, fetch_adapter_with};
-use jeuvoice_omnivoice::decode::{Mode, Params};
+use jeuvoice_omnivoice::decode::{Mode, Params, Tokens};
+use jeuvoice_omnivoice::duration::TrLength;
 use jeuvoice_omnivoice::parts::{Part, plan_parts, seed_for};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
+use jeuvoice_omnivoice::token_file;
 
 use crate::services::card::{self, CardFamily, CardOwner, Family};
 
@@ -65,6 +67,8 @@ pub struct PartJob {
     pub speed: f32,
     /// The preset's pitch shift in semitones. 0 leaves the wave untouched.
     pub pitch: f32,
+    /// The Turkish length rule and its rate. Every other language ignores it.
+    pub tr: TrLength,
 }
 
 /// Why a part stopped.
@@ -76,11 +80,29 @@ pub enum RenderStop {
     Failed(String),
 }
 
+/// One inpaint of a take, as the worker hands it to the voice.
+pub struct InpaintJob {
+    pub text: String,
+    pub language: String,
+    pub instruct: Option<String>,
+    pub params: Params,
+    /// The preset's pitch shift in semitones. 0 leaves the wave untouched.
+    pub pitch: f32,
+    /// The audio tokens of the take.
+    pub known: Tokens,
+    /// The frames of the take to render again.
+    pub span: std::ops::Range<usize>,
+    /// The new length of the span.
+    pub new_frames: usize,
+    /// Add the silence tail at the end of the take, and cut its samples.
+    pub tail: bool,
+}
+
 /// One loaded voice, as the worker sees it. `service::Voice` is the real one, and a test uses
 /// a fake.
 pub trait LocalVoice {
     /// Load the main model and, when given, an adapter.
-    fn load(&mut self, model: &str, adapter: Option<&Path>) -> Result<(), String>;
+    fn load(&mut self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<(), String>;
     /// Build the clone prompt from a reference clip, when the preset has no prompt file.
     fn prompt_from_clip(&mut self, clip: &Path, text: &str) -> Result<ClonePrompt, String>;
     /// Render one short text once and throw it away. The default does nothing, so a fake and a
@@ -96,14 +118,50 @@ pub trait LocalVoice {
         progress: &mut dyn FnMut(usize, usize),
         cancel: &AtomicBool,
     ) -> Result<Vec<f32>, RenderStop>;
+    /// Render one part and keep its audio tokens. The default leaves the tokens out, so a part
+    /// of a fake voice has no token file.
+    #[allow(clippy::type_complexity)]
+    fn render_with_tokens(
+        &mut self,
+        part: &PartJob,
+        prompt: Option<&ClonePrompt>,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: &AtomicBool,
+    ) -> Result<(Vec<f32>, Option<Tokens>), RenderStop> {
+        self.render(part, prompt, progress, cancel).map(|wave| (wave, None))
+    }
+    /// Encode a take WAV to audio tokens, for an inpaint that has no token file. The audio
+    /// encoder needs the card alone, so the worker unloads the model first. The default says
+    /// that this voice cannot encode a take.
+    fn encode_take(&mut self, _take: &Path) -> Result<Tokens, String> {
+        Err(crate::i18n::tr!(
+            "This engine cannot read the audio of a take to fix one word.",
+            "Bu motor tek sözcüğü düzeltmek için çekimin sesini okuyamaz."
+        )
+        .into())
+    }
+    /// Render one span of a take again and keep every other token.
+    #[allow(clippy::type_complexity)]
+    fn inpaint(
+        &mut self,
+        _job: &InpaintJob,
+        _prompt: Option<&ClonePrompt>,
+        _progress: &mut dyn FnMut(usize, usize),
+        _cancel: &AtomicBool,
+    ) -> Result<(Vec<f32>, Option<Tokens>), RenderStop> {
+        Err(RenderStop::Failed(
+            crate::i18n::tr!("This engine cannot redo one word.", "Bu motor tek sözcüğü yeniden üretemez.").into(),
+        ))
+    }
     /// Free the video memory.
     fn unload(&mut self);
 }
 
 /// What the worker works on.
 enum Command {
-    Load { model: String, adapter: Option<PathBuf>, job: JobId },
+    Load { model: String, adapter: Option<PathBuf>, adapter_scale: f32, job: JobId },
     Render { req: Box<RenderRequest>, job: JobId, cancel: Arc<AtomicBool> },
+    Inpaint { req: Box<RenderRequest>, spec: Box<InpaintSpec>, job: JobId, cancel: Arc<AtomicBool> },
     Unload { reply: mpsc::Sender<()> },
     Stop,
 }
@@ -263,8 +321,8 @@ impl LocalEngine {
 
     /// Load and wait for the answer. The switch in `EngineService` uses this to find out
     /// whether the Rust path works before the app hands it a render.
-    pub fn load_now(&self, model: &str, adapter: Option<&Path>) -> Result<(), EngineError> {
-        let job = self.queue_load(model, adapter)?;
+    pub fn load_now(&self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<(), EngineError> {
+        let job = self.queue_load(model, adapter, adapter_scale)?;
         let started = std::time::Instant::now();
         loop {
             let status = self.job(&job)?;
@@ -282,9 +340,14 @@ impl LocalEngine {
         }
     }
 
-    fn queue_load(&self, model: &str, adapter: Option<&Path>) -> Result<JobId, EngineError> {
+    fn queue_load(&self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<JobId, EngineError> {
         let (job, _) = self.table.lock().unwrap_or_else(|e| e.into_inner()).add(JobState::Waiting);
-        self.send(Command::Load { model: model.to_string(), adapter: adapter.map(Path::to_path_buf), job: job.clone() })?;
+        self.send(Command::Load {
+            model: model.to_string(),
+            adapter: adapter.map(Path::to_path_buf),
+            adapter_scale,
+            job: job.clone(),
+        })?;
         Ok(job)
     }
 
@@ -305,9 +368,9 @@ impl EngineApi for LocalEngine {
         })
     }
 
-    fn load(&self, model: &str, adapter_dir: Option<&str>, _device: &str) -> Result<JobId, EngineError> {
+    fn load(&self, model: &str, adapter_dir: Option<&str>, adapter_scale: f32, _device: &str) -> Result<JobId, EngineError> {
         let adapter = adapter_dir.map(Path::new);
-        self.queue_load(model, adapter)
+        self.queue_load(model, adapter, adapter_scale)
     }
 
     fn unload(&self) -> Result<(), EngineError> {
@@ -319,6 +382,17 @@ impl EngineApi for LocalEngine {
     fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError> {
         let (job, flag) = self.table.lock().unwrap_or_else(|e| e.into_inner()).add(JobState::Waiting);
         self.send(Command::Render { req: Box::new(req.clone()), job: job.clone(), cancel: flag })?;
+        Ok(job)
+    }
+
+    fn inpaint(&self, req: &RenderRequest, spec: &InpaintSpec) -> Result<JobId, EngineError> {
+        let (job, flag) = self.table.lock().unwrap_or_else(|e| e.into_inner()).add(JobState::Waiting);
+        self.send(Command::Inpaint {
+            req: Box::new(req.clone()),
+            spec: Box::new(spec.clone()),
+            job: job.clone(),
+            cancel: flag,
+        })?;
         Ok(job)
     }
 
@@ -378,16 +452,19 @@ fn worker_loop(
 ) {
     let Worker { holds, busy, card } = worker;
     let mut voice = voice;
-    // What the card holds now: the app calls `load` before every render.
-    let mut loaded_with: Option<(String, Option<PathBuf>)> = None;
+    // What the card holds now: the app calls `load` before every render. The adapter strength is
+    // part of the key: another preset strength must merge the adapter again.
+    let mut loaded_with: Option<(String, Option<PathBuf>, f32)> = None;
     while let Ok(command) = rx.recv() {
         match command {
             Command::Stop => break,
-            Command::Load { model, adapter, job } => {
-                let same = loaded_with.as_ref().is_some_and(|(m, a)| m == &model && a == &adapter);
+            Command::Load { model, adapter, adapter_scale, job } => {
+                let same = loaded_with
+                    .as_ref()
+                    .is_some_and(|(m, a, s)| m == &model && a == &adapter && *s == adapter_scale);
                 let other_family = matches!(card.holder(), Some(f) if f != Family::Voice);
                 if same && holds.load(Ordering::SeqCst) && !other_family {
-                    // The same model and adapter are on the card: nothing to do, no reload.
+                    // The same model, adapter and strength are on the card: nothing to do.
                     update(&table, &job, |s| {
                         s.state = JobState::Done;
                         s.progress = 1.0;
@@ -403,7 +480,10 @@ fn worker_loop(
                 });
                 // One model family on the card: Whisper and the encoder go first.
                 let loaded = card.acquire(Family::Voice).map_err(|e| e.to_string()).and_then(|()| {
-                    voice.as_mut().ok_or_else(|| "The Rust voice engine did not start.".to_string())?.load(&model, adapter.as_deref())
+                    voice
+                        .as_mut()
+                        .ok_or_else(|| "The Rust voice engine did not start.".to_string())?
+                        .load(&model, adapter.as_deref(), adapter_scale)
                 });
                 let loaded = loaded.and_then(|()| {
                     if warm_up.load(Ordering::SeqCst) {
@@ -421,7 +501,7 @@ fn worker_loop(
                 match loaded {
                     Ok(()) => {
                         holds.store(true, Ordering::SeqCst);
-                        loaded_with = Some((model.clone(), adapter.clone()));
+                        loaded_with = Some((model.clone(), adapter.clone(), adapter_scale));
                         table.lock().unwrap_or_else(|e| e.into_inner()).loaded = true;
                         update(&table, &job, |s| {
                             s.state = JobState::Done;
@@ -477,6 +557,40 @@ fn worker_loop(
                     }
                 }
             }
+            Command::Inpaint { req, spec, job, cancel } => {
+                busy.store(true, Ordering::SeqCst);
+                let running = voice.as_mut().ok_or_else(|| "The Rust voice engine did not load the model.".to_string());
+                let outcome = match running {
+                    Ok(v) => {
+                        let mut swap = Swap { card: &card, holds: &holds, loaded_with: &loaded_with };
+                        take_tokens(v.as_mut(), &spec, &mut swap)
+                            .and_then(|known| {
+                                resolve_prompt(v.as_mut(), &req, &mut swap).map(|prompt| (known, prompt))
+                            })
+                            .and_then(|(known, prompt)| inpaint_job(v.as_mut(), &req, &spec, &known, prompt, &job, &cancel, &table))
+                    }
+                    Err(e) => Err(e),
+                };
+                busy.store(false, Ordering::SeqCst);
+                let stopped = cancel.load(Ordering::SeqCst);
+                match outcome {
+                    Ok(parts) => {
+                        let result = RenderResult { parts, pause: req.preset.pause, para_pause: req.preset.para_pause };
+                        update(&table, &job, |s| {
+                            s.state = if stopped { JobState::Cancelled } else { JobState::Done };
+                            s.progress = if stopped { s.progress } else { 1.0 };
+                            s.message = String::new();
+                            s.result = Some(serde_json::to_value(result).unwrap_or(serde_json::Value::Null));
+                        });
+                    }
+                    Err(e) => {
+                        update(&table, &job, |s| {
+                            s.state = JobState::Failed;
+                            s.error = Some(e);
+                        });
+                    }
+                }
+            }
             Command::Unload { reply } => {
                 if let Some(v) = voice.as_mut() {
                     v.unload();
@@ -502,7 +616,7 @@ fn worker_loop(
 struct Swap<'a> {
     card: &'a CardOwner,
     holds: &'a AtomicBool,
-    loaded_with: &'a Option<(String, Option<PathBuf>)>,
+    loaded_with: &'a Option<(String, Option<PathBuf>, f32)>,
 }
 
 /// The voice prompt of a render: the prompt file, or a prompt made from the reference clip.
@@ -534,15 +648,155 @@ fn resolve_prompt(voice: &mut dyn LocalVoice, req: &RenderRequest, swap: &mut Sw
             let prompt = voice.prompt_from_clip(Path::new(clip), &text);
             swap.card.release(Family::Encoder);
             let prompt = prompt?;
-            if let Some((model, adapter)) = swap.loaded_with {
+            if let Some((model, adapter, scale)) = swap.loaded_with {
                 swap.card.acquire(Family::Voice)?;
-                voice.load(model, adapter.as_deref())?;
+                voice.load(model, adapter.as_deref(), *scale)?;
                 swap.holds.store(true, Ordering::SeqCst);
             }
             Ok(Some(prompt))
         }
         (None, None) => Ok(None),
     }
+}
+
+/// Run `f` with the card alone: the audio encoder needs about 1 GB, and the voice model does
+/// not fit beside it on a 4 GB card. The voice model comes back when it was loaded.
+fn with_card_alone<T>(
+    voice: &mut dyn LocalVoice,
+    swap: &mut Swap,
+    f: impl FnOnce(&mut dyn LocalVoice) -> Result<T, String>,
+) -> Result<T, String> {
+    if swap.holds.load(Ordering::SeqCst) {
+        voice.unload();
+        swap.holds.store(false, Ordering::SeqCst);
+        swap.card.release(Family::Voice);
+    }
+    swap.card.acquire(Family::Encoder)?;
+    let out = f(voice);
+    swap.card.release(Family::Encoder);
+    let out = out?;
+    if let Some((model, adapter, scale)) = swap.loaded_with {
+        swap.card.acquire(Family::Voice)?;
+        voice.load(model, adapter.as_deref(), *scale)?;
+        swap.holds.store(true, Ordering::SeqCst);
+    }
+    Ok(out)
+}
+
+/// The audio tokens of the take: its token file when one exists, else the clone encoder.
+///
+/// A token file that does not read falls back to the encoder: the WAV is the truth of the
+/// take, and the tokens of a re-encode differ only a little (handoff 2026-12-04, section 5).
+fn take_tokens(voice: &mut dyn LocalVoice, spec: &InpaintSpec, swap: &mut Swap) -> Result<Tokens, String> {
+    if let Some(path) = &spec.tokens_file
+        && let Ok(tokens) = token_file::read(path)
+    {
+        return Ok(tokens);
+    }
+    with_card_alone(voice, swap, |v| v.encode_take(&spec.take_wav))
+}
+
+/// Render one span of a take again, write the part WAV and its tokens, and answer the part.
+#[allow(clippy::too_many_arguments)]
+fn inpaint_job(
+    voice: &mut dyn LocalVoice,
+    req: &RenderRequest,
+    spec: &InpaintSpec,
+    known: &Tokens,
+    prompt: Option<ClonePrompt>,
+    job: &JobId,
+    cancel: &AtomicBool,
+    table: &Mutex<Table>,
+) -> Result<Vec<PartResult>, String> {
+    let parts = plan_parts(&req.script, &req.terms.en, &req.terms.quote, &req.terms.respell);
+    let para = req
+        .paragraphs
+        .as_ref()
+        .and_then(|w| w.first().copied())
+        .or_else(|| parts.first().map(|p| p.paragraph))
+        .ok_or_else(|| crate::i18n::tr!("The script has no paragraph to redo.", "Yeniden üretilecek paragraf yok.").to_string())?;
+    // The app sends the part's own text and language when the take keeps its parts. An empty
+    // text means the whole paragraph: the engine then uses the planned part, as before.
+    let planned = parts.iter().find(|p| p.paragraph == para);
+    let text = if spec.text.trim().is_empty() {
+        planned
+            .map(|p| p.text.clone())
+            .ok_or_else(|| {
+                crate::i18n::tr!(
+                    "The paragraph of the word is not in the script. Generate again.",
+                    "Sözcüğün paragrafı metinde yok. Yeniden üretin."
+                )
+                .to_string()
+            })?
+    } else {
+        spec.text.clone()
+    };
+    let language = match (spec.language.trim().is_empty(), planned) {
+        (true, Some(p)) => p.language.clone(),
+        (true, None) => "tr".to_string(),
+        (false, _) => spec.language.clone(),
+    };
+    let index = spec.part_index.or_else(|| planned.map(|p| p.index)).unwrap_or(1);
+    std::fs::create_dir_all(&req.out_dir)
+        .map_err(|e| crate::i18n::trf!("The output folder could not be made: {e}", "Çıktı klasörü oluşturulamadı: {e}"))?;
+
+    let override_ = req.part_overrides.get(&index.to_string());
+    let seed = override_.and_then(|o| o.seed).unwrap_or(req.base_seed);
+    let guidance = override_.and_then(|o| o.guidance).unwrap_or(req.preset.guidance);
+    let params = part_params(req.preset.num_step, guidance, req.preset.variety, seed);
+    let work = InpaintJob {
+        text: text.clone(),
+        language: language.clone(),
+        instruct: req.preset.instruct.clone(),
+        params,
+        pitch: req.preset.pitch_shift,
+        known: known.clone(),
+        span: spec.span.0..spec.span.1,
+        new_frames: spec.new_frames,
+        tail: spec.tail,
+    };
+    update(table, job, |s| {
+        s.state = JobState::Running;
+        s.message = crate::i18n::tr!("Redoing the word…", "Sözcük yeniden üretiliyor…").into();
+    });
+    let mut progress = |step: usize, steps: usize| {
+        let inside = if steps == 0 { 0.0 } else { step as f64 / steps as f64 };
+        update(table, job, |s| s.progress = inside);
+    };
+    let (wave, tokens) = match voice.inpaint(&work, prompt.as_ref(), &mut progress, cancel) {
+        Ok(out) => out,
+        Err(RenderStop::Cancelled) => return Ok(Vec::new()),
+        Err(RenderStop::Failed(e)) => return Err(e),
+    };
+    // The engine shifts the pitch after the post-process and before the part file.
+    let wave = jeuvoice_omnivoice::pitch::shift(&wave, RATE, work.pitch);
+    let file = req.out_dir.join(format!("part_{index}.wav"));
+    write_wav(&file, &wave)?;
+    // The tokens of the result let the next inpaint of this take start from the exact audio.
+    let tokens_path = token_file::part_path(&req.out_dir, index);
+    let tokens_file = match &tokens {
+        Some(tokens) => {
+            token_file::write(&tokens_path, tokens).map_err(|e| {
+                crate::i18n::trf!("{e}", "{e}")
+            })?;
+            Some(tokens_path.to_string_lossy().into_owned())
+        }
+        None => {
+            let _ = std::fs::remove_file(&tokens_path);
+            None
+        }
+    };
+    Ok(vec![PartResult {
+        index,
+        paragraph: para,
+        language,
+        text,
+        seed,
+        guidance,
+        file: file.to_string_lossy().into_owned(),
+        audio_s: (wave.len() as f64 / RATE as f64 * 100.0).round() as f32 / 100.0,
+        tokens_file,
+    }])
 }
 
 /// The voice engine as one card family: the encoder unloads it before it loads.
@@ -627,6 +881,7 @@ fn render_job(
             params,
             speed: req.preset.speed,
             pitch: req.preset.pitch_shift,
+            tr: TrLength { on: req.preset.tr_rule, rate: req.preset.tr_rate },
         };
         update(&table, job, |s| {
             s.state = JobState::Running;
@@ -637,16 +892,29 @@ fn render_job(
             let inside = if steps == 0 { 0.0 } else { step as f64 / steps as f64 };
             update(&table, job, |s| s.progress = (n as f64 + inside) / total as f64);
         };
-        let wave = match voice.render(&work, prompt.as_ref(), &mut progress, cancel) {
-            Ok(wave) => wave,
+        let wave = match voice.render_with_tokens(&work, prompt.as_ref(), &mut progress, cancel) {
+            Ok((wave, tokens)) => (wave, tokens),
             Err(RenderStop::Cancelled) => break,
             Err(RenderStop::Failed(e)) => return Err(e),
         };
+        let (wave, tokens) = wave;
         // The engine shifts the pitch after the post-process and before the part file
         // (`jobs.py`, line 180). 0 semitones returns the wave untouched.
         let wave = jeuvoice_omnivoice::pitch::shift(&wave, RATE, work.pitch);
         let file = req.out_dir.join(format!("part_{}.wav", part.index));
         write_wav(&file, &wave)?;
+        // The tokens sit next to the WAV, so an inpaint of this part can start from them.
+        let tokens_path = token_file::part_path(&req.out_dir, part.index);
+        let tokens_file = match &tokens {
+            Some(tokens) => {
+                token_file::write(&tokens_path, tokens).map_err(|e| format!("{}: {e}", tokens_path.display()))?;
+                Some(tokens_path.to_string_lossy().into_owned())
+            }
+            None => {
+                let _ = std::fs::remove_file(&tokens_path);
+                None
+            }
+        };
         done.push(PartResult {
             index: part.index,
             paragraph: part.paragraph,
@@ -657,6 +925,7 @@ fn render_job(
             file: file.to_string_lossy().into_owned(),
             // The engine rounds the length for the app's part list.
             audio_s: (wave.len() as f64 / RATE as f64 * 100.0).round() as f32 / 100.0,
+            tokens_file,
         });
         update(&table, job, |s| s.progress = (n + 1) as f64 / total as f64);
     }
@@ -698,7 +967,7 @@ impl Default for RustVoice {
 }
 
 impl LocalVoice for RustVoice {
-    fn load(&mut self, model: &str, adapter: Option<&Path>) -> Result<(), String> {
+    fn load(&mut self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<(), String> {
         use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 
         // The preset names the Hugging Face repo. A path is used as it is, so a test and a
@@ -711,7 +980,7 @@ impl LocalVoice for RustVoice {
         }
         .map_err(|e| e.to_string())?;
         let started = std::time::Instant::now();
-        let voice = jeuvoice_omnivoice::service::Voice::load(&dir, adapter).map_err(|e| e.to_string())?;
+        let voice = jeuvoice_omnivoice::service::Voice::load_with_scale(&dir, adapter, adapter_scale).map_err(|e| e.to_string())?;
         eprintln!("the voice model loads in {:.1} s", started.elapsed().as_secs_f64());
         self.voice = Some(voice);
         Ok(())
@@ -751,6 +1020,16 @@ impl LocalVoice for RustVoice {
         progress: &mut dyn FnMut(usize, usize),
         cancel: &AtomicBool,
     ) -> Result<Vec<f32>, RenderStop> {
+        self.render_with_tokens(part, prompt, progress, cancel).map(|(wave, _)| wave)
+    }
+
+    fn render_with_tokens(
+        &mut self,
+        part: &PartJob,
+        prompt: Option<&ClonePrompt>,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: &AtomicBool,
+    ) -> Result<(Vec<f32>, Option<Tokens>), RenderStop> {
         use jeuvoice_omnivoice::service::PartRequest;
         use jeuvoice_omnivoice::TtsError;
 
@@ -764,11 +1043,82 @@ impl LocalVoice for RustVoice {
             prompt,
             params: part.params,
             speed: part.speed,
+            tr: part.tr,
         };
-        voice.render(&req, progress, Some(cancel)).map_err(|e| match e {
-            TtsError::Cancelled => RenderStop::Cancelled,
-            other => RenderStop::Failed(other.to_string()),
-        })
+        voice
+            .render_with_tokens(&req, progress, Some(cancel))
+            .map(|audio| (audio.wave, audio.tokens))
+            .map_err(|e| match e {
+                TtsError::Cancelled => RenderStop::Cancelled,
+                other => RenderStop::Failed(other.to_string()),
+            })
+    }
+
+    /// Encode the take WAV to audio tokens, as `omni_inpaint.py` does: cut the 0.1 s pad on each
+    /// side, keep whole hops, then the clone encoder. The worker frees the card for the encoder
+    /// before this call.
+    fn encode_take(&mut self, take: &Path) -> Result<Tokens, String> {
+        use jeuvoice_core::audio;
+        use jeuvoice_omnivoice::audio_prep::HOP;
+        use jeuvoice_omnivoice::inpaint::{PAD_S, tokens_from_ids};
+
+        let decoded = audio::decode(take).map_err(|e| crate::core_text::audio_error(&e))?;
+        let wav24 = audio::resample_sinc(&decoded, RATE);
+        let pad = (PAD_S * f64::from(RATE)) as usize;
+        if wav24.samples.len() <= 2 * pad {
+            return Err(crate::i18n::tr!(
+                "The take is too short to fix one word.",
+                "Çekim tek sözcüğü düzeltmek için çok kısa."
+            )
+            .into());
+        }
+        let mut samples = wav24.samples[pad..wav24.samples.len() - pad].to_vec();
+        samples.truncate(samples.len() / HOP * HOP);
+        if samples.is_empty() {
+            return Err(crate::i18n::tr!(
+                "The take has no speech to fix a word in.",
+                "Çekimde düzeltilecek bir konuşma yok."
+            )
+            .into());
+        }
+        let wav16 = audio::resample_sinc(&audio::Audio { samples: samples.clone(), rate: RATE }, 16_000);
+        let ids = jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples).map_err(|e| {
+            crate::i18n::trf!("The take could not be encoded: {e}", "Çekim kodlanamadı: {e}")
+        })?;
+        tokens_from_ids(8, ids).map_err(|e| e.to_string())
+    }
+
+    fn inpaint(
+        &mut self,
+        job: &InpaintJob,
+        prompt: Option<&ClonePrompt>,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: &AtomicBool,
+    ) -> Result<(Vec<f32>, Option<Tokens>), RenderStop> {
+        use jeuvoice_omnivoice::service::InpaintRequest;
+        use jeuvoice_omnivoice::TtsError;
+
+        let Some(voice) = self.voice.as_ref() else {
+            return Err(RenderStop::Failed("The voice model is not loaded. Try again.".into()));
+        };
+        let req = InpaintRequest {
+            text: &job.text,
+            language: Some(&job.language),
+            instruct: job.instruct.as_deref(),
+            prompt,
+            params: job.params,
+            known: &job.known,
+            span: job.span.clone(),
+            new_frames: job.new_frames,
+            tail: job.tail,
+        };
+        voice
+            .render_inpaint(&req, progress, Some(cancel))
+            .map(|audio| (audio.wave, audio.tokens))
+            .map_err(|e| match e {
+                TtsError::Cancelled => RenderStop::Cancelled,
+                other => RenderStop::Failed(other.to_string()),
+            })
     }
 
     fn unload(&mut self) {
@@ -807,6 +1157,8 @@ mod tests {
         slow: bool,
         /// For each `prompt_from_clip` call: was the main model loaded at that moment.
         clip_while_loaded: Arc<Mutex<Vec<bool>>>,
+        /// The takes the worker asked the encoder for.
+        encoded: Arc<Mutex<Vec<PathBuf>>>,
     }
 
     impl FakeVoice {
@@ -822,6 +1174,7 @@ mod tests {
                 steps: 4,
                 slow: false,
                 clip_while_loaded: Arc::new(Mutex::new(Vec::new())),
+                encoded: Arc::new(Mutex::new(Vec::new())),
             }
         }
 
@@ -835,7 +1188,7 @@ mod tests {
     }
 
     impl LocalVoice for FakeVoice {
-        fn load(&mut self, model: &str, _adapter: Option<&Path>) -> Result<(), String> {
+        fn load(&mut self, model: &str, _adapter: Option<&Path>, _adapter_scale: f32) -> Result<(), String> {
             if model == "missing" {
                 return Err("The model folder is not there.".into());
             }
@@ -888,6 +1241,35 @@ mod tests {
         fn unload(&mut self) {
             self.unloads.fetch_add(1, Ordering::SeqCst);
             self.loaded = false;
+        }
+
+        fn encode_take(&mut self, take: &Path) -> Result<Tokens, String> {
+            self.encoded.lock().unwrap().push(take.to_path_buf());
+            Ok(Tokens { codebooks: 8, len: 20, ids: (0..160).map(|i| i % 512).collect() })
+        }
+
+        fn inpaint(
+            &mut self,
+            job: &InpaintJob,
+            prompt: Option<&ClonePrompt>,
+            progress: &mut dyn FnMut(usize, usize),
+            cancel: &AtomicBool,
+        ) -> Result<(Vec<f32>, Option<Tokens>), RenderStop> {
+            if !self.loaded {
+                return Err(RenderStop::Failed("The voice model is not loaded. Try again.".into()));
+            }
+            let _ = prompt;
+            for step in 0..self.steps {
+                if cancel.load(Ordering::SeqCst) {
+                    return Err(RenderStop::Cancelled);
+                }
+                progress(step, self.steps);
+            }
+            if job.span.end > job.known.len {
+                return Err(RenderStop::Failed("the span is past the take".into()));
+            }
+            let len = job.known.len - job.span.len() + job.new_frames;
+            Ok((vec![0.2f32; 960], Some(Tokens { codebooks: 8, len, ids: vec![3; 8 * len] })))
         }
     }
 
@@ -977,7 +1359,7 @@ mod tests {
         let (loads, unloads, during) = (fake.loads.clone(), fake.unloads.clone(), fake.clip_while_loaded.clone());
         let api = engine_on(card.clone(), fake);
         api.set_warm_up(false);
-        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         assert_eq!(wait(&api, &job).state, JobState::Done);
 
         let mut req = request(dir.path());
@@ -1005,7 +1387,7 @@ mod tests {
         fake.steps = 200;
         let api = engine_on(card.clone(), fake);
         api.set_warm_up(false);
-        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         assert_eq!(wait(&api, &job).state, JobState::Done);
         let job = api.render(&request(dir.path())).unwrap();
         while api.job(&job).unwrap().state != JobState::Running {
@@ -1053,7 +1435,7 @@ mod tests {
         card.register(encoder.clone());
         let api = engine_on(card.clone(), FakeVoice::new());
         api.set_warm_up(false);
-        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         assert_eq!(wait(&api, &job).state, JobState::Done);
         drop(api);
         // The worker leaves its loop on Stop. Its family must not hold the card after that.
@@ -1138,7 +1520,7 @@ mod tests {
     #[test]
     fn a_load_job_reports_the_model() {
         let api = engine(FakeVoice::new());
-        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         let status = wait(&api, &job);
         assert_eq!(status.state, JobState::Done, "{:?}", status.error);
         assert_eq!(status.result.unwrap()["model"], "k2-fsa/OmniVoice");
@@ -1148,7 +1530,7 @@ mod tests {
     #[test]
     fn a_failed_load_says_why() {
         let api = engine(FakeVoice::new());
-        let job = api.load("missing", None, "auto").unwrap();
+        let job = api.load("missing", None, 1.0, "auto").unwrap();
         let status = wait(&api, &job);
         assert_eq!(status.state, JobState::Failed);
         assert!(status.error.unwrap().contains("model folder"));
@@ -1159,7 +1541,7 @@ mod tests {
     fn a_render_writes_the_engine_part_names() {
         let dir = tempfile::tempdir().unwrap();
         let api = engine(FakeVoice::new());
-        let job = api.load("k2-fsa/OmniVoice", None, "auto").unwrap();
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         assert_eq!(wait(&api, &job).state, JobState::Done);
 
         let job = api.render(&request(dir.path())).unwrap();
@@ -1183,7 +1565,7 @@ mod tests {
     fn the_pitch_shift_reaches_the_voice_and_zero_keeps_the_wav() {
         let dir = tempfile::tempdir().unwrap();
         let (api, _loads, seen) = engine_with(FakeVoice::new());
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
 
         let status = wait(&api, &api.render(&request(dir.path())).unwrap());
         assert_eq!(status.state, JobState::Done, "{:?}", status.error);
@@ -1208,7 +1590,7 @@ mod tests {
         let prompt = dir.path().join("ref.bin");
         ClonePrompt::new(vec![1; 8 * 3], 0.2, "referans".into()).unwrap().write(&prompt).unwrap();
         let api = engine(FakeVoice::new());
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         let mut req = request(dir.path());
         req.preset.ref_prompt = Some(prompt.to_string_lossy().into_owned());
         let status = wait(&api, &api.render(&req).unwrap());
@@ -1242,7 +1624,7 @@ mod tests {
     fn the_voice_receives_the_params_and_the_instruct() {
         let dir = tempfile::tempdir().unwrap();
         let (api, _loads, seen) = engine_with(FakeVoice::new());
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
 
         let mut req = request(dir.path());
         req.preset.variety = 0.0;
@@ -1269,23 +1651,23 @@ mod tests {
     fn a_second_load_of_the_same_model_keeps_the_model() {
         let (api, loads, _seen) = engine_with(FakeVoice::new());
         let adapter = std::path::PathBuf::from("tr2/checkpoint-6000");
-        assert_eq!(wait(&api, &api.load("k", Some(adapter.to_str().unwrap()), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("k", Some(adapter.to_str().unwrap()), 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 1);
 
-        assert_eq!(wait(&api, &api.load("k", Some(adapter.to_str().unwrap()), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("k", Some(adapter.to_str().unwrap()), 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 1, "the same model and adapter do not load again");
 
         // A different adapter reloads.
-        assert_eq!(wait(&api, &api.load("k", Some("tr2/checkpoint-9000"), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("k", Some("tr2/checkpoint-9000"), 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 2, "a different adapter loads the model again");
 
         // A different model reloads too.
-        assert_eq!(wait(&api, &api.load("other", Some("tr2/checkpoint-9000"), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("other", Some("tr2/checkpoint-9000"), 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 3);
 
         // An unload takes the model off the card, so the next load reads it again.
         api.unload().unwrap();
-        assert_eq!(wait(&api, &api.load("other", Some("tr2/checkpoint-9000"), "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("other", Some("tr2/checkpoint-9000"), 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 4, "a load after an unload reads the model");
     }
 
@@ -1295,11 +1677,11 @@ mod tests {
         let warm_ups = fake.warm_ups.clone();
         let api = engine(fake);
         api.set_warm_up(false);
-        assert_eq!(wait(&api, &api.load("a", None, "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("a", None, 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(warm_ups.load(Ordering::SeqCst), 0, "off skips the warm-up");
 
         api.set_warm_up(true);
-        assert_eq!(wait(&api, &api.load("b", None, "auto").unwrap()).state, JobState::Done);
+        assert_eq!(wait(&api, &api.load("b", None, 1.0, "auto").unwrap()).state, JobState::Done);
         assert_eq!(warm_ups.load(Ordering::SeqCst), 1, "on runs one warm-up");
     }
 
@@ -1309,7 +1691,7 @@ mod tests {
         let mut fake = FakeVoice::new();
         fake.stop_at = Some(2);
         let api = engine(fake);
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         let status = wait(&api, &api.render(&request(dir.path())).unwrap());
         assert_eq!(status.state, JobState::Cancelled);
         let result = status.render_result().expect("the parts done so far");
@@ -1322,7 +1704,7 @@ mod tests {
     fn a_cancel_before_the_render_starts_renders_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let api = engine(FakeVoice::new());
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         // A cancel of a waiting job marks it cancelled, so the worker skips it.
         let job = api.render(&request(dir.path())).unwrap();
         api.cancel(&job).unwrap();
@@ -1341,7 +1723,7 @@ mod tests {
         let mut fake = FakeVoice::new();
         fake.fail_at = Some(1);
         let api = engine(fake);
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         let status = wait(&api, &api.render(&request(dir.path())).unwrap());
         assert_eq!(status.state, JobState::Failed);
         assert!(status.error.unwrap().contains("out of memory"));
@@ -1350,7 +1732,7 @@ mod tests {
     #[test]
     fn an_unload_frees_the_voice() {
         let api = engine(FakeVoice::new());
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         assert!(api.health().unwrap().model_loaded);
         api.unload().unwrap();
         assert!(!api.health().unwrap().model_loaded);
@@ -1375,7 +1757,7 @@ mod tests {
         let mut fake = FakeVoice::new();
         fake.slow = true;
         let api = engine(fake);
-        api.load("k", None, "auto").unwrap();
+        api.load("k", None, 1.0, "auto").unwrap();
         let job = api.render(&request(dir.path())).unwrap();
         let mut seen = Vec::new();
         let started = std::time::Instant::now();
@@ -1413,7 +1795,7 @@ mod tests {
     }
 
     impl LocalVoice for CountingVoice {
-        fn load(&mut self, _model: &str, _adapter: Option<&Path>) -> Result<(), String> {
+        fn load(&mut self, _model: &str, _adapter: Option<&Path>, _adapter_scale: f32) -> Result<(), String> {
             Ok(())
         }
 

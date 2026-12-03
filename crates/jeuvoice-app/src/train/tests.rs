@@ -672,9 +672,9 @@ impl crate::services::engine_api::EngineApi for SpyEngine {
     fn health(&self) -> Result<Health, crate::services::engine_api::EngineError> {
         self.inner.health()
     }
-    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+    fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
         self.loads.lock().unwrap().push((m.into(), a.map(str::to_string), d.into()));
-        self.inner.load(m, a, d)
+        self.inner.load(m, a, s, d)
     }
     fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.unload()
@@ -800,7 +800,7 @@ fn train_like_tr2_fills_sources_settings_and_starts_hf() {
     rig.rt.update(|s, _| s.train.project.settings.steps = 3000);
     rig.rt.frame(1.0 / 60.0);
     rig.tap("train-recipe-open");
-    rig.tap("train-like-tr2");
+    rig.tap("train-like-recipe");
     rig.until("the five recipe sources", |s| s.train.sources().len() == 5);
     assert_eq!(rig.rt.state.train.project.settings.steps, 6000, "the recipe settings land");
     // The three HF sources download (the fake writes two clips each).
@@ -817,7 +817,7 @@ fn picking_a_folder_reads_its_clips() {
     let mut rig = Rig::new();
     rig.train_tab();
     rig.tap("train-recipe-open");
-    rig.tap("train-like-tr2");
+    rig.tap("train-like-recipe");
     rig.until("the five recipe sources", |s| s.train.sources().len() == 5);
     let dir = rig.tmp.path().join("mine");
     std::fs::create_dir_all(&dir).unwrap();
@@ -996,7 +996,7 @@ fn a_long_source_name_stays_in_its_tile() {
 fn the_recipe_page_keeps_the_blur_budget() {
     let rt = fixture_at(1100.0, 720.0, |a| {
         a.train.open_tile = Some(TrainTile::Data);
-        a.train.show_recipe = true;
+        a.train.show_recipe = Some("tr2".into());
     });
     assert!(glass_count(&rt) <= 4, "{} blurred panels", glass_count(&rt));
 }

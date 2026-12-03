@@ -1,5 +1,6 @@
 //! The Voice tab: project bar, script or timeline, takes, play bar and status.
 
+use jeuvoice_core::transcript::STRETCH_WARN;
 use rune::tok::{space, type_};
 use rune::{Color, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
 
@@ -218,7 +219,7 @@ fn takes_panel(s: &App) -> El {
 fn takes_list(s: &App) -> El {
     let t = crate::style::theme();
     let mut list = col().w_full().gap(space::S1);
-    let takes: Vec<(usize, u32)> = s
+    let mut takes: Vec<(usize, u32)> = s
         .voice
         .panel_para()
         .and_then(|p| {
@@ -229,25 +230,62 @@ fn takes_list(s: &App) -> El {
     if takes.is_empty() {
         return list.child(text(tr!("No takes yet.", "Henüz çekim yok.")).font(type_::LABEL).color(t.text_secondary));
     }
+    // A stretch session puts the shortest word first. A take without a score keeps its place.
+    let session = s
+        .voice
+        .stretch
+        .as_ref()
+        .filter(|st| takes.first().is_some_and(|&(para, _)| st.para == para));
+    if let Some(st) = session {
+        if st.scores.iter().all(|&(_, score)| score.is_none()) {
+            list = list.child(
+                text(tr!(
+                    "The word was not found in the new takes. Listen and pick one.",
+                    "Sözcük yeni çekimlerde bulunamadı. Dinleyip birini seçin."
+                ))
+                .key("voice-stretch-missing")
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .wrap(),
+            );
+        }
+        takes.sort_by(|a, b| match (st.score(a.1).flatten(), st.score(b.1).flatten()) {
+            (Some(x), Some(y)) => x.total_cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+    }
     for (para, id) in takes {
         let on = s.voice.picked_take == Some(id);
-        list = list.child(
-            el().key(format!("take-{id}"))
-                .role("button")
-                .label(trf!("Take {id}", "Çekim {id}").as_str())
-                .w_full()
-                .px(space::S2)
-                .py(space::S1)
-                .radius(10.0)
-                .fill(if on { crate::style::palette().accent.alpha(0.18) } else { t.card })
-                .hover(if on { crate::style::palette().accent.alpha(0.28) } else { crate::style::hover_fill() })
-                .cursor(rune::Cursor::Pointer)
-                .on_press(move |s: &mut App| {
-                    let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
-                    voice.play_take(transcribe.player_mut(), para, id)
-                })
-                .child(text(trf!("▶ Take {id}", "▶ Çekim {id}")).font(type_::BODY).color(t.text)),
-        );
+        let mut row = el()
+            .key(format!("take-{id}"))
+            .role("button")
+            .label(trf!("Take {id}", "Çekim {id}").as_str())
+            .w_full()
+            .px(space::S2)
+            .py(space::S1)
+            .gap(space::S2)
+            .radius(10.0)
+            .fill(if on { crate::style::palette().accent.alpha(0.18) } else { t.card })
+            .hover(if on { crate::style::palette().accent.alpha(0.28) } else { crate::style::hover_fill() })
+            .cursor(rune::Cursor::Pointer)
+            .on_press(move |s: &mut App| {
+                let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+                voice.play_take(transcribe.player_mut(), para, id)
+            })
+            .child(text(trf!("▶ Take {id}", "▶ Çekim {id}")).font(type_::BODY).color(t.text).grow(1.0).min_w(0.0));
+        if let Some(score) = session.and_then(|st| st.score(id)).flatten() {
+            let value = tr!("{score:.2} s/syllable", "{score:.2} sn/hece", score = score);
+            let warn = score > STRETCH_WARN;
+            row = row.child(
+                text(if warn { format!("⚠ {value}") } else { value })
+                    .key(format!("take-score-{id}"))
+                    .font(type_::LABEL)
+                    .color(if warn { crate::style::orange() } else { t.text_secondary }),
+            );
+        }
+        list = list.child(row);
     }
     list
 }
@@ -333,6 +371,7 @@ fn fix_panel(s: &App) -> El {
         .child(
             row()
                 .gap(space::S2)
+                .flex_wrap()
                 .child(field)
                 .child(button("voice-retake-word", tr!("Retake word", "Sözcüğü yeniden çek"), !s.voices.is_busy(), |s, _| {
                     let store = s.token_store();
@@ -340,6 +379,20 @@ fn fix_panel(s: &App) -> El {
                     let cpu = false;
                     let (engine, voice) = (&mut s.transcribe, &mut s.voice);
                     voice.retake_word(engine.engine_mut(), &settings, store, cpu)
+                }))
+                .child(button("voice-fix-stretch", tr!("Fix stretch", "Uzamayı düzelt"), !s.voices.is_busy(), |s, _| {
+                    let store = s.token_store();
+                    let settings = s.settings.clone();
+                    let cpu = false;
+                    let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+                    voice.fix_stretch(engine.engine_mut(), &settings, store, cpu)
+                }))
+                .child(button("voice-redo-word", tr!("Redo word", "Kelimeyi yeniden üret"), !s.voices.is_busy(), |s, _| {
+                    let store = s.token_store();
+                    let settings = s.settings.clone();
+                    let cpu = false;
+                    let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+                    voice.redo_word(engine.engine_mut(), &settings, store, cpu)
                 }))
                 .child(button("voice-fix-cancel", tr!("Cancel", "İptal"), true, |s, _| s.voice.cancel_fix())),
         )
@@ -364,6 +417,7 @@ fn advanced_block(s: &App) -> El {
             |s| &s.voice.adv_para_pause,
             |s| &mut s.voice.adv_para_pause,
         ))
+        .child(tr_rule_switch(s.voice.adv_tr_rule))
         .child(adv_text(s, "voice-en", tr!("English terms (,)", "İngilizce terimler (,)"), |s| &s.voice.adv_en, |s| &mut s.voice.adv_en))
         .child(adv_text(s, "voice-quote", tr!("Quote terms (,)", "Tırnaklı terimler (,)"), |s| &s.voice.adv_quote, |s| &mut s.voice.adv_quote))
         .child(adv_text(s, "voice-respell", tr!("Respell OLD=NEW (,)", "Okunuş ESKİ=YENİ (,)"), |s| &s.voice.adv_respell, |s| &mut s.voice.adv_respell))
@@ -377,6 +431,30 @@ fn advanced_block(s: &App) -> El {
         ))
         .child(adv_text(s, "voice-para-seed", tr!("Seed", "Tohum"), |s| &s.voice.adv_para_seed, |s| &mut s.voice.adv_para_seed))
         .child(button("voice-adv-apply", tr!("Apply", "Uygula"), true, |s, _| s.voice.apply_advanced()))
+}
+
+/// The Turkish syllable length rule: on by default, off compares the old estimate.
+fn tr_rule_switch(on: bool) -> El {
+    let t = crate::style::theme();
+    let knob = el().w(18.0).h(18.0).radius(9.0).fill(t.text);
+    let track = el()
+        .key("voice-tr-rule")
+        .role("switch")
+        .checked(on)
+        .label(tr!("Turkish syllable length", "Türkçe hece uzunluğu"))
+        .focusable(true)
+        .w(44.0)
+        .h(24.0)
+        .padding(3.0)
+        .radius(12.0)
+        .fill(if on { crate::style::palette().accent } else { t.control_track })
+        .hover(if on { crate::style::palette().accent.mix(rune::Color::WHITE, 0.14) } else { crate::style::hover_fill() });
+    let track = if on { track.justify_end() } else { track.justify_start() };
+    row()
+        .center_y()
+        .gap(space::S2)
+        .child(track.cursor(rune::Cursor::Pointer).on_press(move |s: &mut App| s.voice.adv_tr_rule = !on).child(knob))
+        .child(text(tr!("Turkish syllable length", "Türkçe hece uzunluğu")).font(type_::LABEL).color(t.text_secondary))
 }
 
 fn adv_text(

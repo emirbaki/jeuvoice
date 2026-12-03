@@ -18,7 +18,8 @@ use std::time::Instant;
 use jeuvoice_omnivoice::compare::{stats, RATE};
 use jeuvoice_omnivoice::config::{OmniVoiceConfig, default_cache_root, model_dir};
 use jeuvoice_omnivoice::decode::{Mode, Params};
-use jeuvoice_omnivoice::paths::{adapter_dir, data_models_dir};
+use jeuvoice_omnivoice::duration::TrLength;
+use jeuvoice_omnivoice::paths::{ADAPTER_DIR_NAME_TR2, adapter_dir_of, data_models_dir};
 use jeuvoice_omnivoice::service::{write_wav, PartRequest, Voice};
 use jeuvoice_omnivoice::text::{combine_text, style_ids, Bpe};
 
@@ -59,13 +60,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())?;
         let appdata = std::env::var("APPDATA").ok();
         let models = data_models_dir(None, appdata.as_deref())?;
-        let adapter = if use_adapter { adapter_dir(&models) } else { None };
+        let adapter = if use_adapter { adapter_dir_of(&models, ADAPTER_DIR_NAME_TR2) } else { None };
         println!("adapter {}", adapter.as_ref().map_or("none".to_string(), |p| p.display().to_string()));
         Voice::load(&dir, adapter.as_deref())?
     };
     println!("load {:.2} s", started.elapsed().as_secs_f64());
 
-    let req = PartRequest { text: TEXT, language: LANGUAGE, instruct: None, prompt: None, params, speed: 1.0 };
+    let req = PartRequest { text: TEXT, language: LANGUAGE, instruct: None, prompt: None, params, speed: 1.0, tr: TrLength { on: false, rate: None } };
     let frames = voice.expected_frames(&req);
     println!("{mode}: {frames} frames from the no-prompt estimate ({} s)", frames as f64 / 25.0);
 

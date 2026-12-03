@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use jeuvoice_core::train_prep::{self as prep, HfQuery, HttpViewer, Viewer};
-use crate::services::engine_api::{EngineApi, EngineError, Health, HfPrep, JobId, JobState, JobStatus, PrepClip, RenderRequest};
+use crate::services::engine_api::{EngineApi, EngineError, Health, HfPrep, InpaintSpec, JobId, JobState, JobStatus, PrepClip, RenderRequest};
 
 /// The id prefix of a prep job. A voice job never starts with it.
 const PREFIX: &str = "prep-";
@@ -230,14 +230,17 @@ impl EngineApi for WithPrep {
     fn health(&self) -> Result<Health, EngineError> {
         self.voice.health()
     }
-    fn load(&self, model: &str, adapter_dir: Option<&str>, device: &str) -> Result<JobId, EngineError> {
-        self.voice.load(model, adapter_dir, device)
+    fn load(&self, model: &str, adapter_dir: Option<&str>, adapter_scale: f32, device: &str) -> Result<JobId, EngineError> {
+        self.voice.load(model, adapter_dir, adapter_scale, device)
     }
     fn unload(&self) -> Result<(), EngineError> {
         self.voice.unload()
     }
     fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError> {
         self.voice.render(req)
+    }
+    fn inpaint(&self, req: &RenderRequest, spec: &InpaintSpec) -> Result<JobId, EngineError> {
+        self.voice.inpaint(req, spec)
     }
     fn job(&self, id: &JobId) -> Result<JobStatus, EngineError> {
         match self.prep.job(id) {

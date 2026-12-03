@@ -5,6 +5,9 @@
 //!
 //! The voice prompt frames come from the engine's tokenizer (a fixture, W4). The script data
 //! lives in `tests/data/text_vectors.json`, which also holds the engine's frame count.
+//!
+//! `JEUVOICE_OMNIVOICE_ADAPTER_DIR` points at a local adapter folder (the dev checkpoint) and
+//! `JEUVOICE_ADAPTER_SCALE` sets its strength: 1.0 the adapter as trained, 0.0 the base model.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -40,9 +43,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cfg = OmniVoiceConfig::from_file(&dir.join("config.json"))?;
     let appdata = std::env::var("APPDATA").ok();
     let models = data_models_dir(None, appdata.as_deref())?;
+    // A local adapter wins, so a developer can render a checkpoint outside the app data folder.
+    let adapter = match std::env::var("JEUVOICE_OMNIVOICE_ADAPTER_DIR").map(PathBuf::from) {
+        Ok(dir) if dir.join("adapter_config.json").is_file() => Some(dir),
+        _ => adapter_dir(&models),
+    };
+    let strength: f32 = std::env::var("JEUVOICE_ADAPTER_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
     let started = Instant::now();
-    let w = OmniVoiceWeights::load(&gpu, &dir, adapter_dir(&models).as_deref(), &cfg)?;
-    eprintln!("load {:.2} s, arena {} MB", started.elapsed().as_secs_f64(), (w.weight_bytes + w.activation_bytes) / 1_000_000);
+    let w = OmniVoiceWeights::load_with_scale(&gpu, &dir, adapter.as_deref(), strength, &cfg)?;
+    eprintln!(
+        "load {:.2} s, arena {} MB, adapter {} at strength {strength}",
+        started.elapsed().as_secs_f64(),
+        (w.weight_bytes + w.activation_bytes) / 1_000_000,
+        adapter.as_ref().map_or("none".to_string(), |p| p.display().to_string())
+    );
     let bpe = Bpe::load(&dir.join("tokenizer.json"))?;
 
     let frames = estimate_frames(text, Some(ref_text), Some(prompt_len), speed);

@@ -58,7 +58,7 @@ impl EngineApi for NoVoice {
     fn health(&self) -> Result<Health, EngineError> {
         self.fail()
     }
-    fn load(&self, _model: &str, _adapter_dir: Option<&str>, _device: &str) -> Result<JobId, EngineError> {
+    fn load(&self, _model: &str, _adapter_dir: Option<&str>, _adapter_scale: f32, _device: &str) -> Result<JobId, EngineError> {
         self.fail()
     }
     fn unload(&self) -> Result<(), EngineError> {
@@ -66,6 +66,9 @@ impl EngineApi for NoVoice {
         Ok(())
     }
     fn render(&self, _req: &RenderRequest) -> Result<JobId, EngineError> {
+        self.fail()
+    }
+    fn inpaint(&self, _req: &RenderRequest, _spec: &crate::services::engine_api::InpaintSpec) -> Result<JobId, EngineError> {
         self.fail()
     }
     fn job(&self, _id: &JobId) -> Result<JobStatus, EngineError> {
@@ -213,7 +216,7 @@ impl EngineApi for FixedHealth {
     fn health(&self) -> Result<Health, EngineError> {
         Ok(self.0.clone())
     }
-    fn load(&self, _m: &str, _a: Option<&str>, _d: &str) -> Result<JobId, EngineError> {
+    fn load(&self, _m: &str, _a: Option<&str>, _s: f32, _d: &str) -> Result<JobId, EngineError> {
         Err(EngineError::Failed("test".into()))
     }
     fn unload(&self) -> Result<(), EngineError> {
@@ -248,7 +251,7 @@ mod tests {
         svc.set_gpu_missing(true);
         assert_eq!(svc.state(), EngineState::Failed(crate::services::gpu::no_gpu_engine().into()));
         let api = svc.api().expect("the engine is always there");
-        let e = api.load("m", None, "auto").unwrap_err();
+        let e = api.load("m", None, 1.0, "auto").unwrap_err();
         assert_eq!(e.to_string(), crate::services::gpu::no_gpu_engine());
         assert!(api.unload().is_ok(), "nothing to free");
     }

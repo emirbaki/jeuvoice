@@ -1,10 +1,11 @@
 //! Headless tests of the Voice tab with `FakeEngineApi` and `FakeTranscriber`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jeuvoice_core::preset::{AdapterRef, ModelRef, Preset, PresetKind, save_preset};
+use jeuvoice_core::preset::{AdapterRef, DEFAULT_ADAPTER_SCALE, ModelRef, Preset, PresetKind, save_preset};
 use jeuvoice_core::transcript::{Transcript, Word};
 use crate::services::engine_api::{EngineApi, FakeEngineApi, JobId, JobState, JobStatus, RenderRequest};
 use jeuvoice_whisper::{FakeTranscriber, TranscribeOptions, Transcriber, WhisperError};
@@ -37,6 +38,41 @@ impl Transcriber for Spanning {
     }
 }
 
+/// A transcriber that hears the script words and gives "damara" the duration of each call.
+struct StretchEar {
+    /// One "damara" duration per call; `None` leaves the word out, as a merged word does.
+    plan: Mutex<Vec<Option<f64>>>,
+    calls: AtomicUsize,
+}
+
+impl StretchEar {
+    fn new(plan: Vec<Option<f64>>) -> Self {
+        Self { plan: Mutex::new(plan), calls: AtomicUsize::new(0) }
+    }
+}
+
+impl Transcriber for StretchEar {
+    fn transcribe(
+        &self,
+        _samples: &[f32],
+        opts: &TranscribeOptions,
+        _: &mut dyn FnMut(f32),
+    ) -> Result<Transcript, WhisperError> {
+        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+        let plan = self.plan.lock().unwrap();
+        let seconds = plan.get(call).copied().flatten();
+        drop(plan);
+        let mut words = vec![Word { text: "çenesiyle".into(), start: 0.0, end: 0.3, prob: 1.0 }];
+        let mut at = 0.3;
+        if let Some(seconds) = seconds {
+            words.push(Word { text: "damara".into(), start: at, end: at + seconds, prob: 1.0 });
+            at += seconds;
+        }
+        words.push(Word { text: "tutunur".into(), start: at, end: at + 0.3, prob: 1.0 });
+        Ok(Transcript { language: opts.language.clone(), words })
+    }
+}
+
 /// Records the render requests the engine sees.
 struct Spy {
     inner: FakeEngineApi,
@@ -50,14 +86,22 @@ struct SpyReq {
     respell: Vec<(String, String)>,
     ref_audio: Option<String>,
     paragraphs: Option<Vec<usize>>,
+    tr_rule: bool,
+    tr_rate: Option<f32>,
+    /// `(span start, span end, new frames, tail)` for an inpaint job, `None` for a render.
+    inpaint: Option<(usize, usize, usize, bool)>,
+    /// The part tokens of an inpaint job, `None` when the engine must encode the WAV.
+    tokens: Option<PathBuf>,
+    /// The text the inpaint job decodes.
+    text: String,
 }
 
 impl EngineApi for Spy {
     fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
         self.inner.health()
     }
-    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
-        self.inner.load(m, a, d)
+    fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.load(m, a, s, d)
     }
     fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.unload()
@@ -69,8 +113,32 @@ impl EngineApi for Spy {
             respell: req.terms.respell.clone(),
             ref_audio: req.preset.ref_audio.clone(),
             paragraphs: req.paragraphs.clone(),
+            tr_rule: req.preset.tr_rule,
+            tr_rate: req.preset.tr_rate,
+            inpaint: None,
+            tokens: None,
+            text: String::new(),
         });
         self.inner.render(req)
+    }
+    fn inpaint(
+        &self,
+        req: &RenderRequest,
+        spec: &crate::services::engine_api::InpaintSpec,
+    ) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.seen.lock().unwrap().push(SpyReq {
+            base_seed: req.base_seed,
+            guidance: req.preset.guidance,
+            respell: req.terms.respell.clone(),
+            ref_audio: req.preset.ref_audio.clone(),
+            paragraphs: req.paragraphs.clone(),
+            tr_rule: req.preset.tr_rule,
+            tr_rate: req.preset.tr_rate,
+            inpaint: Some((spec.span.0, spec.span.1, spec.new_frames, spec.tail)),
+            tokens: spec.tokens_file.clone(),
+            text: spec.text.clone(),
+        });
+        self.inner.inpaint(req, spec)
     }
     fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
         self.inner.job(id)
@@ -94,8 +162,74 @@ fn heard(text: &str) -> jeuvoice_core::transcript::Transcript {
     }
 }
 
-fn test_preset(presets: &Path) -> Preset {
-    let preset = Preset {
+/// A preset saved under `name` with an adapter strength. `None` reads as the trained adapter.
+fn preset_with_scale(dir: &Path, name: &str, scale: Option<f32>) -> Preset {
+    let mut preset = jeuvoice_core::preset::default_preset();
+    preset.name = name.into();
+    // A seed preset needs no reference clip, so the fake engine loads with no file.
+    preset.kind = PresetKind::Seed;
+    preset.ref_audio = None;
+    preset.ref_text = None;
+    preset.adapter_scale = scale;
+    save_preset(dir, &preset, None).unwrap();
+    preset
+}
+
+/// Records the adapter strength of every load call.
+struct LoadSpy {
+    inner: FakeEngineApi,
+    scales: Mutex<Vec<f32>>,
+}
+
+impl LoadSpy {
+    fn new() -> Self {
+        Self { inner: FakeEngineApi::new(), scales: Mutex::new(Vec::new()) }
+    }
+
+    fn scales(&self) -> Vec<f32> {
+        self.scales.lock().unwrap().clone()
+    }
+}
+
+impl EngineApi for LoadSpy {
+    fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
+        self.inner.health()
+    }
+    fn load(
+        &self,
+        model: &str,
+        adapter_dir: Option<&str>,
+        adapter_scale: f32,
+        device: &str,
+    ) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.scales.lock().unwrap().push(adapter_scale);
+        self.inner.load(model, adapter_dir, adapter_scale, device)
+    }
+    fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
+        self.inner.unload()
+    }
+    fn render(&self, req: &RenderRequest) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.render(req)
+    }
+    fn inpaint(
+        &self,
+        req: &RenderRequest,
+        spec: &crate::services::engine_api::InpaintSpec,
+    ) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.inpaint(req, spec)
+    }
+    fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
+        self.inner.job(id)
+    }
+    fn cancel(&self, id: &JobId) -> Result<(), crate::services::engine_api::EngineError> {
+        self.inner.cancel(id)
+    }
+    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, crate::services::engine_api::EngineError> {
+        self.inner.fetch_adapter(r, s, t)
+    }
+}
+
+fn test_preset(presets: &Path) -> Preset {    let preset = Preset {
         name: "test".into(),
         kind: PresetKind::Seed,
         ref_audio: None,
@@ -111,6 +245,8 @@ fn test_preset(presets: &Path) -> Preset {
         speed: 1.0,
         pitch_shift: 0.0,
         variety: 0.0,
+        tr_rate: None,
+        adapter_scale: None,
     };
     // Seed presets need no clip: save without one.
     save_preset(presets, &preset, None).unwrap();
@@ -131,7 +267,7 @@ impl EngineApi for FailingEngine {
             version: "test".into(),
         })
     }
-    fn load(&self, _: &str, _: Option<&str>, _: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+    fn load(&self, _: &str, _: Option<&str>, _: f32, _: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
         Err(crate::services::engine_api::EngineError::Stopped)
     }
     fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
@@ -160,8 +296,8 @@ impl EngineApi for Stopping {
     fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
         self.inner.health()
     }
-    fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
-        self.inner.load(m, a, d)
+    fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.load(m, a, s, d)
     }
     fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
         self.inner.unload()
@@ -709,6 +845,478 @@ fn advanced_guidance_reaches_the_next_render() {
     assert_eq!(retakes.len(), 3, "one job per seed");
     assert!(retakes.iter().all(|r| r.guidance == 3.5), "guidance reaches every retake");
     assert_eq!(rig.rt.state.voice.project.as_ref().unwrap().render.guidance, 3.5, "saved to the project");
+}
+
+#[test]
+fn fix_stretch_uses_the_inpaint_path_and_picks_the_shortest() {
+    // Call 0 is the Generate transcript; calls 1 to 4 are the inpaint takes. The word spans
+    // match the app's Whisper on the fixture: 0.12 s is 0.040 s/syllable (good), 0.5 s is long.
+    let ear = Arc::new(StretchEar::new(vec![
+        Some(0.3),
+        Some(0.5),
+        Some(0.12),
+        Some(0.5),
+        Some(0.12),
+        Some(0.5),
+        Some(0.12),
+        Some(0.5),
+        Some(0.12),
+        Some(0.5),
+    ]));
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    assert!(rig.on_screen("voice-fix-stretch"), "the stretch action sits next to Retake word");
+    rig.tap("voice-fix-stretch");
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+
+    let jobs = inpaint_jobs(&spy);
+    assert_eq!(jobs.len(), 4, "a word fix renders four seeds in place");
+    assert!(jobs.iter().all(|&(_, (start, end, _, _))| start < end), "every job has a span");
+
+    let st = rig.rt.state.voice.stretch.as_ref().expect("a stretch session");
+    assert_eq!(st.scores.len(), 4);
+    assert_eq!(st.word, "damara");
+    let shortest = st.best().expect("a best take");
+    let score = st.score(shortest).flatten().expect("the best take has a score");
+    assert!(score < jeuvoice_core::transcript::STRETCH_WARN, "the short take scores {score}");
+    assert!(
+        !rig.text(&format!("take-score-{shortest}")).starts_with('⚠'),
+        "the best take carries no warning"
+    );
+    assert_eq!(rig.rt.state.voice.picked_take, Some(shortest), "the best take is picked for Use this take");
+
+    // The list puts the shortest take first and marks a long one.
+    let rows: Vec<String> = rig
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .filter(|k| k.starts_with("take-") && !k.starts_with("take-score-"))
+        .collect();
+    assert_eq!(rows.first(), Some(&format!("take-{shortest}")));
+    let long = st.scores.iter().find(|(_, s)| s.is_some_and(|v| v > jeuvoice_core::transcript::STRETCH_WARN)).expect("a long take").0;
+    assert!(
+        rig.text(&format!("take-score-{long}")).starts_with('⚠'),
+        "a take over the threshold carries the warning"
+    );
+
+    // Three more takes join the same session and re-sort it. "+ Try 3 more" keeps the old
+    // paragraph retake path, so these are whole-paragraph takes.
+    rig.tap("voice-try-more");
+    rig.until("three more stretch takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 8)
+    });
+    let st = rig.rt.state.voice.stretch.as_ref().expect("the session grows");
+    assert_eq!(st.scores.len(), 7);
+    assert!(st.best().is_some());
+}
+
+#[test]
+fn fix_stretch_says_when_the_word_is_missing() {
+    let ear = Arc::new(StretchEar::new(vec![
+        Some(0.3),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    ]));
+    let mut rig = Rig::with_all(Arc::new(FakeEngineApi::new()), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-fix-stretch");
+    rig.until("the takes land without the word", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+    let st = rig.rt.state.voice.stretch.as_ref().expect("a stretch session");
+    assert_eq!(st.best(), None, "no take has the word");
+    assert_eq!(rig.rt.state.voice.picked_take, None);
+    assert!(rig.on_screen("voice-stretch-missing"), "the plain message shows");
+    let rows: Vec<String> = rig
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .filter(|k| k.starts_with("take-") && !k.starts_with("take-score-"))
+        .collect();
+    assert_eq!(rows.first().map(String::as_str), Some("take-1"), "the list keeps its order");}
+
+/// The inpaint jobs of a spy, in the order the engine saw them.
+fn inpaint_jobs(spy: &Spy) -> Vec<(u64, (usize, usize, usize, bool))> {
+    spy.seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r.inpaint.map(|shape| (r.base_seed, shape)))
+        .collect()
+}
+
+/// The take WAV of paragraph `para`'s base take.
+fn take_path(rig: &Rig, para: usize) -> PathBuf {
+    let voice = &rig.rt.state.voice;
+    let project = voice.project.as_ref().expect("a project");
+    let paragraph = project.paragraphs.iter().find(|p| p.index == para).expect("the paragraph");
+    let take = paragraph.takes.get(paragraph.base_take).expect("a base take");
+    voice.deps.projects_dir.join(&project.name).join("audio").join(&take.file)
+}
+
+/// The take WAV of the newest take of paragraph `para`.
+fn last_take_path(rig: &Rig, para: usize) -> PathBuf {
+    let voice = &rig.rt.state.voice;
+    let project = voice.project.as_ref().expect("a project");
+    let paragraph = project.paragraphs.iter().find(|p| p.index == para).expect("the paragraph");
+    let take = paragraph.takes.last().expect("a take");
+    voice.deps.projects_dir.join(&project.name).join("audio").join(&take.file)
+}
+
+/// The samples of a WAV file.
+fn wav_samples(path: &Path) -> usize {
+    let reader = hound::WavReader::open(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    reader.duration() as usize
+}
+
+#[test]
+fn redo_word_uses_the_part_tokens_of_the_take() {
+    let ear = Arc::new(StretchEar::new(vec![
+        Some(0.3),
+        Some(0.12),
+        Some(0.5),
+        Some(0.12),
+        Some(0.5),
+        Some(0.12),
+        Some(0.5),
+        Some(0.12),
+        Some(0.5),
+    ]));
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+
+    // The take keeps its parts next to the WAV, with the part's tokens.
+    let take = take_path(&rig, 0);
+    let parts = crate::voice::take_parts::load(&take).expect("the take keeps its parts");
+    assert_eq!(parts.parts.len(), 1, "the paragraph is one part");
+    let tokens = crate::voice::take_parts::tokens_path(&take, &parts.parts[0]).expect("the part keeps tokens");
+    assert!(tokens.is_file(), "{}", tokens.display());
+    assert_eq!(parts.total_samples(), wav_samples(&take), "the offsets count the whole take");
+
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+
+    let jobs = inpaint_jobs(&spy);
+    assert_eq!(jobs.len(), 4);
+    let seen = spy.seen.lock().unwrap();
+    let job = seen.iter().rev().find(|r| r.inpaint.is_some()).expect("an inpaint job");
+    assert_eq!(job.tokens.as_ref(), Some(&tokens), "the fix starts from the part tokens, no encode");
+    assert_eq!(job.text, parts.parts[0].text, "the decode sees the part text");
+    drop(seen);
+
+    // The new take keeps its own parts and tokens, so a second fix needs no encode either.
+    let made = last_take_path(&rig, 0);
+    let kept = crate::voice::take_parts::load(&made).expect("the new take keeps its parts");
+    assert_eq!(kept.parts.len(), 1);
+    let made_tokens = crate::voice::take_parts::tokens_path(&made, &kept.parts[0]).expect("the new part keeps tokens");
+    assert!(made_tokens.is_file(), "{}", made_tokens.display());
+    assert_eq!(kept.total_samples(), wav_samples(&made), "the new take and its manifest agree");
+
+    // Use the take, then fix the word again: the second fix reads the new take's part tokens.
+    rig.tap("voice-use-take");
+    let used = take_path(&rig, 0);
+    assert!(used != take, "the used take is an inpaint take: {}", used.display());
+    assert!(crate::voice::take_parts::load(&used).is_some(), "the used take keeps its parts");
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four more inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 9)
+    });
+    let seen = spy.seen.lock().unwrap();
+    let job = seen.iter().rev().find(|r| r.inpaint.is_some()).expect("a second inpaint job");
+    let second = job.tokens.clone().expect("the second fix needs no encode");
+    assert!(
+        second.starts_with(crate::voice::take_parts::folder(&used)),
+        "the second fix reads the used take's tokens: {}",
+        second.display()
+    );
+}
+
+#[test]
+fn an_old_take_without_part_tokens_encodes_its_wav() {
+    let ear = Arc::new(StretchEar::new(vec![Some(0.3), Some(0.12), Some(0.5), Some(0.12), Some(0.5)]));
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    // An old project has the take WAV and no part folder.
+    let take = take_path(&rig, 0);
+    std::fs::remove_dir_all(crate::voice::take_parts::folder(&take)).unwrap();
+    assert!(crate::voice::take_parts::load(&take).is_none());
+
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+
+    let seen = spy.seen.lock().unwrap();
+    let job = seen.iter().rev().find(|r| r.inpaint.is_some()).expect("an inpaint job");
+    assert_eq!(job.tokens, None, "no part tokens: the engine encodes the take WAV");
+    assert!(!job.text.is_empty(), "the whole paragraph text reaches the decode");
+    drop(seen);
+    // The take the fix makes still keeps its parts, so the next fix needs no encode.
+    let made = last_take_path(&rig, 0);
+    assert!(crate::voice::take_parts::load(&made).is_some());
+}
+
+#[test]
+fn the_rebuilt_take_keeps_the_other_parts() {
+    let ear = Arc::new(StretchEar::new(vec![Some(0.3), Some(0.12), Some(0.5), Some(0.12), Some(0.5)]));
+    let mut rig = Rig::with_all(Arc::new(FakeEngineApi::new()), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+
+    // Split the take into two parts by hand: the words of the first part and the "tutunur"
+    // of the second one.
+    let take = take_path(&rig, 0);
+    let audio = jeuvoice_core::audio::decode(&take).expect("the take reads");
+    let first = audio.samples[..12_000].to_vec(); // 0.0 to 0.5 s
+    let second = audio.samples[14_400..].to_vec(); // 0.6 s to the end
+    let dir = rig.dir().join("tokens");
+    std::fs::create_dir_all(&dir).unwrap();
+    let write_tokens = |name: &str, frames: usize| {
+        let path = dir.join(name);
+        let tokens = jeuvoice_omnivoice::decode::Tokens { codebooks: 8, len: frames, ids: vec![1; 8 * frames] };
+        jeuvoice_omnivoice::token_file::write(&path, &tokens).unwrap();
+        path
+    };
+    let a = write_tokens("a.tokens", 18);
+    let b = write_tokens("b.tokens", 27);
+    let drafts = [
+        crate::voice::take_parts::NewPart { index: 1, text: "çenesiyle damara".into(), language: "tr".into(), samples: &first, tokens: Some(a) },
+        crate::voice::take_parts::NewPart { index: 2, text: "tutunur.".into(), language: "tr".into(), samples: &second, tokens: Some(b) },
+    ];
+    let parts = crate::voice::take_parts::save_take(&take, &drafts, 0.1, 24_000).expect("the parts save");
+    assert_eq!(parts.parts.len(), 2);
+    let old_len = wav_samples(&take);
+
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four rebuilt takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+
+    let made = last_take_path(&rig, 0);
+    let kept = crate::voice::take_parts::load(&made).expect("the new take keeps both parts");
+    assert_eq!(kept.parts.len(), 2, "the take keeps every part");
+    assert_eq!(kept.parts[1].samples, parts.parts[1].samples, "the second part is untouched");
+    let new_len = wav_samples(&made);
+    let delta = new_len as f64 - old_len as f64;
+    assert_eq!(kept.parts[1].offset as f64, parts.parts[1].offset as f64 + delta, "the second part moves by the change");
+    assert_eq!(kept.total_samples(), new_len, "the manifest follows the rebuilt take");
+    assert_ne!(delta, 0.0, "the fake take has another length");
+
+    // The word after the new part moves by the change.
+    let words = &rig.rt.state.voice.project.as_ref().unwrap().paragraphs[0].takes.last().unwrap().words;
+    let moved = 0.6 + delta / 24_000.0;
+    assert!(
+        words.iter().any(|w| w.text == "tutunur" && (w.start - moved).abs() < 1e-6),
+        "the word after the part moves to {moved}: {words:?}"
+    );
+}
+
+#[test]
+fn redo_word_renders_four_inpaint_takes_and_picks_the_best() {
+    // Call 0 is the Generate transcript; calls 1 to 4 are the four inpaint takes.
+    let ear = Arc::new(StretchEar::new(vec![Some(0.3), Some(0.5), Some(0.12), Some(0.5), Some(0.12)]));
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    assert!(rig.on_screen("voice-redo-word"), "the redo action sits next to Fix stretch");
+    rig.tap("voice-redo-word");
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+
+    let jobs = inpaint_jobs(&spy);
+    assert_eq!(jobs.len(), 4, "four seeds, four inpaint jobs");
+    assert!(jobs.iter().all(|&(_, (start, end, _, _))| start < end && start == 0), "the span holds the click");
+    let span_text = "çenesiyle damara tutunur";
+    let want_frames = jeuvoice_omnivoice::duration::estimate_frames_tr_consonants(span_text);
+    assert!(
+        jobs.iter().all(|&(_, (_, _, frames, _))| frames == want_frames),
+        "the new span uses the consonant rule: {jobs:?}"
+    );
+    assert!(jobs.iter().all(|&(_, (_, _, _, tail))| !tail), "a middle word needs no tail");
+    assert!(jobs.windows(2).all(|w| w[0].0 != w[1].0), "each take has its own seed");
+
+    let st = rig.rt.state.voice.stretch.as_ref().expect("a scored session");
+    assert_eq!(st.word, "damara");
+    assert_eq!(st.scores.len(), 4, "every inpaint take is scored");
+    let best = st.best().expect("a best take");
+    let score = st.score(best).flatten().expect("the best take has a score");
+    assert!(score < jeuvoice_core::transcript::STRETCH_WARN, "the short take scores {score}");
+    assert_eq!(rig.rt.state.voice.picked_take, Some(best), "the best take is picked");
+    assert_eq!(rig.rt.state.voice.full_take, Some(0), "the takes are full paragraphs");
+
+    // The list puts the shortest take first.
+    let rows: Vec<String> = rig
+        .rt
+        .elements()
+        .into_iter()
+        .filter(|e| !e.exiting)
+        .filter_map(|e| e.key)
+        .filter(|k| k.starts_with("take-") && !k.starts_with("take-score-"))
+        .collect();
+    assert_eq!(rows.first(), Some(&format!("take-{best}")));
+
+    // An inpaint take replaces the paragraph, with no splice.
+    rig.tap("voice-use-take");
+    let para = &rig.rt.state.voice.project.as_ref().unwrap().paragraphs[0];
+    assert!(para.splices.is_empty(), "a full part needs no splice");
+    assert_eq!(para.takes[para.base_take].id, best, "the best take becomes the paragraph's take");
+}
+
+#[test]
+fn redo_word_at_the_last_word_adds_the_tail() {
+    let ear = Arc::new(StretchEar::new(vec![Some(0.3), Some(0.3), Some(0.3), Some(0.3), Some(0.3)]));
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), ear);
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| s.voice.fix_word(2));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+    let jobs = inpaint_jobs(&spy);
+    assert_eq!(jobs.len(), 4);
+    assert!(jobs.iter().all(|&(_, (_, _, _, tail))| tail), "the last word takes the silence tail");
+    let (_, (_, _, frames, _)) = jobs[0];
+    assert_eq!(frames, jeuvoice_omnivoice::duration::estimate_frames_tr_consonants("çenesiyle damara tutunur"));
+}
+
+#[test]
+fn fix_stretch_falls_back_to_the_paragraph_retake_with_a_reason() {
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(StretchEar::new(vec![Some(0.3)])));
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    // A paragraph with no take cannot be inpainted: the old path must take over.
+    rig.rt.update(|s, _| s.voice.project.as_mut().unwrap().paragraphs[0].takes.clear());
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-fix-stretch");
+    rig.until("six paragraph retakes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 6)
+    });
+    assert!(inpaint_jobs(&spy).is_empty(), "the fallback renders whole paragraphs");
+    let jobs: Vec<_> = spy.seen.lock().unwrap().iter().filter(|r| r.inpaint.is_none() && r.base_seed >= 1000).cloned().collect();
+    assert_eq!(jobs.len(), 6, "six takes, one seed each");
+    let notice = rig.rt.state.voice.notice.clone().unwrap_or_default();
+    assert!(!notice.is_empty(), "the app says why the word was not fixed in place");
+}
+
+#[test]
+fn the_load_carries_the_adapter_strength_of_the_preset() {
+    // The built-in preset (tr3) renders at 1.15, the strength the user picked by ear.
+    let spy = Arc::new(LoadSpy::new());
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(StretchEar::new(vec![Some(0.3), Some(0.12)])));
+    preset_with_scale(&rig.dir().join("presets"), "tr3", Some(DEFAULT_ADAPTER_SCALE));
+    rig.rt.update(|s, _| {
+        s.voice.preset_name = "tr3".into();
+        s.voice.refresh_presets();
+    });
+    rig.paste_script("çenesiyle damara tutunur.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    assert_eq!(spy.scales(), vec![DEFAULT_ADAPTER_SCALE], "the default preset renders at its own strength");
+
+    // "Redo word" loads the model again, and the same preset strength reaches the engine.
+    rig.rt.update(|s, _| s.voice.fix_word(1));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four inpaint takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
+    });
+    let scales = spy.scales();
+    assert!(scales.len() > 1, "the inpaint path loads the model: {scales:?}");
+    assert!(scales.iter().all(|&s| s == DEFAULT_ADAPTER_SCALE), "every load uses the preset strength: {scales:?}");
+}
+
+#[test]
+fn a_preset_without_adapter_scale_loads_at_one() {
+    let spy = Arc::new(LoadSpy::new());
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(FakeTranscriber(heard("Joel Ellie"))));
+    preset_with_scale(&rig.dir().join("presets"), "plain", None);
+    rig.rt.update(|s, _| {
+        s.voice.preset_name = "plain".into();
+        s.voice.refresh_presets();
+    });
+    rig.paste_script("Bir paragraf.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    assert_eq!(spy.scales(), vec![1.0], "no adapter_scale reads as the adapter as trained");
+}
+
+#[test]
+fn the_advanced_switch_turns_the_turkish_rule_off() {    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(Spanning));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    assert!(spy.seen.lock().unwrap().iter().all(|r| r.tr_rule), "the rule is on by default");
+    rig.tap("voice-advanced");
+    assert!(rig.on_screen("voice-tr-rule"), "the switch is in the Advanced panel");
+    rig.tap("voice-tr-rule");
+    assert!(!rig.rt.state.voice.adv_tr_rule);
+    drag_wave(&mut rig, 0.5, 1.0);
+    rig.tap("voice-retake");
+    rig.until("retakes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 4)
+    });
+    let last = spy.seen.lock().unwrap().last().cloned().expect("a retake request");
+    assert!(!last.tr_rule, "the switch reaches the render");
+    assert!(!rig.rt.state.voice.project.as_ref().unwrap().render.tr_rule, "saved with the project");
 }
 
 // -- the Frost look --

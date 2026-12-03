@@ -17,7 +17,7 @@ use jeuvoice_omnivoice::chunk;
 use jeuvoice_omnivoice::compare::{compare, stats};
 use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 use jeuvoice_omnivoice::decode::{Mode, Params};
-use jeuvoice_omnivoice::duration::estimate_frames;
+use jeuvoice_omnivoice::duration::{TrLength, estimate_frames};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
 use jeuvoice_omnivoice::service::{write_wav, PartRequest, Voice, RATE};
 
@@ -66,6 +66,8 @@ fn the_service_renders_the_fixture_frames() {
         prompt: Some(&prompt),
         params: Params { mode: Mode::Deterministic, ..Params::default() },
         speed: 1.0,
+        // The fixture recorded the engine's own frame count, so the Turkish rule stays off.
+        tr: TrLength { on: false, rate: None },
     };
     let want = script["target_len"].as_u64().expect("a target length") as usize;
     assert_eq!(voice.expected_frames(&req), want, "the duration estimate");
@@ -118,6 +120,7 @@ fn a_cancel_stops_the_render_inside_the_first_part() {
         prompt: Some(&prompt),
         params: Params { mode: Mode::Deterministic, ..Params::default() },
         speed: 1.0,
+        tr: TrLength::default(),
     };
 
     // The first render pays the graph capture and the kernel load.
@@ -167,6 +170,8 @@ fn a_short_part_takes_the_single_path() {
         prompt: Some(&prompt),
         params: Params { mode: Mode::Product, position_temperature: 5.0, class_temperature: 0.0, seed: 42, ..Params::default() },
         speed: 1.0,
+        // This test is about the code path, not the length rule: keep the engine's count.
+        tr: TrLength { on: false, rate: None },
     };
     let frames = voice.expected_frames(&req);
     assert!(frames < chunk::threshold_frames(), "s2 is short: {frames} frames");
@@ -222,6 +227,8 @@ fn the_long_script_renders_in_chunks_and_matches_the_engine() {
         prompt: Some(&prompt),
         params: Params { mode: Mode::Product, position_temperature: 5.0, class_temperature: 0.0, seed: 42, ..Params::default() },
         speed: 1.0,
+        // The reference frames and the chunks come from the engine, so the Turkish rule stays off.
+        tr: TrLength { on: false, rate: None },
     };
     let frames = voice.expected_frames(&req);
     assert_eq!(frames, reference["target_frames"].as_u64().unwrap_or(0) as usize, "the same frame estimate");
@@ -302,6 +309,7 @@ fn the_first_part_time_with_and_without_a_warm_up() {
         prompt: None,
         params: Params { mode: Mode::Product, position_temperature: 5.0, ..Params::default() },
         speed: 1.0,
+        tr: TrLength::default(),
     };
     let started = Instant::now();
     let first = voice.render(&req, &mut |_, _| {}, None).unwrap();

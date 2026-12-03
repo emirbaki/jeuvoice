@@ -84,7 +84,7 @@ impl Pitch {
         }
     }
 
-    /// The pitch shift this choice gives, in semitones. The tr2 model does not follow
+    /// The pitch shift this choice gives, in semitones. The tr3 model does not follow
     /// the pitch words well, so the app moves the pitch after the render too.
     pub fn semitones(self) -> f32 {
         match self {

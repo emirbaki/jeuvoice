@@ -2,6 +2,7 @@
 
 pub mod preset_editor;
 pub mod state;
+pub mod take_parts;
 pub mod view;
 
 #[cfg(test)]

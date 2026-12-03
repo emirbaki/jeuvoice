@@ -323,6 +323,9 @@ impl PresetEditor {
             PresetKind::Seed => self.traits.instruct(),
             PresetKind::Clone => None,
         };
+        // A new voice on the built-in adapter keeps the strength the user picked for it.
+        let default = jeuvoice_core::preset::default_preset();
+        let adapter_scale = (model.adapter == default.model.adapter).then_some(default.adapter_scale).flatten();
         let preset = Preset {
             name: name.clone(),
             kind: self.kind.clone(),
@@ -339,6 +342,8 @@ impl PresetEditor {
             speed: self.speed,
             pitch_shift: self.pitch_shift,
             variety: self.variety,
+            tr_rate: None,
+            adapter_scale,
         };
         jeuvoice_core::preset::save_preset_with_prompt(presets_dir, &preset, ref_wav.as_deref(), self.prompt.as_deref())
             .map_err(|e| crate::i18n::trf!("The preset could not be saved: {e}", "Hazır ayar kaydedilemedi: {e}"))?;
@@ -351,7 +356,7 @@ impl PresetEditor {
 pub(crate) fn load_model(api: &Arc<dyn EngineApi>, model: &ModelRef, settings: &Settings, store: &dyn TokenStore) -> Result<(), String> {
     let preset = Preset { model: model.clone(), ..jeuvoice_core::preset::default_preset() };
     let adapter = crate::voice::state::resolved_adapter(api, &preset, settings, store)?;
-    let job = api.load(&model.base, adapter.as_deref(), "auto").map_err(|e| e.to_string())?;
+    let job = api.load(&model.base, adapter.as_deref(), preset.adapter_strength(), "auto").map_err(|e| e.to_string())?;
     if crate::voice::state::wait_job(api, &job, std::time::Duration::from_secs(600)) == crate::voice::state::JobEnd::Done {
         Ok(())
     } else {
@@ -407,8 +412,8 @@ mod tests {
         fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
             self.inner.health()
         }
-        fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
-            self.inner.load(m, a, d)
+        fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+            self.inner.load(m, a, s, d)
         }
         fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
             self.inner.unload()
@@ -609,16 +614,16 @@ mod tests {
     /// Records the load calls.
     struct LoadSpy {
         inner: FakeEngineApi,
-        loads: Mutex<Vec<(String, Option<String>, String)>>,
+        loads: Mutex<Vec<(String, Option<String>, f32, String)>>,
     }
 
     impl EngineApi for LoadSpy {
         fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
             self.inner.health()
         }
-        fn load(&self, m: &str, a: Option<&str>, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
-            self.loads.lock().unwrap().push((m.into(), a.map(String::from), d.into()));
-            self.inner.load(m, a, d)
+        fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+            self.loads.lock().unwrap().push((m.into(), a.map(String::from), s, d.into()));
+            self.inner.load(m, a, s, d)
         }
         fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
             self.inner.unload()
@@ -649,7 +654,13 @@ mod tests {
         load_model(&api, &model, &crate::settings::Settings::default(), &store).unwrap();
         assert_eq!(
             spy.loads.lock().unwrap().clone(),
-            vec![("k2-fsa/OmniVoice".to_string(), Some(dir.to_string_lossy().into_owned()), "auto".to_string())]
+            vec![(
+                "k2-fsa/OmniVoice".to_string(),
+                Some(dir.to_string_lossy().into_owned()),
+                jeuvoice_core::preset::DEFAULT_ADAPTER_SCALE,
+                "auto".to_string()
+            )],
+            "the editor loads at the strength of the preset it starts from"
         );
     }
 }

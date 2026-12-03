@@ -42,23 +42,29 @@ pub fn view(s: &App) -> El {
             crate::i18n::tr!("How tr2 was made", "tr2 nasıl yapıldı"),
             crate::style::ButtonKind::Quiet,
             true,
-            |s, _| s.train.show_recipe = true,
+            |s, _| s.train.show_recipe = Some("tr2".into()),
+        ))
+        .child(crate::style::button_kind(
+            "train-recipe-open-tr3",
+            crate::i18n::tr!("How tr3 was made", "tr3 nasıl yapıldı"),
+            crate::style::ButtonKind::Quiet,
+            true,
+            |s, _| s.train.show_recipe = Some("tr3".into()),
         ));
-    let content = if s.train.show_recipe {
-        crate::style::glass(
+    let content = match s.train.show_recipe.as_deref().and_then(recipe_page::recipe) {
+        Some(recipe) => crate::style::glass(
             col()
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
                 .padding(space::S3)
                 .scroll(rune::ScrollSpec { stick_bottom: false })
-                .child(recipe_page::view(&recipe_page::tr2_recipe())),
-        )
-    } else {
-        match s.train.open_tile {
+                .child(recipe_page::view(&recipe)),
+        ),
+        None => match s.train.open_tile {
             None => board::board(&s.train),
             Some(tile) => board::open_layout(s, tile, &adapters),
-        }
+        },
     };
     // A drop anywhere on the page adds clips and shows the Data tile.
     col()

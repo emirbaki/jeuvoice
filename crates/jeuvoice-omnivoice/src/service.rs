@@ -13,14 +13,17 @@ use jeuvoice_gpu::Gpu;
 use crate::audio_decode::{decode_wave, post_process};
 use crate::audio_weights::AudioWeights;
 use crate::config::OmniVoiceConfig;
-use crate::decode::{decode, Params, Tokens};
-use crate::duration::estimate_frames;
+use crate::decode::{decode, decode_inpaint, Inpaint, Params, Tokens};
+use crate::duration::{TrLength, estimate_frames_for};
 use crate::parts::{seed_for, Part};
 use crate::prompt_file::ClonePrompt;
 use crate::text::{build_layout, Bpe};
+use crate::token_file;
 use crate::weights::OmniVoiceWeights;
 use crate::Result;
 use crate::TtsError;
+
+use std::ops::Range;
 
 /// The sample rate of the rendered audio.
 pub const RATE: u32 = 24_000;
@@ -37,6 +40,47 @@ pub struct PartRequest<'a> {
     pub params: Params,
     /// The duration multiplier: 1 is the model's own pace.
     pub speed: f32,
+    /// The Turkish length rule and its rate. Every other language ignores it.
+    pub tr: TrLength,
+}
+
+/// The audio of one rendered part: the wave, and its tokens when the render kept them.
+///
+/// The chunks of a long part come back as one wave with no single token row, so `tokens` is
+/// `None` there. An inpaint of such a part falls back to encoding the wave.
+pub struct PartAudio {
+    pub wave: Vec<f32>,
+    pub tokens: Option<Tokens>,
+}
+
+/// One inpaint request: render `span` of a take again and keep every other token.
+///
+/// The take's audio tokens are the start of the decode, so the wave of the result is a full
+/// part: the take with the new word in it, not a splice.
+pub struct InpaintRequest<'a> {
+    /// The part text of the take.
+    pub text: &'a str,
+    /// The engine's language name or ISO code; `None` lets the model decide.
+    pub language: Option<&'a str>,
+    /// The style instruction (`preset.instruct`): it changes the style ids of the layout.
+    pub instruct: Option<&'a str>,
+    /// The voice prompt, from `prompt_file::ClonePrompt` or the encoder.
+    pub prompt: Option<&'a ClonePrompt>,
+    pub params: Params,
+    /// The audio tokens of the take, codebook-major `[8, frames]`.
+    pub known: &'a Tokens,
+    /// The frames of the take to render again.
+    pub span: Range<usize>,
+    /// The new length of the span, from the Turkish length rule with consonants.
+    pub new_frames: usize,
+    /// Add the 0.3 s silence tail as fixed right context, and cut its samples from the wave.
+    pub tail: bool,
+}
+
+impl From<Vec<f32>> for PartAudio {
+    fn from(wave: Vec<f32>) -> Self {
+        Self { wave, tokens: None }
+    }
 }
 
 /// One finished part, ready for the app's take.
@@ -48,6 +92,8 @@ pub struct RenderedPart {
     pub language: String,
     pub seed: u64,
     pub file: PathBuf,
+    /// The `part_<index>.tokens` file next to the WAV, when the render kept the tokens.
+    pub tokens_file: Option<PathBuf>,
     pub seconds: f64,
 }
 
@@ -62,12 +108,20 @@ pub struct Voice {
 }
 
 impl Voice {
-    /// Load the model folder and, when given, a LoRA adapter.
+    /// Load the model folder and, when given, a LoRA adapter at its trained strength.
     pub fn load(model_dir: &Path, adapter: Option<&Path>) -> Result<Voice> {
+        Self::load_with_scale(model_dir, adapter, 1.0)
+    }
+
+    /// Load the model folder and, when given, a LoRA adapter at `adapter_scale`.
+    ///
+    /// `adapter_scale` is the preset's strength: 1.0 is the adapter as trained, 0.0 the base
+    /// model, and 1.15 the tr3 preset of the app (`preset.adapter_strength()`).
+    pub fn load_with_scale(model_dir: &Path, adapter: Option<&Path>, adapter_scale: f32) -> Result<Voice> {
         let gpu = Gpu::open(0)?;
         let blas = Blas::load(&gpu)?;
         let cfg = OmniVoiceConfig::from_file(&model_dir.join("config.json"))?;
-        let weights = OmniVoiceWeights::load(&gpu, model_dir, adapter, &cfg)?;
+        let weights = OmniVoiceWeights::load_with_scale(&gpu, model_dir, adapter, adapter_scale, &cfg)?;
         let bpe = Bpe::load(&model_dir.join("tokenizer.json"))?;
         let audio = AudioWeights::load(&gpu, model_dir)?;
         Ok(Voice { gpu, blas, cfg, bpe, weights, audio })
@@ -87,6 +141,7 @@ impl Voice {
             // One step is enough: every layer runs and every graph is captured once.
             params: Params { num_step: 1, ..Params::default() },
             speed: 1.0,
+            tr: TrLength::default(),
         };
         self.render(&req, &mut |_, _| {}, None).map(|_| ())
     }
@@ -104,7 +159,7 @@ impl Voice {
         };
         // The duration estimate reads the prompt only when the prompt text says something.
         let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
-        let frames = estimate_frames(req.text, ref_text, ref_frames, req.speed);
+        let frames = estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr);
         let layout = build_layout(
             &self.bpe,
             self.cfg.num_audio_codebook,
@@ -126,21 +181,92 @@ impl Voice {
         Ok(post_process(&wave, ref_rms))
     }
 
+    /// Render one span of a take again and keep every other token.
+    ///
+    /// The target of the decode is the left context, the new span (masked), the right context
+    /// and, at a sentence end, the fixed silence tail (`crate::inpaint`, handoff 2026-12-04,
+    /// section 2). The wave is one part from one decode: the take with the new word, not a
+    /// splice. The tokens of the result leave out the tail frames, whose samples the cut
+    /// removed, so a following inpaint starts from audio that exists.
+    pub fn render_inpaint(
+        &self,
+        req: &InpaintRequest,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+    ) -> Result<PartAudio> {
+        let target = crate::inpaint::build_target(req.known, req.span.clone(), req.new_frames, req.tail)?;
+        let codebooks = self.cfg.num_audio_codebook;
+        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
+            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
+            None => (None, &[][..], 0),
+        };
+        let layout = build_layout(
+            &self.bpe,
+            codebooks,
+            self.cfg.audio_mask_id as i32,
+            req.text,
+            ref_text,
+            req.language,
+            req.instruct,
+            prompt_ids,
+            prompt_len,
+            target.len,
+        )?;
+        let input = Inpaint { known: &target.known, span: target.span.clone() };
+        let tokens = decode_inpaint(
+            &self.weights,
+            &self.cfg,
+            &self.gpu,
+            &self.blas,
+            &layout,
+            prompt_len,
+            target.len,
+            &req.params,
+            Some(&input),
+            progress,
+            cancel,
+        )?;
+        // The wave of the target, before the post-process, so the tail samples cut cleanly.
+        let mut wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
+        if target.tail_frames > 0 {
+            let cut = crate::silence::silence_samples().min(wave.len());
+            wave.truncate(wave.len() - cut);
+        }
+        let wave = post_process(&wave, req.prompt.map(|p| p.rms));
+        // The tail frames described samples that are no longer in the wave: leave them out.
+        let tokens = crate::inpaint::strip_tail(&tokens, target.tail_frames);
+        Ok(PartAudio { wave, tokens: Some(tokens) })
+    }
+
     /// Tokens and audio in one call.
     ///
     /// A part over the engine's chunk threshold renders chunk by chunk (`crate::chunk`). A part
     /// under it takes the one-call path unchanged.
     pub fn render(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize), cancel: Option<&AtomicBool>) -> Result<Vec<f32>> {
+        self.render_with_tokens(req, progress, cancel).map(|audio| audio.wave)
+    }
+
+    /// Tokens and audio in one call, with the tokens when the part took the one-call path.
+    ///
+    /// The tokens let an inpaint decode start from the exact take. A chunked part decodes its
+    /// chunks one by one and has no single token row, so it returns the wave alone.
+    pub fn render_with_tokens(
+        &self,
+        req: &PartRequest,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+    ) -> Result<PartAudio> {
         match crate::chunk::split_part(req.text, self.expected_frames(req)) {
             None => self.render_one(req, progress, cancel),
-            Some(chunks) => self.render_chunks(&chunks, req, progress, cancel),
+            Some(chunks) => self.render_chunks(&chunks, req, progress, cancel).map(PartAudio::from),
         }
     }
 
     /// One model call: the whole part.
-    fn render_one(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize), cancel: Option<&AtomicBool>) -> Result<Vec<f32>> {
+    fn render_one(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize), cancel: Option<&AtomicBool>) -> Result<PartAudio> {
         let tokens = self.render_tokens(req, progress, cancel)?;
-        self.wave_from_tokens(&tokens, req.prompt.map(|p| p.rms))
+        let wave = self.wave_from_tokens(&tokens, req.prompt.map(|p| p.rms))?;
+        Ok(PartAudio { wave, tokens: Some(tokens) })
     }
 
     /// The chunked path of the engine: every chunk with the same voice prompt, one join and one
@@ -178,7 +304,7 @@ impl Voice {
             Some(p) if p.frames() > 0 => (Some(p.text.as_str()), Some(p.frames())),
             _ => (None, None),
         };
-        estimate_frames(req.text, ref_text, ref_frames, req.speed)
+        estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr)
     }
 }
 
@@ -229,9 +355,12 @@ pub struct ScriptSettings {
     pub instruct: Option<String>,
     /// The pitch shift of the preset in semitones. 0 leaves the wave untouched.
     pub pitch: f32,
+    /// The Turkish length rule and its rate. Every other language ignores it.
+    pub tr: TrLength,
 }
 
-/// Render every part, write `part_<index>.wav`, and stop when `cancel` is set.
+/// Render every part, write `part_<index>.wav` and `part_<index>.tokens`, and stop when
+/// `cancel` is set.
 ///
 /// The part file naming and the payload match the engine's `jobs.py`, so the app's take code
 /// reads either one. A cancel returns the parts finished so far, as the engine does.
@@ -254,12 +383,16 @@ pub fn render_script(
             prompt,
             params: Params { seed, ..settings.params },
             speed: settings.speed,
+            tr: settings.tr,
         };
-        voice.render(&req, &mut |_, _| {}, Some(cancel))
+        voice.render_with_tokens(&req, &mut |_, _| {}, Some(cancel))
     })
 }
 
 /// The part loop on its own, with the render as a closure, so it can be tested without a model.
+///
+/// The closure returns the wave and, when the render kept them, the part tokens. The loop
+/// writes `part_<index>.tokens` next to the WAV.
 #[allow(clippy::too_many_arguments)]
 pub fn render_parts_with(
     parts: &[Part],
@@ -268,7 +401,7 @@ pub fn render_parts_with(
     out_dir: &Path,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize),
-    mut render_one: impl FnMut(&Part, u64) -> Result<Vec<f32>>,
+    mut render_one: impl FnMut(&Part, u64) -> Result<PartAudio>,
 ) -> Result<Vec<RenderedPart>> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| TtsError::Render(format!("the output folder could not be made: {e}")))?;
@@ -280,8 +413,8 @@ pub fn render_parts_with(
             return Ok(done);
         }
         let seed = seed_for(part.index, settings.base_seed, has_prompt);
-        let wave = match render_one(part, seed) {
-            Ok(wave) => wave,
+        let audio = match render_one(part, seed) {
+            Ok(audio) => audio,
             // A cancel inside a part keeps the parts finished before it, as a cancel between
             // parts does. The app shows a stopped render, not an error.
             Err(TtsError::Cancelled) => {
@@ -292,9 +425,22 @@ pub fn render_parts_with(
         };
         // The engine shifts the pitch after the post-process and before the file (`jobs.py`,
         // line 180). 0 semitones returns the wave untouched.
-        let wave = crate::pitch::shift(&wave, RATE, settings.pitch);
+        let wave = crate::pitch::shift(&audio.wave, RATE, settings.pitch);
         let file = out_dir.join(format!("part_{}.wav", part.index));
         write_wav(&file, &wave, RATE)?;
+        // The tokens sit next to the WAV for an inpaint decode. A part with no single token row
+        // removes an old file, so a stale take can never be the start of an inpaint.
+        let tokens_path = token_file::part_path(out_dir, part.index);
+        let tokens_file = match &audio.tokens {
+            Some(tokens) => {
+                token_file::write(&tokens_path, tokens).map_err(|e| TtsError::Render(format!("{}: {e}", tokens_path.display())))?;
+                Some(tokens_path)
+            }
+            None => {
+                let _ = std::fs::remove_file(&tokens_path);
+                None
+            }
+        };
         done.push(RenderedPart {
             index: part.index,
             paragraph: part.paragraph,
@@ -302,6 +448,7 @@ pub fn render_parts_with(
             language: part.language.clone(),
             seed,
             file,
+            tokens_file,
             seconds: wave.len() as f64 / RATE as f64,
         });
         progress(n + 1, total);
@@ -310,19 +457,7 @@ pub fn render_parts_with(
 }
 
 /// Join the parts with the pauses: `pause` inside a paragraph and `para_pause` between two.
-pub fn join_parts(rendered: &[(usize, Vec<f32>)], pause: f32, para_pause: f32, rate: u32) -> Vec<f32> {
-    let gap = |seconds: f32| ((seconds.max(0.0) * rate as f32) as usize).min(rate as usize * 5);
-    let mut out = Vec::new();
-    for (i, (paragraph, wave)) in rendered.iter().enumerate() {
-        if i > 0 {
-            let previous = rendered[i - 1].0;
-            let seconds = if previous == *paragraph { pause } else { para_pause };
-            out.extend(std::iter::repeat_n(0.0, gap(seconds)));
-        }
-        out.extend_from_slice(wave);
-    }
-    out
-}
+pub use crate::join::join_parts;
 
 /// Write a mono 24 kHz WAV from floats.
 pub fn write_wav(path: &Path, wave: &[f32], rate: u32) -> Result<()> {
@@ -338,35 +473,8 @@ pub fn write_wav(path: &Path, wave: &[f32], rate: u32) -> Result<()> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn the_parts_join_with_the_engine_pauses() {
-        let rate = 24_000;
-        let a = vec![0.5f32; rate as usize / 2]; // 0.5 s
-        let b = vec![0.25f32; rate as usize / 4]; // 0.25 s
-        let out = join_parts(&[(0, a.clone()), (0, b.clone())], 0.1, 0.3, rate);
-        assert_eq!(out.len(), a.len() + b.len() + 2400, "0.1 s inside a paragraph");
-        assert_eq!(out[a.len()], 0.0, "the gap is silent");
-
-        let out = join_parts(&[(0, a.clone()), (1, b.clone())], 0.1, 0.3, rate);
-        assert_eq!(out.len(), a.len() + b.len() + 7200, "0.3 s between paragraphs");
-
-        let out = join_parts(&[(0, a.clone())], 0.1, 0.3, rate);
-        assert_eq!(out.len(), a.len(), "one part has no gap");
-    }
-
-    #[test]
-    fn a_negative_or_huge_pause_is_kept_sane() {
-        let rate = 24_000;
-        let wave = vec![0.1f32; 240];
-        // A 60 s pause inside a paragraph is capped at 5 s, and a negative pause is silence.
-        let out = join_parts(&[(0, wave.clone()), (0, wave.clone())], 60.0, -1.0, rate);
-        assert_eq!(out.len(), 240 * 2 + rate as usize * 5, "the pause is capped at 5 s");
-        let out = join_parts(&[(0, wave.clone()), (1, wave.clone())], 0.0, -2.0, rate);
-        assert_eq!(out.len(), 240 * 2, "a negative paragraph pause adds nothing");
-    }
-
     fn settings() -> ScriptSettings {
-        ScriptSettings { params: Params::default(), speed: 1.0, pause: 0.1, para_pause: 0.3, base_seed: 3, instruct: None, pitch: 0.0 }
+        ScriptSettings { params: Params::default(), speed: 1.0, pause: 0.1, para_pause: 0.3, base_seed: 3, instruct: None, pitch: 0.0, tr: TrLength::default() }
     }
 
     fn two_parts() -> Vec<Part> {
@@ -384,7 +492,7 @@ mod tests {
         let mut progress = Vec::new();
         let out = render_parts_with(&two_parts(), &settings(), true, dir.path(), &cancel, &mut |done, total| progress.push((done, total)), |part, seed| {
             seen.push((part.index, seed));
-            Ok(vec![0.1f32; 480])
+            Ok(vec![0.1f32; 480].into())
         })
         .unwrap();
         assert_eq!(out.len(), 2);
@@ -393,7 +501,34 @@ mod tests {
         assert!(out.iter().all(|p| p.file.is_file()));
         assert_eq!(seen, vec![(1, 4), (2, 5)], "the seed counts up with a prompt");
         assert_eq!(progress, vec![(1, 2), (2, 2)]);
+        assert!(out.iter().all(|p| p.tokens_file.is_none()), "a render without tokens writes no token file");
         assert!((out[0].seconds - 480.0 / RATE as f64).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_part_tokens_write_next_to_the_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let tokens = Tokens { codebooks: 8, len: 3, ids: (0..24).map(|i| i * 3).collect() };
+        let wanted = tokens.clone();
+        let out = render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, move |_, _| {
+            Ok(PartAudio { wave: vec![0.0f32; 48], tokens: Some(wanted.clone()) })
+        })
+        .unwrap();
+        let file = dir.path().join("part_1.tokens");
+        assert_eq!(out[0].tokens_file.as_deref(), Some(file.as_path()));
+        assert_eq!(token_file::read(&file).unwrap(), tokens, "the token file holds the same ids");
+    }
+
+    #[test]
+    fn a_part_without_tokens_removes_an_old_token_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let stale = token_file::part_path(dir.path(), 1);
+        token_file::write(&stale, &Tokens { codebooks: 8, len: 1, ids: vec![1; 8] }).unwrap();
+        let out = render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(vec![0.0f32; 48].into())).unwrap();
+        assert!(out[0].tokens_file.is_none());
+        assert!(!stale.exists(), "the stale token file must go, or an inpaint starts from the old take");
     }
 
     #[test]
@@ -401,7 +536,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cancel = AtomicBool::new(false);
         let tone = a_tone();
-        let out = render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone())).unwrap();
+        let out = render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone().into())).unwrap();
         let plain = dir.path().join("plain.wav");
         write_wav(&plain, &tone, RATE).unwrap();
         assert_eq!(
@@ -418,7 +553,7 @@ mod tests {
         let tone = a_tone();
         let mut shifted = settings();
         shifted.pitch = 3.0;
-        let out = render_parts_with(&two_parts()[..1], &shifted, true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone())).unwrap();
+        let out = render_parts_with(&two_parts()[..1], &shifted, true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone().into())).unwrap();
         let plain = dir.path().join("plain.wav");
         write_wav(&plain, &tone, RATE).unwrap();
         assert_ne!(std::fs::read(&out[0].file).unwrap(), std::fs::read(&plain).unwrap(), "+3 semitones must change the wave");
@@ -439,7 +574,7 @@ mod tests {
         let out = render_parts_with(&two_parts(), &settings(), true, dir.path(), &cancel, &mut report, |_, _| {
             calls += 1;
             if calls == 1 {
-                return Ok(vec![0.1f32; 48]);
+                return Ok(vec![0.1f32; 48].into());
             }
             // The second part stops inside its decode, after a step.
             Err(TtsError::Cancelled)
@@ -458,7 +593,7 @@ mod tests {
         let mut seeds = Vec::new();
         let mut out = render_parts_with(&two_parts(), &settings(), false, dir.path(), &cancel, &mut |_, _| {}, |_, seed| {
             seeds.push(seed);
-            Ok(vec![0.0f32; 48])
+            Ok(vec![0.0f32; 48].into())
         })
         .unwrap();
         assert_eq!(seeds, vec![3, 3], "no prompt, no count up");
@@ -494,6 +629,7 @@ mod tests {
             prompt: None,
             params: Params { seed, ..Params::default() },
             speed: 1.0,
+            tr: TrLength::default(),
         }
     }
 

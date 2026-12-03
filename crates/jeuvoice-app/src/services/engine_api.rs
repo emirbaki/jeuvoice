@@ -68,6 +68,10 @@ pub struct Preset {
     pub pitch_shift: f32,
     /// The token sampling temperature (0 is the likeliest sound).
     pub variety: f32,
+    /// Syllables per second for the Turkish length rule. `None` reads as 7.55.
+    pub tr_rate: Option<f32>,
+    /// Use the Turkish syllable length rule. On by default.
+    pub tr_rule: bool,
     pub instruct: Option<String>,
     pub ref_audio: Option<String>,
     pub ref_text: Option<String>,
@@ -88,6 +92,8 @@ impl Default for Preset {
             speed: 1.0,
             pitch_shift: 0.0,
             variety: 0.0,
+            tr_rate: None,
+            tr_rule: true,
             instruct: None,
             ref_audio: None,
             ref_text: None,
@@ -125,6 +131,34 @@ pub struct PartResult {
     pub guidance: f32,
     pub file: String,
     pub audio_s: f32,
+    /// The `part_<index>.tokens` file next to the part WAV, when the render kept the tokens.
+    /// An inpaint decode starts from them.
+    #[serde(default)]
+    pub tokens_file: Option<String>,
+}
+
+/// One span of a take to render again: the inpaint path of the app.
+///
+/// The span is a frame range of the part's audio tokens, which cover the part without the
+/// 0.1 s pad on each side. Every token outside the span stays as it was.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InpaintSpec {
+    /// The take WAV that holds the word. The engine encodes it when `tokens_file` is `None`.
+    pub take_wav: std::path::PathBuf,
+    /// The tokens of the part, when a file has them.
+    pub tokens_file: Option<std::path::PathBuf>,
+    /// The first and last-plus-one frames of the span.
+    pub span: (usize, usize),
+    /// The new length of the span, from the Turkish length rule with consonants.
+    pub new_frames: usize,
+    /// The span runs to the end of the take: add the silence tail.
+    pub tail: bool,
+    /// The text of the part to render again. Empty: the engine uses the planned part text.
+    pub text: String,
+    /// The language of that part. Empty: the engine uses the planned part language.
+    pub language: String,
+    /// The part index in the script, for the part file name. `None`: the planned part.
+    pub part_index: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -194,9 +228,21 @@ impl JobStatus {
 /// The engine API. All methods are blocking; call them on a worker.
 pub trait EngineApi: Send + Sync {
     fn health(&self) -> Result<Health, EngineError>;
-    fn load(&self, model: &str, adapter_dir: Option<&str>, device: &str) -> Result<JobId, EngineError>;
+    /// Load a model and, when given, a LoRA adapter at `adapter_scale` (`preset.adapter_strength()`).
+    /// 1.0 is the adapter as trained, 0.0 the base model.
+    fn load(&self, model: &str, adapter_dir: Option<&str>, adapter_scale: f32, device: &str) -> Result<JobId, EngineError>;
     fn unload(&self) -> Result<(), EngineError>;
     fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError>;
+    /// Render one span of a take again and keep every other token (handoff 2026-12-04).
+    ///
+    /// The job answers a [`RenderResult`] with the one part of the take, so the app writes and
+    /// transcribes it as it does a retake. An engine without the inpaint path says so in plain
+    /// words, and the app falls back to the paragraph retake.
+    fn inpaint(&self, _req: &RenderRequest, _spec: &InpaintSpec) -> Result<JobId, EngineError> {
+        Err(EngineError::Failed(
+            crate::i18n::tr!("This engine cannot redo one word.", "Bu motor tek sözcüğü yeniden üretemez.").into(),
+        ))
+    }
     fn job(&self, id: &JobId) -> Result<JobStatus, EngineError>;
     /// Stop a job. No tab has a cancel button yet, so only the tests call it.
     #[allow(dead_code)]
@@ -264,7 +310,7 @@ impl EngineApi for FakeEngineApi {
         })
     }
 
-    fn load(&self, _model: &str, _adapter_dir: Option<&str>, _device: &str) -> Result<JobId, EngineError> {
+    fn load(&self, _model: &str, _adapter_dir: Option<&str>, _adapter_scale: f32, _device: &str) -> Result<JobId, EngineError> {
         let id = format!("job-{}", self.jobs.lock().unwrap().len() + 1);
         self.jobs.lock().unwrap().push(JobStatus {
             state: JobState::Done,
@@ -299,6 +345,13 @@ impl EngineApi for FakeEngineApi {
             let file = req.out_dir.join(format!("part_{index}.wav"));
             std::fs::create_dir_all(&req.out_dir).map_err(|_| EngineError::Failed("A file could not be saved.".into()))?;
             write_wav(&file, &samples).map_err(|_| EngineError::Failed("A file could not be saved.".into()))?;
+            // The real engine keeps the audio tokens of every part, so a word fix needs no
+            // re-encode. The fake keeps a row of the same length.
+            let tokens_path = req.out_dir.join(format!("part_{index}.tokens"));
+            let frames = samples.len() / 960;
+            let tokens = jeuvoice_omnivoice::decode::Tokens { codebooks: 8, len: frames, ids: vec![0; 8 * frames] };
+            jeuvoice_omnivoice::token_file::write(&tokens_path, &tokens)
+                .map_err(|_| EngineError::Failed("A file could not be saved.".into()))?;
             parts.push(PartResult {
                 index,
                 paragraph: para,
@@ -308,6 +361,7 @@ impl EngineApi for FakeEngineApi {
                 guidance: req.preset.guidance,
                 file: file.to_string_lossy().into_owned(),
                 audio_s: secs,
+                tokens_file: Some(tokens_path.to_string_lossy().into_owned()),
             });
         }
         let id = format!("job-{}", self.jobs.lock().unwrap().len() + 1);
@@ -320,6 +374,14 @@ impl EngineApi for FakeEngineApi {
             error: None,
         });
         Ok(id)
+    }
+
+    /// The inpaint path of the fake: one silent part, as a render of the paragraph writes it.
+    fn inpaint(&self, req: &RenderRequest, spec: &InpaintSpec) -> Result<JobId, EngineError> {
+        if !spec.take_wav.exists() {
+            return Err(EngineError::Failed("The take file is not there.".into()));
+        }
+        self.render(req)
     }
 
     fn job(&self, id: &JobId) -> Result<JobStatus, EngineError> {

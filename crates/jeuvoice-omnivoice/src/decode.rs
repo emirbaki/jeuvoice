@@ -4,6 +4,13 @@
 //! unconditioned row. Classifier-free guidance mixes their logits, the model picks a token
 //! for every masked position, and the `k` most confident positions are written. The engine
 //! does the same in `_generate_iterative` (`omnivoice.py:1275`).
+//!
+//! An inpaint decode starts from the known tokens of a take and masks only the frames of the
+//! bad word. The other tokens stay fixed, so the model renders the word again in place.
+
+use std::ops::Range;
+
+use crate::TtsError;
 
 
 /// How the positions are chosen and the tokens sampled.
@@ -65,7 +72,14 @@ pub fn time_steps(num_step: usize, t_shift: f32) -> Vec<f32> {
 /// steps do not unmask evenly: the shift curve gives the early steps fewer pairs, because a
 /// wrong token early costs more.
 pub fn schedule(target_len: usize, codebooks: usize, params: &Params) -> Vec<usize> {
-    let total = target_len * codebooks;
+    schedule_positions(target_len * codebooks, params)
+}
+
+/// How many of `total` masked pairs each step unmasks. The last step takes the rest.
+///
+/// A normal decode masks `codebooks * target_len` pairs. An inpaint decode masks only
+/// `codebooks * span.len()` pairs, so it uses the same curve over that smaller total.
+pub fn schedule_positions(total: usize, params: &Params) -> Vec<usize> {
     let times = time_steps(params.num_step, params.t_shift);
     let mut remaining = total;
     let mut out = Vec::with_capacity(params.num_step);
@@ -81,6 +95,121 @@ pub fn schedule(target_len: usize, codebooks: usize, params: &Params) -> Vec<usi
         remaining -= count;
     }
     out
+}
+
+/// The known target tokens of a take and the frames to render again. `known` is
+/// codebook-major, `codebooks * target_len`. Every codebook of the frames in `span` starts
+/// masked, and every frame outside the span keeps its known token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Inpaint<'a> {
+    pub known: &'a [i32],
+    pub span: Range<usize>,
+}
+
+/// Checks an inpaint input before the decode reads it. Returns `TtsError::Render` with a
+/// message a user can act on, never a panic.
+pub fn check_inpaint(
+    known: &[i32],
+    codebooks: usize,
+    target_len: usize,
+    span: &Range<usize>,
+    mask_id: i32,
+) -> crate::Result<()> {
+    let need = codebooks * target_len;
+    if known.len() != need {
+        return Err(TtsError::Render(format!(
+            "the inpaint input has {} known tokens, not {need} ({codebooks} codebooks of {target_len} frames)",
+            known.len()
+        )));
+    }
+    if span.start >= span.end {
+        return Err(TtsError::Render(format!(
+            "the inpaint span {}..{} is empty",
+            span.start, span.end
+        )));
+    }
+    if span.end > target_len {
+        return Err(TtsError::Render(format!(
+            "the inpaint span {}..{} ends past the {target_len} target frames",
+            span.start, span.end
+        )));
+    }
+    for c in 0..codebooks {
+        for p in 0..target_len {
+            if !span.contains(&p) && known[c * target_len + p] == mask_id {
+                return Err(TtsError::Render(format!(
+                    "the known token of codebook {c}, frame {p} is the mask id, but frame {p} is outside the span"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The target tokens of the first decode step: `known`, with every codebook of the span
+/// frames set to the mask id. The input is checked first.
+pub fn inpaint_start(
+    known: &[i32],
+    codebooks: usize,
+    target_len: usize,
+    span: &Range<usize>,
+    mask_id: i32,
+) -> crate::Result<Vec<i32>> {
+    check_inpaint(known, codebooks, target_len, span, mask_id)?;
+    let mut tokens = known.to_vec();
+    for c in 0..codebooks {
+        for p in span.clone() {
+            tokens[c * target_len + p] = mask_id;
+        }
+    }
+    Ok(tokens)
+}
+
+/// Sets the score of every pair outside the span to minus infinity. The top-k and the Gumbel
+/// noise then cannot pick a known frame, so it keeps its input token.
+pub fn mask_outside_span(scores: &mut [f32], codebooks: usize, target_len: usize, span: &Range<usize>) {
+    assert_eq!(
+        scores.len(),
+        codebooks * target_len,
+        "mask_outside_span: the scores must cover every codebook and frame"
+    );
+    for c in 0..codebooks {
+        for p in 0..target_len {
+            if !span.contains(&p) {
+                scores[c * target_len + p] = f32::NEG_INFINITY;
+            }
+        }
+    }
+}
+
+/// Checks that every token outside the span still equals `known`. Returns
+/// `TtsError::Render` if the decode changed one, never a panic.
+pub fn check_identity(
+    tokens: &[i32],
+    known: &[i32],
+    codebooks: usize,
+    target_len: usize,
+    span: &Range<usize>,
+) -> crate::Result<()> {
+    if tokens.len() != known.len() {
+        return Err(TtsError::Render(format!(
+            "the inpaint decode returned {} tokens, not {}",
+            tokens.len(),
+            known.len()
+        )));
+    }
+    for c in 0..codebooks {
+        for p in 0..target_len {
+            let index = c * target_len + p;
+            if !span.contains(&p) && tokens[index] != known[index] {
+                return Err(TtsError::Render(format!(
+                    "the inpaint decode changed codebook {c}, frame {p} outside the span: {} became {}",
+                    known[index], tokens[index]
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The most positions one pass can hold. A render of 8.4 s uses 486; the prompt and the target
@@ -271,7 +400,7 @@ pub fn select_positions_with_noise(scores: &[f32], masked: &[bool], temperature:
     pick_positions(&noised, masked, k)
 }
 #[cfg(feature = "cuda-kernels")]
-pub use gpu::decode;
+pub use gpu::{decode, decode_inpaint};
 
 #[cfg(feature = "cuda-kernels")]
 mod gpu {
@@ -310,6 +439,30 @@ mod gpu {
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<Tokens> {
+        decode_inpaint(
+            w, cfg, gpu, blas, layout, prompt_len, target_len, params, None, progress, cancel,
+        )
+    }
+
+    /// Runs the masked decode with an optional inpaint input.
+    ///
+    /// With `inpaint`, the tokens start from the known take, only the span frames are masked,
+    /// and the schedule counts only `codebooks * span.len()` pairs. Every frame outside the
+    /// span keeps its known token. Without `inpaint` the call is a normal decode.
+    #[allow(clippy::too_many_arguments)]
+    pub fn decode_inpaint(
+        w: &OmniVoiceWeights,
+        cfg: &OmniVoiceConfig,
+        gpu: &Gpu,
+        blas: &Blas,
+        layout: &Layout,
+        prompt_len: usize,
+        target_len: usize,
+        params: &Params,
+        inpaint: Option<&Inpaint<'_>>,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<Tokens> {
         if params.num_step == 0 {
             return Err(TtsError::Render("the decode needs at least one step".into()));
         }
@@ -330,7 +483,12 @@ mod gpu {
             )));
         }
 
-        let mut tokens = vec![mask_id as i32; codebooks * target_len];
+        // The inpaint start is `known` with the span frames masked. The normal start is all
+        // masked. The check runs before any GPU work.
+        let mut tokens = match inpaint {
+            Some(input) => inpaint_start(input.known, codebooks, target_len, &input.span, mask_id as i32)?,
+            None => vec![mask_id as i32; codebooks * target_len],
+        };
         // The two rows of a step: the conditioned row is the whole layout, the unconditioned
         // row is the target frames alone. Both have `seq` positions in the padded batch.
         let mut ids = vec![mask_id as i32; 2 * codebooks * seq];
@@ -338,7 +496,13 @@ mod gpu {
         mask[..seq].copy_from_slice(&layout.audio_mask);
         mask[seq..seq + target_len].fill(1);
 
-        let counts = schedule(target_len, codebooks, params);
+        // An inpaint decode has only the span pairs to fill, so the same curve runs over the
+        // smaller total. A normal decode masks the whole target.
+        let masked_total = match inpaint {
+            Some(input) => codebooks * input.span.len(),
+            None => codebooks * target_len,
+        };
+        let counts = schedule_positions(masked_total, params);
         let width = w.act.logits.shape()[1];
         let mut rng = rng_for(params.seed);
         let mut scores = vec![f32::NEG_INFINITY; codebooks * target_len];
@@ -515,6 +679,11 @@ mod gpu {
             }
 
             }
+            // A frame outside the inpaint span keeps its known token: its score is minus
+            // infinity before the top-k, so neither the score nor the Gumbel noise can pick it.
+            if let Some(input) = inpaint {
+                mask_outside_span(&mut scores, codebooks, target_len, &input.span);
+            }
             // The position noise of the product mode, drawn once per masked pair in
             // codebook-major order, so one seed is repeatable. With temperature 0 the score is
             // untouched, and the product mode gives exactly the deterministic tokens.
@@ -536,12 +705,139 @@ mod gpu {
         if tokens.iter().any(|&t| t == mask_id as i32) {
             return Err(TtsError::Render("the decode left masked frames: the schedule did not fill them".into()));
         }
+        // An inpaint decode must leave every known frame as it was. A changed token means the
+        // span or the schedule was wrong, so the take is not usable.
+        if let Some(input) = inpaint {
+            check_identity(&tokens, input.known, codebooks, target_len, &input.span)?;
+        }
         Ok(Tokens { codebooks, len: target_len, ids: tokens })
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::ops::Range;
+
+    /// A target of `target_len` frames and a known token per pair: codebook * 100 + frame.
+    fn known_tokens(codebooks: usize, target_len: usize) -> Vec<i32> {
+        let mut known = Vec::with_capacity(codebooks * target_len);
+        for c in 0..codebooks {
+            for p in 0..target_len {
+                known.push((c * 100 + p) as i32);
+            }
+        }
+        known
+    }
+
+    #[test]
+    fn the_inpaint_schedule_counts_only_the_span() {
+        let codebooks = 8;
+        let target_len = 40;
+        let span = 10..13;
+        let params = Params { num_step: 32, ..Params::default() };
+        let counts = schedule_positions(codebooks * span.len(), &params);
+        assert_eq!(counts.len(), params.num_step);
+        assert_eq!(counts.iter().sum::<usize>(), codebooks * span.len());
+        // Every count is a real slice of the span, never of the whole target.
+        let full = schedule(target_len, codebooks, &params);
+        assert!(counts.iter().sum::<usize>() < full.iter().sum::<usize>());
+        assert_eq!(full, schedule_positions(codebooks * target_len, &params));
+    }
+
+    #[test]
+    fn an_inpaint_position_outside_the_span_is_never_picked() {
+        // Two codebooks and four frames. The span is frames 1..3, so frames 0 and 3 are
+        // known. The known promises the highest scores, and a large noise value: neither may
+        // win a slot, because the mask sets them to minus infinity before the top-k.
+        let codebooks = 2;
+        let target_len = 4;
+        let span = 1..3;
+        let mut scores = vec![0.0f32; codebooks * target_len];
+        scores[0] = 100.0;
+        scores[codebooks * 3 + 1] = 90.0;
+        mask_outside_span(&mut scores, codebooks, target_len, &span);
+        assert_eq!(scores[0], f32::NEG_INFINITY);
+        assert_eq!(scores[codebooks * 3 + 1], f32::NEG_INFINITY);
+        let masked = vec![true; codebooks * target_len];
+        let picks = pick_positions(&scores, &masked, codebooks * span.len());
+        assert_eq!(picks.len(), codebooks * span.len());
+        for flat in picks {
+            let frame = flat % target_len;
+            assert!(span.contains(&frame), "frame {frame} is outside the span");
+        }
+        // The Gumbel noise comes after the minus infinity: a finite noise cannot lift it.
+        let mut noise = vec![0.0f32; codebooks * target_len];
+        noise[0] = 1e9;
+        noise[codebooks * 3 + 1] = 1e9;
+        let picks = select_positions_with_noise(&scores, &masked, 1.0, codebooks * span.len(), &noise);
+        for flat in picks {
+            let frame = flat % target_len;
+            assert!(span.contains(&frame), "frame {frame} is outside the span");
+        }
+    }
+
+    #[test]
+    fn the_inpaint_start_keeps_the_known_tokens_and_masks_the_span() {
+        let codebooks = 3;
+        let target_len = 5;
+        let span = 2..4;
+        let mask_id = 1024;
+        let known = known_tokens(codebooks, target_len);
+        let start = inpaint_start(&known, codebooks, target_len, &span, mask_id).unwrap();
+        assert_eq!(start.len(), known.len());
+        for c in 0..codebooks {
+            for p in 0..target_len {
+                let index = c * target_len + p;
+                if span.contains(&p) {
+                    assert_eq!(start[index], mask_id, "codebook {c}, frame {p}");
+                } else {
+                    assert_eq!(start[index], known[index], "codebook {c}, frame {p}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_inpaint_input_is_checked() {
+        let codebooks = 2;
+        let target_len = 4;
+        let mask_id = 1024;
+        let known = known_tokens(codebooks, target_len);
+        let valid = |span: Range<usize>, ids: &[i32]| inpaint_start(ids, codebooks, target_len, &span, mask_id);
+        // A valid input passes.
+        assert!(valid(1..3, &known).is_ok());
+        // An empty span has nothing to render.
+        assert!(valid(2..2, &known).is_err());
+        // A span past the end has no frames.
+        assert!(valid(3..5, &known).is_err());
+        assert!(valid(4..4, &known).is_err());
+        // The known tokens must cover every codebook and frame.
+        assert!(valid(1..3, &known[..known.len() - 1]).is_err());
+        let mut short = known.clone();
+        short.push(7);
+        assert!(valid(1..3, &short).is_err());
+        // A mask id inside the known context means the caller lost a token.
+        let mut masked = known.clone();
+        masked[0] = mask_id;
+        assert!(valid(1..3, &masked).is_err());
+    }
+
+    #[test]
+    fn the_identity_check_reports_a_changed_token() {
+        let codebooks = 2;
+        let target_len = 4;
+        let span = 1..3;
+        let known = known_tokens(codebooks, target_len);
+        let tokens = inpaint_start(&known, codebooks, target_len, &span, 1024).unwrap();
+        // The masked span may change freely.
+        assert!(check_identity(&tokens, &known, codebooks, target_len, &span).is_ok());
+        let mut changed = tokens.clone();
+        changed[0] = 9;
+        assert!(check_identity(&changed, &known, codebooks, target_len, &span).is_err());
+        let mut changed = tokens.clone();
+        changed[codebooks * 3 + 1] = 9;
+        assert!(check_identity(&changed, &known, codebooks, target_len, &span).is_err());
+    }
 
     /// The engine's own formula, in f64: three log_softmaxes, the mask after the last one.
     fn engine_guide(c: &[f64], u: &[f64], g: f64, mask: usize) -> (f64, usize) {

@@ -44,6 +44,14 @@ fn missing_and_broken_projects_give_plain_errors() {
 }
 
 #[test]
+fn an_old_project_reads_the_turkish_rule_as_on() {
+    let mut json = serde_json::to_value(project()).unwrap();
+    json["render"].as_object_mut().unwrap().remove("tr_rule");
+    let p: Project = serde_json::from_value(json).unwrap();
+    assert!(p.render.tr_rule);
+}
+
+#[test]
 fn history_undo_redo_order() {
     let (a, mut b) = (project(), project());
     b.name = "ikinci".into();

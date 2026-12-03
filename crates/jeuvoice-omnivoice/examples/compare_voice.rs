@@ -43,7 +43,8 @@ use jeuvoice_omnivoice::audio_weights::AudioWeights;
 use jeuvoice_omnivoice::compare::{compare, stats, WaveStats, RATE};
 use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 use jeuvoice_omnivoice::decode::{sample_row_with_noise, select_positions_with_noise, Mode, Params, Tokens};
-use jeuvoice_omnivoice::paths::{adapter_dir, data_models_dir};
+use jeuvoice_omnivoice::duration::TrLength;
+use jeuvoice_omnivoice::paths::{ADAPTER_DIR_NAME_TR2, adapter_dir_of, data_models_dir};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
 use jeuvoice_omnivoice::service::{write_wav, PartRequest, Voice};
 
@@ -121,7 +122,7 @@ fn load_voice() -> Result<Voice, Box<dyn std::error::Error>> {
     let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())?;
     let appdata = std::env::var("APPDATA").ok();
     let models = data_models_dir(None, appdata.as_deref())?;
-    Ok(Voice::load(&dir, adapter_dir(&models).as_deref())?)
+    Ok(Voice::load(&dir, adapter_dir_of(&models, ADAPTER_DIR_NAME_TR2).as_deref())?)
 }
 
 fn prompt_of(script: &serde_json::Value, ref_text: &str) -> Result<ClonePrompt, Box<dyn std::error::Error>> {
@@ -188,6 +189,8 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
             instruct: None,
             params: app_params(5.0),
             speed,
+            // The table compares the frame count with the engine's, so the Turkish rule is off.
+            tr: TrLength { on: false, rate: None },
         };
         let frames = voice.expected_frames(&req);
 
@@ -239,6 +242,7 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
                 instruct: None,
                 params: Params { seed, ..app_params(5.0) },
                 speed,
+                tr: TrLength { on: false, rate: None },
             };
             let seed_tokens = voice.render_tokens(&req, &mut |_, _| {}, None)?;
             let token_file = out.join(format!("tokens_rust_{id}_s{seed}.bin"));
@@ -374,6 +378,7 @@ fn probe(runs: usize) -> Result<(), Box<dyn std::error::Error>> {
             instruct: None,
             params: app_params(temperature),
             speed,
+            tr: TrLength { on: false, rate: None },
         };
         voice.render(&req, &mut |_, _| {}, None)?;
         let mut times = Vec::new();
