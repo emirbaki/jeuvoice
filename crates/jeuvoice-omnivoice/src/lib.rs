@@ -17,6 +17,7 @@ pub mod index;
 pub mod inpaint;
 pub mod inputs;
 pub mod instruct;
+pub mod join;
 mod lang;
 pub mod lora;
 pub mod parts;
