@@ -124,8 +124,8 @@ pub struct TrainData {
     pub edit_field: TextEdit,
     /// The Kaggle key form is open.
     pub show_kaggle_form: bool,
-    /// The tr2 recipe page is open.
-    pub show_recipe: bool,
+    /// The recipe page that is open (the recipe name), if any.
+    pub show_recipe: Option<String>,
     /// The open tile. `None` shows the board. Not saved: the board shows on each start.
     pub open_tile: Option<TrainTile>,
     pub kaggle_user_field: TextEdit,
@@ -216,7 +216,7 @@ impl TrainData {
             editing: None,
             edit_field: TextEdit::new(""),
             show_kaggle_form: false,
-            show_recipe: false,
+            show_recipe: None,
             open_tile: None,
             kaggle_user_field: TextEdit::new(""),
             kaggle_key_field: TextEdit::new(""),
@@ -540,13 +540,16 @@ impl TrainData {
         }
     }
 
-    /// Fill the data step from the tr2 recipe: its settings, its HF sources
+    /// Fill the data step from the named recipe: its settings, its HF sources
     /// (downloads start at once), its local sources (the user points at a folder).
-    pub fn train_like_tr2(&mut self) {
+    pub fn train_like(&mut self, name: &str) {
         // The recipe page closes and the Data tile shows the new sources.
-        self.show_recipe = false;
+        self.show_recipe = None;
         self.open_tile = Some(TrainTile::Data);
-        let recipe = crate::train::recipe_page::tr2_recipe();
+        let Some(recipe) = crate::train::recipe_page::recipe(name) else {
+            self.notice = Some(crate::i18n::tr!("This recipe is not in the app.", "Bu tarif uygulamada yok.").into());
+            return;
+        };
         self.project.settings = recipe.settings.clone();
         self.sync_settings_fields();
         for src in recipe.sources {
@@ -567,7 +570,7 @@ impl TrainData {
                 }
             }
         }
-        self.show_recipe = false;
+        self.show_recipe = None;
         self.save();
     }
 

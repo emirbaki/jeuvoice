@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use jeuvoice_omnivoice::config::{OmniVoiceConfig, default_cache_root, model_dir};
-use jeuvoice_omnivoice::paths::{ADAPTER_DIR_NAME, adapter_dir, data_models_dir};
+use jeuvoice_omnivoice::paths::{ADAPTER_DIR_NAME, ADAPTER_DIR_NAME_TR2, TR2_SUBFOLDER, adapter_dir, data_models_dir};
 
 /// A `config.json` with the real shapes, so a test can change one field.
 fn config_json(layers: usize, hidden: usize) -> String {
@@ -136,6 +136,39 @@ fn the_data_folder_and_the_adapter() {
     let env = tempfile::tempdir().unwrap();
     let got = data_models_dir(Some(env.path().to_str().unwrap()), None).unwrap();
     assert_eq!(got, env.path().join("models"));
+}
+
+#[test]
+fn the_default_adapter_folder_names_the_default_repo() {
+    assert_eq!(ADAPTER_DIR_NAME, jeuvoice_core::preset::DEFAULT_ADAPTER_REPO.replace('/', "__"));
+    assert_eq!(ADAPTER_DIR_NAME_TR2, "emirbakid__jeuvoice-omnivoice-tr2");
+}
+
+/// An install from before tr3 keeps its tr2 adapter, at the old subfolder or the repo root.
+#[test]
+fn an_old_install_keeps_its_tr2_adapter() {
+    let tmp = tempfile::tempdir().unwrap();
+    let models = tmp.path().join("models");
+    let write = |dir: &std::path::Path| {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("adapter_config.json"), b"{}").unwrap();
+        std::fs::write(dir.join("adapter_model.safetensors"), b"x").unwrap();
+    };
+
+    let sub = models.join(ADAPTER_DIR_NAME_TR2).join(TR2_SUBFOLDER);
+    write(&sub);
+    assert_eq!(adapter_dir(&models), Some(sub));
+
+    let tr3 = models.join(ADAPTER_DIR_NAME);
+    write(&tr3);
+    assert_eq!(adapter_dir(&models), Some(tr3.clone()), "tr3 wins when both are there");
+
+    // A tr2 download with its files at the repo root works as well.
+    std::fs::remove_dir_all(&models.join(ADAPTER_DIR_NAME_TR2)).unwrap();
+    let root = models.join(ADAPTER_DIR_NAME_TR2);
+    write(&root);
+    std::fs::remove_dir_all(&tr3).unwrap();
+    assert_eq!(adapter_dir(&models), Some(root));
 }
 
 #[test]

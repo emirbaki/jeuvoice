@@ -1,11 +1,16 @@
-//! The LoRA merge of the OmniVoice adapter: `W' = W + scale · B · A` on the host, in f32.
+//! The LoRA merge of the OmniVoice adapter: `W' = W + factor · B · A` on the host, in f32.
 //!
 //! The adapter file names its tensors `base_model.model.llm.layers.N.self_attn.q_proj.lora_A.weight`
 //! and `...lora_B.weight`, and the base checkpoint names the same weight
 //! `llm.layers.N.self_attn.q_proj.weight`. `base_name` maps one to the other.
 //!
 //! `audio_embeddings` and `audio_heads` come from `modules_to_save`: the adapter holds the
-//! whole trained table, so it replaces the base tensor instead of merging into it.
+//! whole trained table, so the merge interpolates it against the base tensor.
+//!
+//! A preset has an adapter strength, the "LoRA strength" of tts_lab. Every adapted weight
+//! becomes `base + strength · (fine-tuned - base)`. The LoRA layers get the strength through
+//! their factor, `(alpha / r) · strength`, and the saved tables through [`interpolate_into`].
+//! Strength 1.0 gives exactly the weights the adapter had as trained.
 
 /// The prefix of every key in a PEFT adapter file.
 pub const ADAPTER_PREFIX: &str = "base_model.model.";
@@ -65,10 +70,53 @@ pub fn merge_into(w: &mut [f32], a: &[f32], b: &[f32], out_dim: usize, in_dim: u
     }
 }
 
+/// `w = w + strength · (trained - w)` for a fully trained table (`modules_to_save`), where
+/// `w` holds the base values.
+///
+/// Strength 1.0 copies `trained` exactly, so it gives the table of today's merge, bit for bit.
+/// Strength 0.0 keeps the base table.
+///
+/// # Panics
+/// If the two slices have different lengths: that is a broken adapter, not user input.
+pub fn interpolate_into(w: &mut [f32], trained: &[f32], strength: f32) {
+    assert_eq!(w.len(), trained.len(), "interpolate_into: the base has {} values, the trained table has {}", w.len(), trained.len());
+    if strength == 1.0 {
+        w.copy_from_slice(trained);
+        return;
+    }
+    if strength == 0.0 {
+        return;
+    }
+    for (base, &t) in w.iter_mut().zip(trained) {
+        *base += strength * (t - *base);
+    }
+}
+
 /// The LoRA scale of an adapter: `alpha / r`.
 pub fn scale_of(alpha: f32, r: usize) -> f32 {
     assert!(r > 0, "scale_of: r must be positive");
     alpha / r as f32
+}
+
+/// How much of an adapter a preset applies: its strength, read from `adapter_config.json`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AdapterScale {
+    /// The multiplier of the LoRA delta `B · A`: `(alpha / r) · strength`.
+    pub factor: f32,
+    /// The strength of a `modules_to_save` table: `base + strength · (trained - base)`.
+    pub strength: f32,
+}
+
+impl AdapterScale {
+    /// The scale of an adapter with `alpha` and `r`, at the preset's `strength`.
+    pub fn new(alpha: f32, r: usize, strength: f32) -> Self {
+        Self { factor: scale_of(alpha, r) * strength, strength }
+    }
+
+    /// The adapter as trained: today's weights, before the strength was a setting.
+    pub fn trained(alpha: f32, r: usize) -> Self {
+        Self::new(alpha, r, 1.0)
+    }
 }
 
 /// The seven linear layers of a Qwen3 block that the adapter trains.

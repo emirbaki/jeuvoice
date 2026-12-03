@@ -323,6 +323,16 @@ mod tests {
         assert_eq!(dir, tmp.path().join("models/org__repo"));
     }
 
+    /// The tr3 adapter sits at the root of its repo, so its preset has an empty subfolder.
+    #[test]
+    fn an_empty_subfolder_means_the_repo_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = Fake { files: vec!["adapter_config.json".into(), "adapter_model.safetensors".into()], fail: None };
+        let dir = fetch_adapter_with(&hub, tmp.path(), "org/tr3", Some(""), None).expect("fetch");
+        assert_eq!(dir, tmp.path().join("models/org__tr3"));
+        assert!(dir.join("adapter_model.safetensors").is_file());
+    }
+
     #[test]
     fn a_path_that_climbs_out_is_refused() {
         let tmp = tempfile::tempdir().unwrap();

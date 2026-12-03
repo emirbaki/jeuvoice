@@ -44,7 +44,7 @@ use jeuvoice_omnivoice::compare::{compare, stats, WaveStats, RATE};
 use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 use jeuvoice_omnivoice::decode::{sample_row_with_noise, select_positions_with_noise, Mode, Params, Tokens};
 use jeuvoice_omnivoice::duration::TrLength;
-use jeuvoice_omnivoice::paths::{adapter_dir, data_models_dir};
+use jeuvoice_omnivoice::paths::{ADAPTER_DIR_NAME_TR2, adapter_dir_of, data_models_dir};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
 use jeuvoice_omnivoice::service::{write_wav, PartRequest, Voice};
 
@@ -122,7 +122,7 @@ fn load_voice() -> Result<Voice, Box<dyn std::error::Error>> {
     let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())?;
     let appdata = std::env::var("APPDATA").ok();
     let models = data_models_dir(None, appdata.as_deref())?;
-    Ok(Voice::load(&dir, adapter_dir(&models).as_deref())?)
+    Ok(Voice::load(&dir, adapter_dir_of(&models, ADAPTER_DIR_NAME_TR2).as_deref())?)
 }
 
 fn prompt_of(script: &serde_json::Value, ref_text: &str) -> Result<ClonePrompt, Box<dyn std::error::Error>> {

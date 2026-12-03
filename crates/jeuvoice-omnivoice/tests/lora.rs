@@ -1,6 +1,8 @@
 //! The LoRA merge and the adapter names (plan Phase 2, Task 6). No GPU needed.
 
-use jeuvoice_omnivoice::lora::{base_name, check_adapter, merge_into, other_half, replaced_name, scale_of};
+use jeuvoice_omnivoice::lora::{
+    AdapterScale, base_name, check_adapter, interpolate_into, merge_into, other_half, replaced_name, scale_of,
+};
 
 /// A 2x2 merge that a reader can check by hand.
 #[test]
@@ -157,4 +159,117 @@ fn an_adapter_key_without_a_base_tensor_is_an_error() {
     let (base, mut adapter) = toy();
     adapter.push(("base_model.model.something.else".to_string(), vec![1]));
     assert!(check_adapter(&base, &adapter).is_err());
+}
+
+// -- The adapter strength (LoRA scale) of a preset --
+
+/// The strength multiplies the LoRA factor only: `alpha / r` at strength 1.0 is today's merge.
+#[test]
+fn a_strength_of_one_keeps_todays_lora_factor() {
+    let (a, b) = (vec![0.25f32, -0.5, 0.75], vec![1.5f32, -2.5]);
+    let (mut plain, mut scaled) = (vec![0.5f32, -1.0, 2.0, 3.0, -4.0, 5.0], vec![0.5f32, -1.0, 2.0, 3.0, -4.0, 5.0]);
+    merge_into(&mut plain, &a, &b, 2, 3, 1, scale_of(64.0, 32));
+    merge_into(&mut scaled, &a, &b, 2, 3, 1, AdapterScale::new(64.0, 32, 1.0).factor);
+    assert_eq!(plain, scaled, "strength 1.0 must give the same bits as today");
+
+    // The factor of a strength: alpha / r times the strength.
+    assert_eq!(AdapterScale::new(64.0, 32, 1.0).factor, 2.0);
+    assert_eq!(AdapterScale::new(64.0, 32, 1.15).factor, 2.3);
+    assert_eq!(AdapterScale::new(64.0, 32, 0.0).factor, 0.0);
+}
+
+/// Strength 0 drops the fine-tune and leaves the base weights.
+#[test]
+fn a_strength_of_zero_gives_the_base_weights() {
+    let base = vec![1.0f32, 2.0, 3.0, 4.0];
+    let mut w = base.clone();
+    merge_into(&mut w, &[1.0, 2.0], &[3.0, 4.0], 2, 2, 1, AdapterScale::new(64.0, 32, 0.0).factor);
+    assert_eq!(w, base);
+
+    let trained = vec![9.0f32, -1.0, 0.5, 2.0];
+    let mut w = base.clone();
+    interpolate_into(&mut w, &trained, AdapterScale::new(64.0, 32, 0.0).strength);
+    assert_eq!(w, base);
+}
+
+/// Strength 2 doubles the delta over the base.
+#[test]
+fn a_strength_of_two_doubles_the_lora_delta() {
+    let base = vec![0.5f32, -1.0, 2.0, 3.0];
+    let (a, b) = (vec![0.25f32, -0.5], vec![1.5f32, -2.5]);
+    let mut one = base.clone();
+    merge_into(&mut one, &a, &b, 2, 2, 1, AdapterScale::new(64.0, 32, 1.0).factor);
+    let mut two = base.clone();
+    merge_into(&mut two, &a, &b, 2, 2, 1, AdapterScale::new(64.0, 32, 2.0).factor);
+    for i in 0..base.len() {
+        let delta = one[i] - base[i];
+        assert!((two[i] - base[i] - 2.0 * delta).abs() < 1e-6, "value {i}: {} against {}", two[i], base[i] + 2.0 * delta);
+    }
+}
+
+/// The `modules_to_save` tables have no low-rank delta, so they are interpolated:
+/// `base + strength · (trained - base)`. Strength 1.0 is the trained table, bit for bit.
+#[test]
+fn the_saved_tables_are_interpolated() {
+    let base = vec![1.0f32, 2.0, 3.0];
+    let trained = vec![3.0f32, 2.0, 1.0];
+
+    let mut w = base.clone();
+    interpolate_into(&mut w, &trained, 1.0);
+    assert_eq!(w, trained, "strength 1.0 replaces the table exactly as today");
+
+    let mut w = base.clone();
+    interpolate_into(&mut w, &trained, 0.5);
+    assert_eq!(w, vec![2.0, 2.0, 2.0]);
+
+    let mut w = base.clone();
+    interpolate_into(&mut w, &trained, 1.5);
+    assert_eq!(w, vec![4.0, 2.0, 0.0], "above 1.0 goes past the trained table");
+
+    // A length mismatch is a broken adapter, not user input.
+    let r = std::panic::catch_unwind(|| {
+        let mut w = vec![0.0f32];
+        let trained = vec![1.0f32, 2.0];
+        interpolate_into(&mut w, &trained, 1.0);
+    });
+    assert!(r.is_err(), "a table of the wrong length must panic");
+}
+
+/// The tr3 adapter on this machine, through `JEUVOICE_TR3_ADAPTER` or the tts_lab folder.
+fn tr3_adapter_dir() -> Option<std::path::PathBuf> {
+    let dir = match std::env::var("JEUVOICE_TR3_ADAPTER") {
+        Ok(dir) => std::path::PathBuf::from(dir),
+        Err(_) => std::path::PathBuf::from(r"D:\MLProjelerim\tts_lab\outputs\omnivoice_tr3\checkpoint-10000"),
+    };
+    (dir.join("adapter_config.json").is_file() && dir.join("adapter_model.safetensors").is_file()).then_some(dir)
+}
+
+/// A real `modules_to_save` table of the tr3 adapter goes through the interpolation.
+///
+/// The base values are zeros here, so the three strengths are easy to check: 0 is zeros,
+/// 1.0 is the trained table bit for bit, and 2.0 is twice the table.
+#[test]
+#[ignore = "needs the tr3 adapter from tts_lab: set JEUVOICE_TR3_ADAPTER"]
+fn a_real_tr3_table_interpolates() {
+    let dir = tr3_adapter_dir().expect("set JEUVOICE_TR3_ADAPTER to the tr3 adapter folder");
+    let idx = jeuvoice_omnivoice::TensorIndex::open(&dir.join("adapter_model.safetensors")).unwrap();
+    let key = "base_model.model.audio_heads.weight";
+    let trained = idx.read_f32(key).unwrap();
+    assert!(!trained.is_empty(), "{key} has no values");
+    let zeros = vec![0.0f32; trained.len()];
+
+    let mut at_one = zeros.clone();
+    interpolate_into(&mut at_one, &trained, 1.0);
+    assert_eq!(at_one, trained, "strength 1.0 is the trained table");
+
+    let mut at_zero = zeros.clone();
+    interpolate_into(&mut at_zero, &trained, 0.0);
+    assert_eq!(at_zero, zeros);
+
+    let mut at_two = zeros.clone();
+    interpolate_into(&mut at_two, &trained, 2.0);
+    for (i, (&two, &one)) in at_two.iter().zip(&trained).enumerate() {
+        assert!((two - 2.0 * one).abs() < 1e-5, "value {i}: {two} against {}", 2.0 * one);
+    }
+    eprintln!("the tr3 {key} holds {} values", trained.len());
 }

@@ -19,7 +19,7 @@ use jeuvoice_omnivoice::compare::{stats, RATE};
 use jeuvoice_omnivoice::config::{OmniVoiceConfig, default_cache_root, model_dir};
 use jeuvoice_omnivoice::decode::{Mode, Params};
 use jeuvoice_omnivoice::duration::TrLength;
-use jeuvoice_omnivoice::paths::{adapter_dir, data_models_dir};
+use jeuvoice_omnivoice::paths::{ADAPTER_DIR_NAME_TR2, adapter_dir_of, data_models_dir};
 use jeuvoice_omnivoice::service::{write_wav, PartRequest, Voice};
 use jeuvoice_omnivoice::text::{combine_text, style_ids, Bpe};
 
@@ -60,7 +60,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())?;
         let appdata = std::env::var("APPDATA").ok();
         let models = data_models_dir(None, appdata.as_deref())?;
-        let adapter = if use_adapter { adapter_dir(&models) } else { None };
+        let adapter = if use_adapter { adapter_dir_of(&models, ADAPTER_DIR_NAME_TR2) } else { None };
         println!("adapter {}", adapter.as_ref().map_or("none".to_string(), |p| p.display().to_string()));
         Voice::load(&dir, adapter.as_deref())?
     };

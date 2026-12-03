@@ -30,6 +30,32 @@ fn tr2_recipe_has_five_sources_with_tr2_weights() {
 }
 
 #[test]
+fn tr3_recipe_is_the_tr2_mix_plus_the_narrator_folder() {
+    let read = |name: &str| {
+        let path = format!("{}/../../assets/recipes/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let json = std::fs::read_to_string(path).unwrap();
+        serde_json::from_str::<Recipe>(&json).unwrap()
+    };
+    let tr3 = read("tr3");
+    let tr2 = read("tr2");
+    assert_eq!(tr3.name, "tr3");
+    assert_eq!((tr3.settings.steps, tr3.settings.lora_r, tr3.settings.lora_alpha), (10_000, 32, 64));
+    assert_eq!(tr3.base_model, "k2-fsa/OmniVoice");
+    // Every tr2 source is in tr3 with the same weight.
+    for src in &tr2.sources {
+        assert!(
+            tr3.sources.iter().any(|s| s.name == src.name && s.weight == src.weight),
+            "{} is missing from tr3",
+            src.name
+        );
+    }
+    // The new narrator folder, doubled.
+    let narrator = tr3.sources.iter().find(|s| s.name == "my_voice_tr3_a8").expect("the new narrator source");
+    assert_eq!(narrator.weight, 2);
+    assert_eq!(tr3.sources.len(), tr2.sources.len() + 1);
+}
+
+#[test]
 fn minutes_by_source_applies_weights_and_skips_excluded() {
     let sources = vec![
         Source { name: "a".into(), kind: jeuvoice_core::train::SourceKind::LocalFolder { dir: "a".into() }, weight: 1, license: None, note: None },

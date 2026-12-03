@@ -23,10 +23,12 @@ pub struct AdapterChoice {
 }
 
 fn hf_choice(preset: &Preset, repo: &str, subfolder: &str) -> AdapterChoice {
+    // An empty subfolder means the adapter files sit at the root of the repo.
+    let where_ = if subfolder.is_empty() { repo.to_string() } else { format!("{repo}/{subfolder}") };
     AdapterChoice {
-        label: format!("{} — {repo}/{subfolder}", preset.name),
+        label: format!("{} — {where_}", preset.name),
         // Task 7 resolves the repo and the subfolder for the engine fetch.
-        start: StartFrom::Adapter { repo_or_dir: format!("{repo}/{subfolder}") },
+        start: StartFrom::Adapter { repo_or_dir: where_ },
     }
 }
 
@@ -136,6 +138,7 @@ mod tests {
             pitch_shift: 0.0,
             variety: 0.0,
             tr_rate: None,
+            adapter_scale: None,
         }
     }
 
@@ -162,5 +165,18 @@ mod tests {
         assert!(labels.iter().any(|l| l.contains("proj/r1/checkpoint-25")), "{labels:?}");
         let hf = choices.iter().find(|c| c.label.contains("tr2")).unwrap();
         assert_eq!(hf.start, StartFrom::Adapter { repo_or_dir: "someone/tr2/checkpoint-6000".into() });
+    }
+
+    /// An adapter at the root of its repo has no subfolder, so the label has no trailing slash.
+    #[test]
+    fn an_adapter_at_the_repo_root_has_no_slash() {
+        let choices = known_adapters(
+            &[preset("tr3", AdapterRef::HfRepo { repo: "someone/tr3".into(), subfolder: String::new() })],
+            None,
+            Path::new("D:/no-training-root"),
+        );
+        assert_eq!(choices.len(), 1);
+        assert_eq!(choices[0].label, "tr3 — someone/tr3");
+        assert_eq!(choices[0].start, StartFrom::Adapter { repo_or_dir: "someone/tr3".into() });
     }
 }

@@ -15,7 +15,7 @@ use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, Graph, Tensor};
 
 use crate::config::OmniVoiceConfig;
 use crate::index::TensorIndex;
-use crate::lora::{LORA_A, Shapes, check_adapter, merge_into, other_half, replaced_name, scale_of};
+use crate::lora::{AdapterScale, LORA_A, Shapes, check_adapter, interpolate_into, merge_into, other_half, replaced_name};
 use crate::{Result, TtsError};
 
 /// The most positions one pass can hold, from the decode plan. A render of 8.4 s uses 486; the
@@ -111,10 +111,29 @@ fn stays_f32(name: &str) -> bool {
 }
 
 impl OmniVoiceWeights {
-    /// Reads the checkpoint, merges the adapter when there is one, and uploads everything into
-    /// one arena with the activations of one pass.
+    /// Reads the checkpoint, merges the adapter as trained, and uploads everything into one
+    /// arena with the activations of one pass. Same as [`Self::load_with_scale`] at strength 1.
     pub fn load(gpu: &Gpu, model_dir: &Path, adapter: Option<&Path>, cfg: &OmniVoiceConfig) -> Result<OmniVoiceWeights> {
+        Self::load_with_scale(gpu, model_dir, adapter, 1.0, cfg)
+    }
+
+    /// Reads the checkpoint, merges the adapter at `adapter_strength`, and uploads everything
+    /// into one arena with the activations of one pass.
+    ///
+    /// `adapter_strength` is the preset's `adapter_scale`: 1.0 is the adapter as trained and
+    /// 0.0 is the base model. The LoRA layers get `(alpha / r) · strength`, and the saved
+    /// tables are interpolated (see [`crate::lora`]).
+    pub fn load_with_scale(
+        gpu: &Gpu,
+        model_dir: &Path,
+        adapter: Option<&Path>,
+        adapter_strength: f32,
+        cfg: &OmniVoiceConfig,
+    ) -> Result<OmniVoiceWeights> {
         cfg.check()?;
+        if !adapter_strength.is_finite() {
+            return Err(TtsError::ModelLoad(format!("the adapter strength {adapter_strength} is not a number")));
+        }
         let started = Instant::now();
         let base = TensorIndex::open(&model_dir.join("model.safetensors"))?;
         let adapter_idx = match adapter {
@@ -162,10 +181,10 @@ impl OmniVoiceWeights {
         let activation_bytes = plan.total_bytes() - weight_bytes;
         let arena = Arena::new(gpu, &plan)?;
 
-        // The scale of the adapter: alpha / r, from its config.
+        // The scale of the adapter: `(alpha / r) · strength`, from its config and the preset.
         let scale = match adapter {
-            Some(dir) => adapter_scale(dir)?,
-            None => 1.0,
+            Some(dir) => adapter_scale(dir, adapter_strength)?,
+            None => AdapterScale::trained(1.0, 1),
         };
 
         let mut tensors = HashMap::new();
@@ -277,14 +296,14 @@ fn fused_shape(index: &TensorIndex, parts: &[String]) -> Result<(usize, usize)> 
     Ok((rows, cols.unwrap_or(0)))
 }
 
-/// The f32 values of one checkpoint tensor, with the adapter's LoRA merged or its replacement
-/// table applied.
-fn read_merged(base: &TensorIndex, adapter: Option<&TensorIndex>, name: &str, scale: f32) -> Result<Vec<f32>> {
+/// The f32 values of one checkpoint tensor, with the adapter's LoRA merged or its saved table
+/// interpolated.
+fn read_merged(base: &TensorIndex, adapter: Option<&TensorIndex>, name: &str, scale: AdapterScale) -> Result<Vec<f32>> {
     let mut values = base.read_f32(name)?;
     if let Some(a) = adapter {
         let a_key = format!("base_model.model.{name}");
         if replaced_name(&a_key).is_some() {
-            // A modules_to_save table replaces the base one.
+            // A modules_to_save table is interpolated against the base table.
             if let Some(e) = a.get(&a_key) {
                 if e.numel() != values.len() {
                     return Err(TtsError::ModelLoad(format!(
@@ -293,11 +312,12 @@ fn read_merged(base: &TensorIndex, adapter: Option<&TensorIndex>, name: &str, sc
                         values.len()
                     )));
                 }
-                values = a.read_f32(&a_key)?;
+                let trained = a.read_f32(&a_key)?;
+                interpolate_into(&mut values, &trained, scale.strength);
             }
         } else if let Some(lora_a) = a_key.strip_suffix(".weight").map(|m| format!("{m}{LORA_A}")) {
             if a.get(&lora_a).is_some() {
-                merge_pair(a, &lora_a, name, &mut values, scale)?;
+                merge_pair(a, &lora_a, name, &mut values, scale.factor)?;
             }
         }
     }
@@ -329,8 +349,8 @@ fn merge_pair(adapter: &TensorIndex, a_key: &str, name: &str, values: &mut [f32]
     Ok(())
 }
 
-/// `alpha / r` from `adapter_config.json`.
-fn adapter_scale(dir: &Path) -> Result<f32> {
+/// The scale of the adapter of `dir` at the preset's `strength`, from `adapter_config.json`.
+fn adapter_scale(dir: &Path, strength: f32) -> Result<AdapterScale> {
     let path = dir.join("adapter_config.json");
     let text = std::fs::read_to_string(&path).map_err(|e| TtsError::ModelLoad(format!("could not read {}: {e}", path.display())))?;
     let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| TtsError::ModelLoad(format!("{} is not JSON: {e}", path.display())))?;
@@ -339,5 +359,5 @@ fn adapter_scale(dir: &Path) -> Result<f32> {
         .get("lora_alpha")
         .and_then(|v| v.as_f64())
         .ok_or_else(|| TtsError::ModelLoad(format!("{} has no lora_alpha", path.display())))? as f32;
-    Ok(scale_of(alpha, r))
+    Ok(AdapterScale::new(alpha, r, strength))
 }

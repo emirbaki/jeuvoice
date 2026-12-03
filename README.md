@@ -7,7 +7,7 @@ JeuVoice is a desktop app for Turkish speech. It does four things in one window:
 - **Voices**: make new voices from a short clip or from a description, and save them.
 - **Train**: teach the voice model a new voice on Kaggle, without a terminal.
 
-The app is in Rust. The voice runs in the app on the graphics card with Rust CUDA kernels, through [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice) and a Turkish LoRA adapter (tr2). The app shows English or Turkish text.
+The app is in Rust. The voice runs in the app on the graphics card with Rust CUDA kernels, through [OmniVoice](https://huggingface.co/k2-fsa/OmniVoice) and a Turkish LoRA adapter (tr3). The app shows English or Turkish text.
 
 ![The Transcribe tab: files on the left, the colored wave with the words in the middle, the script check on the right](docs/images/transcribe.png)
 
@@ -19,7 +19,7 @@ JeuVoice is an early version (0.0.1). It is tested on Windows 11 with an NVIDIA 
 
 - The macOS build is not tested. The voice needs CUDA, so it does not run on a Mac yet.
 - There is no download for the installer yet. Build it from the source (see [Make the installer](#make-the-installer)).
-- The tr2 adapter on Hugging Face (`emirbakid/jeuvoice-omnivoice-tr2`) is private at the moment. Without access, use one of these:
+- The tr3 adapter on Hugging Face (`emirbakid/jeuvoice-omnivoice-tr3`) is private at the moment. Without access, use one of these:
   - Type a local checkpoint folder in **Settings → Voice model files**.
   - Make a voice in the **Voices** tab with **Settings → Model → Base model**. The base model (`k2-fsa/OmniVoice`) is public, but it speaks Turkish less well.
 

@@ -323,6 +323,9 @@ impl PresetEditor {
             PresetKind::Seed => self.traits.instruct(),
             PresetKind::Clone => None,
         };
+        // A new voice on the built-in adapter keeps the strength the user picked for it.
+        let default = jeuvoice_core::preset::default_preset();
+        let adapter_scale = (model.adapter == default.model.adapter).then_some(default.adapter_scale).flatten();
         let preset = Preset {
             name: name.clone(),
             kind: self.kind.clone(),
@@ -340,6 +343,7 @@ impl PresetEditor {
             pitch_shift: self.pitch_shift,
             variety: self.variety,
             tr_rate: None,
+            adapter_scale,
         };
         jeuvoice_core::preset::save_preset_with_prompt(presets_dir, &preset, ref_wav.as_deref(), self.prompt.as_deref())
             .map_err(|e| crate::i18n::trf!("The preset could not be saved: {e}", "Hazır ayar kaydedilemedi: {e}"))?;
