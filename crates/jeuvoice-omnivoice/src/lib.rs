@@ -22,6 +22,7 @@ pub mod parts;
 pub mod pitch;
 pub mod prompt_file;
 pub mod text;
+pub mod token_file;
 pub mod trnorm;
 #[cfg(feature = "cuda-kernels")]
 pub mod audio_decode;

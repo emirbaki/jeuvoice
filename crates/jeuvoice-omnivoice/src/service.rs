@@ -18,6 +18,7 @@ use crate::duration::{TrLength, estimate_frames_for};
 use crate::parts::{seed_for, Part};
 use crate::prompt_file::ClonePrompt;
 use crate::text::{build_layout, Bpe};
+use crate::token_file;
 use crate::weights::OmniVoiceWeights;
 use crate::Result;
 use crate::TtsError;
@@ -41,6 +42,21 @@ pub struct PartRequest<'a> {
     pub tr: TrLength,
 }
 
+/// The audio of one rendered part: the wave, and its tokens when the render kept them.
+///
+/// The chunks of a long part come back as one wave with no single token row, so `tokens` is
+/// `None` there. An inpaint of such a part falls back to encoding the wave.
+pub struct PartAudio {
+    pub wave: Vec<f32>,
+    pub tokens: Option<Tokens>,
+}
+
+impl From<Vec<f32>> for PartAudio {
+    fn from(wave: Vec<f32>) -> Self {
+        Self { wave, tokens: None }
+    }
+}
+
 /// One finished part, ready for the app's take.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RenderedPart {
@@ -50,6 +66,8 @@ pub struct RenderedPart {
     pub language: String,
     pub seed: u64,
     pub file: PathBuf,
+    /// The `part_<index>.tokens` file next to the WAV, when the render kept the tokens.
+    pub tokens_file: Option<PathBuf>,
     pub seconds: f64,
 }
 
@@ -134,16 +152,30 @@ impl Voice {
     /// A part over the engine's chunk threshold renders chunk by chunk (`crate::chunk`). A part
     /// under it takes the one-call path unchanged.
     pub fn render(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize), cancel: Option<&AtomicBool>) -> Result<Vec<f32>> {
+        self.render_with_tokens(req, progress, cancel).map(|audio| audio.wave)
+    }
+
+    /// Tokens and audio in one call, with the tokens when the part took the one-call path.
+    ///
+    /// The tokens let an inpaint decode start from the exact take. A chunked part decodes its
+    /// chunks one by one and has no single token row, so it returns the wave alone.
+    pub fn render_with_tokens(
+        &self,
+        req: &PartRequest,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+    ) -> Result<PartAudio> {
         match crate::chunk::split_part(req.text, self.expected_frames(req)) {
             None => self.render_one(req, progress, cancel),
-            Some(chunks) => self.render_chunks(&chunks, req, progress, cancel),
+            Some(chunks) => self.render_chunks(&chunks, req, progress, cancel).map(PartAudio::from),
         }
     }
 
     /// One model call: the whole part.
-    fn render_one(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize), cancel: Option<&AtomicBool>) -> Result<Vec<f32>> {
+    fn render_one(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize), cancel: Option<&AtomicBool>) -> Result<PartAudio> {
         let tokens = self.render_tokens(req, progress, cancel)?;
-        self.wave_from_tokens(&tokens, req.prompt.map(|p| p.rms))
+        let wave = self.wave_from_tokens(&tokens, req.prompt.map(|p| p.rms))?;
+        Ok(PartAudio { wave, tokens: Some(tokens) })
     }
 
     /// The chunked path of the engine: every chunk with the same voice prompt, one join and one
@@ -236,7 +268,8 @@ pub struct ScriptSettings {
     pub tr: TrLength,
 }
 
-/// Render every part, write `part_<index>.wav`, and stop when `cancel` is set.
+/// Render every part, write `part_<index>.wav` and `part_<index>.tokens`, and stop when
+/// `cancel` is set.
 ///
 /// The part file naming and the payload match the engine's `jobs.py`, so the app's take code
 /// reads either one. A cancel returns the parts finished so far, as the engine does.
@@ -261,11 +294,14 @@ pub fn render_script(
             speed: settings.speed,
             tr: settings.tr,
         };
-        voice.render(&req, &mut |_, _| {}, Some(cancel))
+        voice.render_with_tokens(&req, &mut |_, _| {}, Some(cancel))
     })
 }
 
 /// The part loop on its own, with the render as a closure, so it can be tested without a model.
+///
+/// The closure returns the wave and, when the render kept them, the part tokens. The loop
+/// writes `part_<index>.tokens` next to the WAV.
 #[allow(clippy::too_many_arguments)]
 pub fn render_parts_with(
     parts: &[Part],
@@ -274,7 +310,7 @@ pub fn render_parts_with(
     out_dir: &Path,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(usize, usize),
-    mut render_one: impl FnMut(&Part, u64) -> Result<Vec<f32>>,
+    mut render_one: impl FnMut(&Part, u64) -> Result<PartAudio>,
 ) -> Result<Vec<RenderedPart>> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| TtsError::Render(format!("the output folder could not be made: {e}")))?;
@@ -286,8 +322,8 @@ pub fn render_parts_with(
             return Ok(done);
         }
         let seed = seed_for(part.index, settings.base_seed, has_prompt);
-        let wave = match render_one(part, seed) {
-            Ok(wave) => wave,
+        let audio = match render_one(part, seed) {
+            Ok(audio) => audio,
             // A cancel inside a part keeps the parts finished before it, as a cancel between
             // parts does. The app shows a stopped render, not an error.
             Err(TtsError::Cancelled) => {
@@ -298,9 +334,22 @@ pub fn render_parts_with(
         };
         // The engine shifts the pitch after the post-process and before the file (`jobs.py`,
         // line 180). 0 semitones returns the wave untouched.
-        let wave = crate::pitch::shift(&wave, RATE, settings.pitch);
+        let wave = crate::pitch::shift(&audio.wave, RATE, settings.pitch);
         let file = out_dir.join(format!("part_{}.wav", part.index));
         write_wav(&file, &wave, RATE)?;
+        // The tokens sit next to the WAV for an inpaint decode. A part with no single token row
+        // removes an old file, so a stale take can never be the start of an inpaint.
+        let tokens_path = token_file::part_path(out_dir, part.index);
+        let tokens_file = match &audio.tokens {
+            Some(tokens) => {
+                token_file::write(&tokens_path, tokens).map_err(|e| TtsError::Render(format!("{}: {e}", tokens_path.display())))?;
+                Some(tokens_path)
+            }
+            None => {
+                let _ = std::fs::remove_file(&tokens_path);
+                None
+            }
+        };
         done.push(RenderedPart {
             index: part.index,
             paragraph: part.paragraph,
@@ -308,6 +357,7 @@ pub fn render_parts_with(
             language: part.language.clone(),
             seed,
             file,
+            tokens_file,
             seconds: wave.len() as f64 / RATE as f64,
         });
         progress(n + 1, total);
@@ -390,7 +440,7 @@ mod tests {
         let mut progress = Vec::new();
         let out = render_parts_with(&two_parts(), &settings(), true, dir.path(), &cancel, &mut |done, total| progress.push((done, total)), |part, seed| {
             seen.push((part.index, seed));
-            Ok(vec![0.1f32; 480])
+            Ok(vec![0.1f32; 480].into())
         })
         .unwrap();
         assert_eq!(out.len(), 2);
@@ -399,7 +449,34 @@ mod tests {
         assert!(out.iter().all(|p| p.file.is_file()));
         assert_eq!(seen, vec![(1, 4), (2, 5)], "the seed counts up with a prompt");
         assert_eq!(progress, vec![(1, 2), (2, 2)]);
+        assert!(out.iter().all(|p| p.tokens_file.is_none()), "a render without tokens writes no token file");
         assert!((out[0].seconds - 480.0 / RATE as f64).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_part_tokens_write_next_to_the_part() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let tokens = Tokens { codebooks: 8, len: 3, ids: (0..24).map(|i| i * 3).collect() };
+        let wanted = tokens.clone();
+        let out = render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, move |_, _| {
+            Ok(PartAudio { wave: vec![0.0f32; 48], tokens: Some(wanted.clone()) })
+        })
+        .unwrap();
+        let file = dir.path().join("part_1.tokens");
+        assert_eq!(out[0].tokens_file.as_deref(), Some(file.as_path()));
+        assert_eq!(token_file::read(&file).unwrap(), tokens, "the token file holds the same ids");
+    }
+
+    #[test]
+    fn a_part_without_tokens_removes_an_old_token_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let stale = token_file::part_path(dir.path(), 1);
+        token_file::write(&stale, &Tokens { codebooks: 8, len: 1, ids: vec![1; 8] }).unwrap();
+        let out = render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(vec![0.0f32; 48].into())).unwrap();
+        assert!(out[0].tokens_file.is_none());
+        assert!(!stale.exists(), "the stale token file must go, or an inpaint starts from the old take");
     }
 
     #[test]
@@ -407,7 +484,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cancel = AtomicBool::new(false);
         let tone = a_tone();
-        let out = render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone())).unwrap();
+        let out = render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone().into())).unwrap();
         let plain = dir.path().join("plain.wav");
         write_wav(&plain, &tone, RATE).unwrap();
         assert_eq!(
@@ -424,7 +501,7 @@ mod tests {
         let tone = a_tone();
         let mut shifted = settings();
         shifted.pitch = 3.0;
-        let out = render_parts_with(&two_parts()[..1], &shifted, true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone())).unwrap();
+        let out = render_parts_with(&two_parts()[..1], &shifted, true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone().into())).unwrap();
         let plain = dir.path().join("plain.wav");
         write_wav(&plain, &tone, RATE).unwrap();
         assert_ne!(std::fs::read(&out[0].file).unwrap(), std::fs::read(&plain).unwrap(), "+3 semitones must change the wave");
@@ -445,7 +522,7 @@ mod tests {
         let out = render_parts_with(&two_parts(), &settings(), true, dir.path(), &cancel, &mut report, |_, _| {
             calls += 1;
             if calls == 1 {
-                return Ok(vec![0.1f32; 48]);
+                return Ok(vec![0.1f32; 48].into());
             }
             // The second part stops inside its decode, after a step.
             Err(TtsError::Cancelled)
@@ -464,7 +541,7 @@ mod tests {
         let mut seeds = Vec::new();
         let mut out = render_parts_with(&two_parts(), &settings(), false, dir.path(), &cancel, &mut |_, _| {}, |_, seed| {
             seeds.push(seed);
-            Ok(vec![0.0f32; 48])
+            Ok(vec![0.0f32; 48].into())
         })
         .unwrap();
         assert_eq!(seeds, vec![3, 3], "no prompt, no count up");
