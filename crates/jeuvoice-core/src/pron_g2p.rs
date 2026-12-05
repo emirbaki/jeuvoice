@@ -480,7 +480,7 @@ fn arpabet_to_tr(phones: &str, word: &str, spelling: bool) -> String {
             "L" => "l",
             "M" => "m",
             "N" => "n",
-            "NG" => "ng",
+            "NG" => if low.contains("nk") { "n" } else { "ng" },
             "P" => "p",
             "R" => "r",
             "S" => "s",
@@ -488,7 +488,15 @@ fn arpabet_to_tr(phones: &str, word: &str, spelling: bool) -> String {
             "T" => "t",
             "TH" => "t",
             "V" => "v",
-            "W" => "v",
+            "W" => {
+                if let Some(pos) = low.find("qu")
+                    && low[pos..].contains("ua")
+                {
+                    ""
+                } else {
+                    "v"
+                }
+            },
             "Y" => "y",
             "Z" => "z",
             "ZH" => "j",
