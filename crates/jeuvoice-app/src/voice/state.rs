@@ -301,6 +301,13 @@ pub struct VoiceTab {
     pub adv_respell: TextEdit,
     pub adv_para_guidance: TextEdit,
     pub adv_para_seed: TextEdit,
+    /// The pronunciation panel: the project's user dictionary and the add/edit form.
+    pub pronounce: Vec<(String, String)>,
+    pub pron_word: TextEdit,
+    pub pron_say: TextEdit,
+    /// The entry the form edits, when it edits one.
+    pub pron_editing: Option<usize>,
+    pub pron_open: bool,
     /// The recent projects on the left of the tab, newest first.
     pub recent: Vec<RecentProject>,
     recent_dirty: bool,
@@ -359,6 +366,11 @@ impl VoiceTab {
             adv_respell: TextEdit::new(""),
             adv_para_guidance: TextEdit::new(""),
             adv_para_seed: TextEdit::new(""),
+            pronounce: Vec::new(),
+            pron_word: TextEdit::new(""),
+            pron_say: TextEdit::new(""),
+            pron_editing: None,
+            pron_open: true,
             recent: Vec::new(),
             recent_dirty: true,
             recent_shown: false,
@@ -450,12 +462,14 @@ impl VoiceTab {
             preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
         let ref_prompt = preset.ref_prompt.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
         if project_fresh(&self.project, &script) {
+            let mut terms = settings.terms.clone();
+            terms.pronounce = self.pronounce.clone();
             self.project = Some(Project {
                 version: 1,
                 name: nonempty(&self.name_field.text, crate::i18n::tr!("Untitled", "Adsız")),
                 script: script.clone(),
                 preset: preset.name.clone(),
-                terms: settings.terms.clone(),
+                terms,
                 render: render_from_preset(&preset),
                 paragraphs: paragraphs_of(&script)
                     .into_iter()
@@ -491,6 +505,10 @@ impl VoiceTab {
             Some(p) => (p.name.clone(), render_from_preset(&p)),
             None => ("".into(), RenderSettings::default()),
         };
+        self.pronounce.clear();
+        self.pron_word = TextEdit::new("");
+        self.pron_say = TextEdit::new("");
+        self.pron_editing = None;
         self.project = Some(Project {
             version: 1,
             name: name.clone(),
@@ -534,6 +552,7 @@ impl VoiceTab {
                 self.name_field = TextEdit::new(project.name.clone());
                 self.preset_name = jeuvoice_core::preset::canonical_preset_name(&project.preset).to_string();
                 self.refresh_presets();
+                self.pronounce = project.terms.pronounce.clone();
                 self.project = Some(project);
                 self.history = History::default();
                 self.rebuild_timeline();
@@ -1141,6 +1160,102 @@ impl VoiceTab {
         self.notice = Some(crate::i18n::trf!("Added {word} to English terms.", "{word} İngilizce terimlere eklendi."));
     }
 
+    /// Add or replace a user dictionary entry and save the project.
+    ///
+    /// Matching is case-insensitive: `Beethoven` replaces an older `beethoven` entry. The
+    /// written script never changes; only the text sent to the engine does.
+    pub fn pron_accept(&mut self, word: &str, spoken: &str) {
+        let word = word.trim();
+        let spoken = spoken.trim();
+        if word.is_empty() || spoken.is_empty() {
+            return;
+        }
+        let low = jeuvoice_core::turkish::tr_lower(word);
+        if let Some(entry) = self.pronounce.iter_mut().find(|(w, _)| jeuvoice_core::turkish::tr_lower(w) == low) {
+            entry.1 = spoken.to_string();
+        } else {
+            self.pronounce.push((word.to_string(), spoken.to_string()));
+        }
+        self.pron_editing = None;
+        self.pron_word = TextEdit::new("");
+        self.pron_say = TextEdit::new("");
+        self.sync_pron_to_project();
+        self.notice = Some(crate::i18n::tr!(
+            "Pronunciation saved. Generate again to hear it.",
+            "Okunuş kaydedildi. Duymak için yeniden üretin."
+        ).into());
+    }
+
+    /// Start editing dictionary entry `index` in the form.
+    pub fn pron_begin_edit(&mut self, index: usize) {
+        let Some((word, spoken)) = self.pronounce.get(index).cloned() else { return };
+        let mut word_field = TextEdit::new(word);
+        let mut say_field = TextEdit::new(spoken);
+        word_field.focused = true;
+        say_field.focused = false;
+        self.pron_word = word_field;
+        self.pron_say = say_field;
+        self.pron_editing = Some(index);
+    }
+
+    /// Save the form: replace the edited entry, or add a new one.
+    pub fn pron_save_form(&mut self) {
+        let word = self.pron_word.text.trim().to_string();
+        let spoken = self.pron_say.text.trim().to_string();
+        if word.is_empty() || spoken.is_empty() {
+            return;
+        }
+        if let Some(index) = self.pron_editing.take() {
+            let low = jeuvoice_core::turkish::tr_lower(&word);
+            if let Some(entry) = self.pronounce.get_mut(index) {
+                entry.0 = word;
+                entry.1 = spoken;
+            }
+            // A renamed entry must not leave a duplicate behind.
+            let mut first = true;
+            self.pronounce.retain(|(w, _)| {
+                let keep = first || jeuvoice_core::turkish::tr_lower(w) != low;
+                first = false;
+                keep
+            });
+            self.pron_word = TextEdit::new("");
+            self.pron_say = TextEdit::new("");
+            self.sync_pron_to_project();
+        } else {
+            self.pron_accept(&word, &spoken);
+        }
+    }
+
+    pub fn pron_cancel_edit(&mut self) {
+        self.pron_editing = None;
+        self.pron_word = TextEdit::new("");
+        self.pron_say = TextEdit::new("");
+    }
+
+    /// Remove dictionary entry `index`.
+    pub fn pron_remove(&mut self, index: usize) {
+        if index >= self.pronounce.len() {
+            return;
+        }
+        self.pronounce.remove(index);
+        self.pron_editing = None;
+        self.pron_word = TextEdit::new("");
+        self.pron_say = TextEdit::new("");
+        self.sync_pron_to_project();
+        self.notice = Some(crate::i18n::tr!(
+            "Pronunciation removed. Generate again to hear it.",
+            "Okunuş kaldırıldı. Duymak için yeniden üretin."
+        ).into());
+    }
+
+    /// Write the tab's dictionary into the open project and save it.
+    fn sync_pron_to_project(&mut self) {
+        if let Some(project) = self.project.as_mut() {
+            project.terms.pronounce = self.pronounce.clone();
+        }
+        self.save_project_async();
+    }
+
     pub fn undo(&mut self) {
         let Some(project) = self.project.clone() else { return };
         if let Some(prev) = self.history.undo(project) {
@@ -1220,6 +1335,7 @@ impl VoiceTab {
         project.terms.en = split_list(&self.adv_en.text);
         project.terms.quote = split_list(&self.adv_quote.text);
         project.terms.respell = split_respell(&self.adv_respell.text);
+        project.terms.pronounce = self.pronounce.clone();
         if let Some(para) = self.panel_para() {
             let guidance = parse_opt::<f32>(&self.adv_para_guidance.text)
                 .map_err(|_| crate::i18n::tr!("Paragraph guidance must be a number or empty.", "Paragraf yönlendirmesi bir sayı ya da boş olmalı.").to_string())?;

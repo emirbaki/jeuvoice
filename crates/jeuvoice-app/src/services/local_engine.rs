@@ -21,7 +21,7 @@ use crate::services::engine_api::{
 use jeuvoice_core::train_prep::{FetchError, Hub, HttpHub, fetch_adapter_with};
 use jeuvoice_omnivoice::decode::{Mode, Params, Tokens};
 use jeuvoice_omnivoice::duration::TrLength;
-use jeuvoice_omnivoice::parts::{Part, plan_parts, seed_for};
+use jeuvoice_omnivoice::parts::{Part, plan_parts_pron, seed_for};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
 use jeuvoice_omnivoice::token_file;
 
@@ -708,7 +708,7 @@ fn inpaint_job(
     cancel: &AtomicBool,
     table: &Mutex<Table>,
 ) -> Result<Vec<PartResult>, String> {
-    let parts = plan_parts(&req.script, &req.terms.en, &req.terms.quote, &req.terms.respell);
+    let parts = plan_parts_pron(&req.script, &req.terms.en, &req.terms.quote, &req.terms.respell, &req.terms.pronounce);
     let para = req
         .paragraphs
         .as_ref()
@@ -850,7 +850,7 @@ fn render_job(
     cancel: &AtomicBool,
     table: &Mutex<Table>,
 ) -> Result<Vec<PartResult>, String> {
-    let parts = plan_parts(&req.script, &req.terms.en, &req.terms.quote, &req.terms.respell);
+    let parts = plan_parts_pron(&req.script, &req.terms.en, &req.terms.quote, &req.terms.respell, &req.terms.pronounce);
     let parts: Vec<Part> = match &req.paragraphs {
         Some(wanted) => parts.into_iter().filter(|p| wanted.contains(&p.paragraph)).collect(),
         None => parts,

@@ -61,10 +61,14 @@ fn default_preset_matches_the_chosen_sound() {
     assert_eq!(p.kind, PresetKind::Clone);
     assert_eq!(
         p.model.adapter,
-        AdapterRef::HfRepo { repo: "emirbakid/jeuvoice-omnivoice-tr3".into(), subfolder: String::new() }
+        AdapterRef::HfRepo {
+            repo: jeuvoice_core::preset::BURST1_ADAPTER_REPO.into(),
+            subfolder: String::new()
+        }
     );
-    assert_eq!(p.adapter_scale, Some(1.15), "the strength the user picked by ear for tr3");
-    assert_eq!(p.adapter_strength(), 1.15);
+    assert_eq!(jeuvoice_core::preset::BURST1_ADAPTER_REPO, "emirbakid/jeuvoice-omnivoice-tr3-burst1");
+    assert_eq!(p.adapter_scale, Some(1.0), "the combined adapter renders as trained");
+    assert_eq!(p.adapter_strength(), 1.0);
     assert_eq!((p.guidance, p.pause, p.para_pause, p.num_step, p.speed), (2.5, 0.1, 0.3, 32, 1.0));
 }
 
@@ -92,10 +96,27 @@ fn an_old_preset_reads_the_adapter_at_full_strength() {
     assert_eq!(parsed.adapter_strength(), 1.0);
 }
 
-/// The shipped Sami asset matches the built-in preset: tr3 at the strength the user picked.
+/// The shipped Sami asset matches the built-in preset: the combined adapter from Hugging Face.
 #[test]
-fn the_shipped_sami_preset_names_tr3_at_1_15() {
+fn the_shipped_sami_preset_names_the_combined_adapter() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets/Sami/preset.json");
+    let p: Preset = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    assert_eq!(
+        p.model.adapter,
+        AdapterRef::HfRepo {
+            repo: jeuvoice_core::preset::BURST1_ADAPTER_REPO.into(),
+            subfolder: String::new()
+        }
+    );
+    assert_eq!(p.adapter_scale, Some(1.0));
+    assert_eq!(p.adapter_strength(), 1.0);
+    assert_eq!(p.name, default_preset().name);
+}
+
+/// tr3 at 1.15 stays a selectable preset next to the new default.
+#[test]
+fn the_shipped_tr3_preset_stays_selectable_at_1_15() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets/tr3/preset.json");
     let p: Preset = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     assert_eq!(
         p.model.adapter,
@@ -103,7 +124,7 @@ fn the_shipped_sami_preset_names_tr3_at_1_15() {
     );
     assert_eq!(p.adapter_scale, Some(1.15));
     assert_eq!(p.adapter_strength(), 1.15);
-    assert_eq!(p.name, default_preset().name);
+    assert_eq!(p.name, "tr3");
 }
 
 #[test]

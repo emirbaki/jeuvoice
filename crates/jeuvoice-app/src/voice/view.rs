@@ -1,5 +1,6 @@
 //! The Voice tab: project bar, script or timeline, takes, play bar and status.
 
+use jeuvoice_core::pronounce::{FlagKind, analyze};
 use jeuvoice_core::transcript::STRETCH_WARN;
 use rune::tok::{space, type_};
 use rune::{Color, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
@@ -80,6 +81,8 @@ fn voice_field_focused(s: &App) -> bool {
         || v.adv_respell.focused
         || v.adv_para_guidance.focused
         || v.adv_para_seed.focused
+        || v.pron_word.focused
+        || v.pron_say.focused
 }
 
 fn side_column(s: &App) -> El {
@@ -344,6 +347,7 @@ fn main_column(s: &App) -> El {
         main = main.child(fix_panel(s));
     }
     main = main.child(advanced_block(s));
+    main = main.child(pronunciation_panel(s));
     if let Some(n) = &v.notice {
         main = main.child(text(crate::core_text::message(n)).key("voice-notice").font(type_::LABEL).color(t.text_secondary).wrap());
     }
@@ -396,6 +400,196 @@ fn fix_panel(s: &App) -> El {
                 }))
                 .child(button("voice-fix-cancel", tr!("Cancel", "İptal"), true, |s, _| s.voice.cancel_fix())),
         )
+}
+
+/// The pronunciation dictionary: written words that the engine should hear differently.
+///
+/// The text field keeps the user's spelling. The panel offers a suggestion for a foreign
+/// word, a pick for a homophone, and an editable word -> spoken form list.
+fn pronunciation_panel(s: &App) -> El {
+    let t = crate::style::theme();
+    let v = &s.voice;
+    let flags = analyze(&v.script_field.text, &v.pronounce);
+    let count = flags.len();
+    let toggle_label = trf!("Pronunciation ({count} flagged)", "Telaffuz ({count} işaretli)");
+    let mut block = col()
+        .key("voice-pronounce")
+        .w_full()
+        .gap(space::S2)
+        .child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(space::S2)
+                .child(button(
+                    "voice-pronounce-toggle",
+                    &toggle_label,
+                    true,
+                    |s, _| s.voice.pron_open = !s.voice.pron_open,
+                ))
+                .child(button(
+                    "voice-pronounce-add",
+                    tr!("Add a word", "Sözcük ekle"),
+                    true,
+                    |s, _| {
+                        s.voice.pron_open = true;
+                        s.voice.pron_editing = None;
+                        s.voice.pron_word = TextEdit::new("");
+                        s.voice.pron_say = TextEdit::new("");
+                    },
+                )),
+        );
+    if !v.pron_open {
+        return block;
+    }
+    if flags.is_empty() && v.pronounce.is_empty() {
+        block = block.child(
+            text(tr!(
+                "No circumflex or foreign word in this script.",
+                "Bu metinde şapkalı ya da yabancı sözcük yok."
+            ))
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .wrap(),
+        );
+    }
+    for flag in &flags {
+        let word = flag.word.clone();
+        let suggestion = flag.suggestion.clone().unwrap_or_default();
+        let word_key = word.to_lowercase().replace([' ', '\'', '’'], "-");
+        let mut row_el = row().w_full().center_y().gap(space::S1).flex_wrap();
+        let kind = match flag.kind {
+            FlagKind::Circumflex => tr!("circumflex", "şapka"),
+            FlagKind::Homophone => tr!("homophone", "eşsesli"),
+            FlagKind::Foreign if flag.confirmed => tr!("foreign", "yabancı"),
+            FlagKind::Foreign => tr!("foreign, unconfirmed rule", "yabancı, onaysız kural"),
+        };
+        let label = if flag.kind == FlagKind::Circumflex {
+            trf!("{word} -> {suggestion} (applied)", "{word} -> {suggestion} (uygulanır)")
+        } else {
+            trf!("{word} -> {suggestion}", "{word} -> {suggestion}")
+        };
+        row_el = row_el.child(
+            text(format!("{label}  [{kind}]"))
+                .key(format!("voice-pron-flag-{}", word.to_lowercase()))
+                .font(type_::LABEL)
+                .color(if flag.kind == FlagKind::Homophone { crate::style::orange() } else { t.text })
+                .wrap(),
+        );
+        match flag.kind {
+            FlagKind::Homophone => {
+                let (w1, s1) = (word.clone(), suggestion.clone());
+                let w2 = word.clone();
+                row_el = row_el
+                    .child(button(
+                        &format!("voice-pron-hat-{word_key}"),
+                        tr!("Use the circumflex", "Şapkalıyı kullan"),
+                        true,
+                        move |s, _| s.voice.pron_accept(&w1, &s1),
+                    ))
+                    .child(button(
+                        &format!("voice-pron-plain-{word_key}"),
+                        tr!("Keep it plain", "Düz kalsın"),
+                        true,
+                        move |s, _| {
+                            let w = w2.clone();
+                            s.voice.pron_accept(&w, &w)
+                        },
+                    ));
+            }
+            FlagKind::Foreign => {
+                let (w1, s1) = (word.clone(), suggestion.clone());
+                let (w2, s2) = (word.clone(), suggestion.clone());
+                let accept_label = if flag.confirmed {
+                    tr!("Add to dictionary", "Sözlüğe ekle")
+                } else {
+                    tr!("Accept", "Kabul et")
+                };
+                row_el = row_el
+                    .child(button(
+                        &format!("voice-pron-accept-{word_key}"),
+                        accept_label,
+                        true,
+                        move |s, _| s.voice.pron_accept(&w1, &s1),
+                    ))
+                    .child(button(
+                        &format!("voice-pron-edit-suggest-{word_key}"),
+                        tr!("Edit", "Düzenle"),
+                        true,
+                        move |s, _| {
+                            s.voice.pron_open = true;
+                            s.voice.pron_editing = None;
+                            s.voice.pron_word = TextEdit::new(w2.clone());
+                            s.voice.pron_say = TextEdit::new(s2.clone());
+                        },
+                    ));
+            }
+            FlagKind::Circumflex => {}
+        }
+        block = block.child(row_el);
+    }
+    if !v.pronounce.is_empty() {
+        block = block.child(text(tr!("Your dictionary:", "Sözlüğünüz:")).font(type_::LABEL).color(t.text_secondary));
+    }
+    for (i, (word, spoken)) in v.pronounce.iter().enumerate() {
+        block = block.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(space::S1)
+                .child(
+                    text(format!("{word} -> {spoken}"))
+                        .key(format!("voice-pron-entry-{i}"))
+                        .font(type_::LABEL)
+                        .color(t.text)
+                        .grow(1.0)
+                        .wrap(),
+                )
+                .child(button(&format!("voice-pron-entry-edit-{i}"), tr!("Edit", "Düzenle"), true, move |s, _| {
+                    s.voice.pron_begin_edit(i)
+                }))
+                .child(button(&format!("voice-pron-entry-remove-{i}"), tr!("Remove", "Kaldır"), true, move |s, _| {
+                    s.voice.pron_remove(i)
+                })),
+        );
+    }
+    let word_field = text_input(&v.pron_word, type_::BODY)
+        .key("voice-pron-word")
+        .single_line()
+        .w(160.0)
+        .padding(space::S1)
+        .radius(10.0)
+        .fill(crate::style::field_fill())
+        .border(1.0, crate::style::field_border())
+        .on_edit(|s: &mut App| &mut s.voice.pron_word);
+    let say_field = text_input(&v.pron_say, type_::BODY)
+        .key("voice-pron-say")
+        .single_line()
+        .w(160.0)
+        .padding(space::S1)
+        .radius(10.0)
+        .fill(crate::style::field_fill())
+        .border(1.0, crate::style::field_border())
+        .on_edit(|s: &mut App| &mut s.voice.pron_say);
+    let editing = v.pron_editing.is_some();
+    block.child(
+        row()
+            .w_full()
+            .center_y()
+            .gap(space::S2)
+            .flex_wrap()
+            .child(text(tr!("Word", "Sözcük")).font(type_::LABEL).color(t.text_secondary))
+            .child(word_field)
+            .child(text(tr!("Say it as", "Okunuşu")).font(type_::LABEL).color(t.text_secondary))
+            .child(say_field)
+            .child(button(
+                "voice-pron-save",
+                if editing { tr!("Save", "Kaydet") } else { tr!("Add", "Ekle") },
+                true,
+                |s, _| s.voice.pron_save_form(),
+            ))
+            .child(button("voice-pron-cancel", tr!("Cancel", "İptal"), editing, |s, _| s.voice.pron_cancel_edit())),
+    )
 }
 
 /// Advanced render settings, closed by default.

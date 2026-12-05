@@ -9,7 +9,7 @@
     "base": "k2-fsa/OmniVoice",
     "adapter": {
       "HfRepo": {
-        "repo": "emirbakid/jeuvoice-omnivoice-tr3",
+        "repo": "emirbakid/jeuvoice-omnivoice-tr3-burst1",
         "subfolder": ""
       }
     }
@@ -19,5 +19,5 @@
   "para_pause": 0.3,
   "num_step": 32,
   "speed": 1.0,
-  "adapter_scale": 1.15
+  "adapter_scale": 1.0
 }

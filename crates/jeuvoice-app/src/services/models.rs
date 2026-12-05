@@ -121,21 +121,16 @@ mod tests {
         assert!(dir.is_dir(), "the fake engine makes the folder");
     }
 
-    /// The built-in voice downloads tr3: its files sit at the repo root, with no subfolder.
+    /// The built-in voice uses the combined adapter from Hugging Face at strength 1.0.
     #[test]
-    fn the_default_preset_downloads_the_tr3_adapter_at_the_repo_root() {
-        use crate::services::engine_api::FakeEngineApi;
-
+    fn the_default_preset_uses_the_combined_hf_repo() {
         let preset = jeuvoice_core::preset::default_preset();
-        let settings = Settings::default();
-        let store = MemStore::default();
-        store.set(HF_TOKEN_KEY, "tok").unwrap();
-        let engine: Arc<dyn EngineApi> = Arc::new(FakeEngineApi::new());
-        let ctx = ResolveCtx { store: &store, engine: Some(engine) };
-        let dir = resolve_adapter(&preset.model.adapter, &settings, &ctx).unwrap().to_string_lossy().replace('\\', "/");
-        assert!(dir.contains("jeuvoice-omnivoice-tr3"), "the download names tr3: {dir}");
-        assert!(!dir.contains("checkpoint"), "the tr3 files are at the repo root: {dir}");
-        assert_eq!(preset.adapter_strength(), 1.15);
+        let AdapterRef::HfRepo { repo, subfolder } = &preset.model.adapter else {
+            panic!("the default preset must name a Hugging Face repo, got {:?}", preset.model.adapter);
+        };
+        assert_eq!(repo, "emirbakid/jeuvoice-omnivoice-tr3-burst1");
+        assert_eq!(subfolder, "");
+        assert_eq!(preset.adapter_strength(), 1.0, "the combined adapter renders as trained");
     }
 
     /// A preset that still names tr2 keeps its repo and its checkpoint subfolder.

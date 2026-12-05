@@ -98,7 +98,7 @@ fn default_ui_language() -> String {
 
 /// The seeded script terms: the quote term every preset starts with.
 pub fn default_terms() -> Terms {
-    Terms { en: vec![], quote: vec!["The Last of Us".into()], respell: vec![] }
+    Terms { en: vec![], quote: vec!["The Last of Us".into()], respell: vec![], pronounce: vec![] }
 }
 
 impl Default for Settings {
@@ -159,7 +159,12 @@ mod tests {
             whisper_language: "auto".into(),
             use_gpu: false,
             local_adapter_dir: Some(PathBuf::from("D:/ckpt")),
-            terms: Terms { en: vec!["tunnel".into()], quote: vec![], respell: vec![("a".into(), "b".into())] },
+            terms: Terms {
+                en: vec!["tunnel".into()],
+                quote: vec![],
+                respell: vec![("a".into(), "b".into())],
+                pronounce: vec![("Beethoven".into(), "Betovın".into())],
+            },
             kaggle_profiles: vec!["work".into()],
             active_kaggle_profile: Some("work".into()),
             ui_language: "tr".into(),
@@ -184,7 +189,7 @@ mod tests {
                 whisper_language: "tr".into(),
                 use_gpu: true,
                 local_adapter_dir: None,
-                terms: Terms { en: vec![], quote: vec!["The Last of Us".into()], respell: vec![] },
+                terms: Terms { en: vec![], quote: vec!["The Last of Us".into()], respell: vec![], pronounce: vec![] },
                 kaggle_profiles: Vec::new(),
                 active_kaggle_profile: None,
                 ui_language: "en".into(),
@@ -203,7 +208,7 @@ mod tests {
                 whisper_language: "en".into(),
                 use_gpu: true,
                 local_adapter_dir: None,
-                terms: Terms { en: vec![], quote: vec!["The Last of Us".into()], respell: vec![] },
+                terms: Terms { en: vec![], quote: vec!["The Last of Us".into()], respell: vec![], pronounce: vec![] },
                 kaggle_profiles: Vec::new(),
                 active_kaggle_profile: None,
                 ui_language: "en".into(),
