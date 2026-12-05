@@ -103,8 +103,8 @@ pub const REPO_ROOT: &str = "";
 /// The strength the user picked by ear for the tr3 preset on 2026-12-02: 1.15 beat 1.0 and 1.25.
 pub const DEFAULT_ADAPTER_SCALE: f32 = 1.15;
 /// The combined adapter of the built-in voice: tr3 at 1.15, then burst1 at 1.0, in one PEFT
-/// folder. It comes from a local path for now (the upload to Hugging Face is a later step).
-pub const BURST1_ADAPTER_DIR: &str = r"D:\MLProjelerim\tts_lab\outputs\omnivoice_tr3_burst1";
+/// folder. It is uploaded to this private Hugging Face repo (2026-12-05).
+pub const BURST1_ADAPTER_REPO: &str = "emirbakid/jeuvoice-omnivoice-tr3-burst1";
 /// The combined adapter renders as trained: the tr3 part already carries 1.15.
 pub const BURST1_ADAPTER_SCALE: f32 = 1.0;
 /// The name the built-in voice had before. Old projects and installs still use it.
@@ -173,7 +173,7 @@ pub fn default_preset() -> Preset {
         instruct: None,
         model: ModelRef {
             base: "k2-fsa/OmniVoice".into(),
-            adapter: AdapterRef::Local { dir: BURST1_ADAPTER_DIR.into() },
+            adapter: AdapterRef::HfRepo { repo: BURST1_ADAPTER_REPO.into(), subfolder: REPO_ROOT.into() },
         },
         guidance: 2.5,
         pause: 0.1,

@@ -121,14 +121,15 @@ mod tests {
         assert!(dir.is_dir(), "the fake engine makes the folder");
     }
 
-    /// The built-in voice uses the combined adapter from a local folder at strength 1.0.
+    /// The built-in voice uses the combined adapter from Hugging Face at strength 1.0.
     #[test]
-    fn the_default_preset_uses_the_local_combined_adapter() {
+    fn the_default_preset_uses_the_combined_hf_repo() {
         let preset = jeuvoice_core::preset::default_preset();
-        let AdapterRef::Local { dir } = &preset.model.adapter else {
-            panic!("the default preset must name a local folder, got {:?}", preset.model.adapter);
+        let AdapterRef::HfRepo { repo, subfolder } = &preset.model.adapter else {
+            panic!("the default preset must name a Hugging Face repo, got {:?}", preset.model.adapter);
         };
-        assert!(dir.replace('\\', "/").ends_with("tts_lab/outputs/omnivoice_tr3_burst1"), "the combined folder: {dir}");
+        assert_eq!(repo, "emirbakid/jeuvoice-omnivoice-tr3-burst1");
+        assert_eq!(subfolder, "");
         assert_eq!(preset.adapter_strength(), 1.0, "the combined adapter renders as trained");
     }
 

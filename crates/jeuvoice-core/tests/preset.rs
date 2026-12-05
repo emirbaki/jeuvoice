@@ -61,11 +61,12 @@ fn default_preset_matches_the_chosen_sound() {
     assert_eq!(p.kind, PresetKind::Clone);
     assert_eq!(
         p.model.adapter,
-        AdapterRef::Local {
-            dir: jeuvoice_core::preset::BURST1_ADAPTER_DIR.into()
+        AdapterRef::HfRepo {
+            repo: jeuvoice_core::preset::BURST1_ADAPTER_REPO.into(),
+            subfolder: String::new()
         }
     );
-    assert!(jeuvoice_core::preset::BURST1_ADAPTER_DIR.ends_with("omnivoice_tr3_burst1"));
+    assert_eq!(jeuvoice_core::preset::BURST1_ADAPTER_REPO, "emirbakid/jeuvoice-omnivoice-tr3-burst1");
     assert_eq!(p.adapter_scale, Some(1.0), "the combined adapter renders as trained");
     assert_eq!(p.adapter_strength(), 1.0);
     assert_eq!((p.guidance, p.pause, p.para_pause, p.num_step, p.speed), (2.5, 0.1, 0.3, 32, 1.0));
@@ -95,15 +96,16 @@ fn an_old_preset_reads_the_adapter_at_full_strength() {
     assert_eq!(parsed.adapter_strength(), 1.0);
 }
 
-/// The shipped Sami asset matches the built-in preset: the local combined adapter at 1.0.
+/// The shipped Sami asset matches the built-in preset: the combined adapter from Hugging Face.
 #[test]
 fn the_shipped_sami_preset_names_the_combined_adapter() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets/Sami/preset.json");
     let p: Preset = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
     assert_eq!(
         p.model.adapter,
-        AdapterRef::Local {
-            dir: jeuvoice_core::preset::BURST1_ADAPTER_DIR.into()
+        AdapterRef::HfRepo {
+            repo: jeuvoice_core::preset::BURST1_ADAPTER_REPO.into(),
+            subfolder: String::new()
         }
     );
     assert_eq!(p.adapter_scale, Some(1.0));
