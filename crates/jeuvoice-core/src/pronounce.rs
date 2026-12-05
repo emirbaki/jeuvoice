@@ -209,7 +209,7 @@ pub fn suggestion_for_word(word: &str) -> Option<(String, bool)> {
         return Some((spoken, true));
     }
     if let Some(spoken) = open_word(word) {
-        return Some((match_case(word, &spoken), false));
+        return Some((match_case(word, &spoken), true));
     }
     if let Some(spoken) = pron_g2p::suggest(word) {
         return Some((match_case(word, &spoken), false));
@@ -414,6 +414,7 @@ pub fn apply(text: &str, user: &[(String, String)]) -> String {
         let spoken = if let Some(spoken) = user_spoken(&map, stem) {
             Some((spoken.to_string(), 1usize))
         } else if let Some((spoken, len)) = builtin_phrase(text, &toks, i)
+            .or_else(|| open_phrase(text, &toks, i))
             .filter(|(_, len)| (0..*len).all(|k| user_spoken(&map, split_suffix(&toks[i + k].text).0).is_none()))
         {
             let last_tok = &toks[i + len - 1];
@@ -425,7 +426,7 @@ pub fn apply(text: &str, user: &[(String, String)]) -> String {
             last = end;
             i += len;
             continue;
-        } else if let Some(spoken) = builtin_word(stem) {
+        } else if let Some(spoken) = builtin_word(stem).or_else(|| open_word(stem)) {
             Some((spoken, 1usize))
         } else {
             circumflex_form(stem).map(|hat| (hat, 1usize))
@@ -549,8 +550,8 @@ pub fn analyze(text: &str, user: &[(String, String)]) -> Vec<Flag> {
         // The user dictionary comes before the built-in table, so a phrase with one decided
         // word is not replaced by the table.
         let phrase = builtin_phrase(text, &toks, i)
+            .or_else(|| open_phrase(text, &toks, i))
             .map(|(spoken, len)| (spoken, len, true))
-            .or_else(|| open_phrase(text, &toks, i).map(|(spoken, len)| (spoken, len, false)))
             .filter(|(_, len, _)| (0..*len).all(|k| user_spoken(&map, split_suffix(&toks[i + k].text).0).is_none()));
         if let Some((spoken, len, confirmed)) = phrase {
             let word = toks[i..i + len].iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
@@ -565,7 +566,7 @@ pub fn analyze(text: &str, user: &[(String, String)]) -> Vec<Flag> {
             let (suggestion, confirmed) = if let Some(spoken) = builtin_word(stem) {
                 (Some(spoken), true)
             } else if let Some(spoken) = open_word(stem) {
-                (Some(match_case(stem, &spoken)), false)
+                (Some(match_case(stem, &spoken)), true)
             } else if let Some(spoken) = pron_g2p::suggest(stem) {
                 (Some(match_case(stem, &spoken)), false)
             } else {
@@ -674,7 +675,7 @@ mod tests {
             ("Manchester", "Mançestır"),
             ("Einstein", "Aynştayn"),
             ("Freud", "Froyd"),
-            ("Mozart", "Motsart"),
+            ("Mozart", "Mozart"),
         ] {
             assert_eq!(open_word(written).as_deref(), Some(spoken), "{written}");
         }
@@ -703,6 +704,42 @@ mod tests {
             ("Versailles", "Versay"),
             ("Leonardo da Vinci", "Leonardo da vinçi"),
             ("Chopin", "Şopen"),
+        ] {
+            assert_eq!(converter_spoken(written).as_deref(), Some(spoken), "{written}");
+        }
+    }
+
+    #[test]
+    fn the_reviewed_open_list_is_applied() {
+        assert_eq!(apply("Google", &[]), "Gugıl");
+        assert_eq!(apply("Amazon ve Mario", &[]), "Amazon ve Mario");
+        assert_eq!(apply("San Francisco", &[]), "San fransisko");
+        assert_eq!(apply("DeepSeek", &[]), "Diipsiik");
+    }
+
+    #[test]
+    fn twenty_held_out_user_converter_cases() {
+        for (written, spoken) in [
+            ("Adobe", "Adobi"),
+            ("Dark Souls", "Dark solz"),
+            ("God of War", "Gad of vor"),
+            ("Haaland", "Haalınd"),
+            ("IBM", "Aybiem"),
+            ("Intel", "İntel"),
+            ("Kane", "Keyn"),
+            ("Madrid", "Madrid"),
+            ("Mahler", "Malır"),
+            ("Messi", "Messi"),
+            ("Neuer", "Noyır"),
+            ("Nintendo", "Nintendo"),
+            ("Pique", "Pik"),
+            ("Pixar", "Piksar"),
+            ("Prague", "Prag"),
+            ("Ronaldo", "Ronaldo"),
+            ("Schubert", "Şubırt"),
+            ("Seoul", "Sol"),
+            ("Tesla", "Tesla"),
+            ("Zelda", "Zelda"),
         ] {
             assert_eq!(converter_spoken(written).as_deref(), Some(spoken), "{written}");
         }

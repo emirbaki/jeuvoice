@@ -7,9 +7,10 @@ The pronunciation dictionary of `jeuvoice_core::pronounce` uses these files:
 | `pron_circumflex.tsv` | `plain<TAB>circumflex`, the circumflex restore | `turkce_vurgu/veri` and `turkce_vurgu/sapka.py` |
 | `turkish_words.txt` | Turkish word list for the foreign flag | `turkce_vurgu/veri` (`kokler`, `ozel`, `adlar`) and the tr3 corpus `top_words` |
 | `pron_builtin.tsv` | the user-approved foreign name table | the listening test of 2026-12-05 |
-| `pron_foreign_open.tsv` | merged open foreign name list, `written<TAB>spoken<TAB>source`, suggestions only | ahenk, seslen, chatterbox (below) |
+| `pron_foreign_open.tsv` | reviewed foreign name list, `written<TAB>spoken<TAB>source` | ahenk, seslen, chatterbox, user-review (below) |
 | `pron_g2p_en.tsv` | compact CMUdict ARPAbet subset | CMUdict (BSD-2) |
 | `pron_g2p_ipa.tsv` | IPA names for French, German, Spanish, Italian | ipa-dict, WikiPron (below) |
+| `pron_g2p_known.tsv` | English keys already in the approved dictionary, so the spelling rule keeps their old vowels | the 2026-12-06 review |
 
 `turkce_vurgu` code is MIT. Its `veri/` dictionary files come from Vikisözlük and are
 **CC BY-SA 4.0**. The output files keep this note. The generator is
@@ -34,8 +35,14 @@ Merged by `D:\MLProjelerim\tts_lab\scripts\merge_pron_foreign.py`.
   - URL: https://github.com/CikolataliPuding/chatterbox-tr-tts
   - License: MIT. Copyright (c) the chatterbox-tr-tts contributors.
 
-The user table `pron_builtin.tsv` wins a conflict, then ahenk, then seslen, then
-chatterbox. A row from this file is a suggestion: the user approves it before it applies.
+The 2026-12-06 review approved every row. It edited 27 merged rows and added 100
+converter rows. The file now has 309 rows. `user-review` wins a conflict, then the user
+table, ahenk, seslen, chatterbox. User-review rows are user-authored; they carry no
+third-party license. All reviewed rows apply automatically now. The 10 names in
+`pron_builtin.tsv` still come first.
+
+The merge tool is `D:\MLProjelerim\tts_lab\scripts\merge_pron_foreign.py`; the review
+apply tool is `D:\MLProjelerim\tts_lab\scripts\apply_pron_review.py`.
 
 ## pron_g2p_en.tsv
 
@@ -86,6 +93,6 @@ accuracy.
 
 1. the user dictionary (applied automatically),
 2. `pron_builtin.tsv` (user-approved, applied automatically),
-3. `pron_foreign_open.tsv` (suggestion, waits for the user),
+3. `pron_foreign_open.tsv` (reviewed, applied automatically),
 4. `pron_g2p::suggest` (suggestion, waits for the user),
 5. the old English letter rules (suggestion, waits for the user).

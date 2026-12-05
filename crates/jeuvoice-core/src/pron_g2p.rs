@@ -4,11 +4,19 @@
 //! use IPA name lists. The output is a suggestion with Turkish letters, never IPA.
 //! The table data is in `data/pron_g2p_en.tsv` and `data/pron_g2p_ipa.tsv`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 const EN_TSV: &str = include_str!("../data/pron_g2p_en.tsv");
 const IPA_TSV: &str = include_str!("../data/pron_g2p_ipa.tsv");
+const KNOWN_TSV: &str = include_str!("../data/pron_g2p_known.tsv");
+
+static KNOWN: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+    KNOWN_TSV
+        .lines()
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .collect()
+});
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lang {
@@ -229,19 +237,24 @@ fn lookup(word: &str) -> Option<(Lang, Vec<&'static str>)> {
 /// The Turkish suggestion for a word, or `None` when no source entry exists.
 pub fn suggest(word: &str) -> Option<String> {
     let (lang, forms) = lookup(word)?;
+    let key = query_key(word);
+    let known = KNOWN.contains(key.as_str());
     let parts: Vec<&str> = word.split_whitespace().collect();
     let mut out = Vec::new();
     for (i, form) in forms.iter().enumerate() {
         let part = parts.get(i).copied().unwrap_or(word);
         let text = match lang {
             Lang::En => {
-                if part.len() >= 2
+                if forms.len() > 1
+                    && part.len() >= 2
                     && part.len() <= 3
                     && part.chars().all(|c| c.is_ascii_uppercase())
                 {
                     spell_acronym(part)
                 } else {
-                    english_post(part, &arpabet_to_tr(form, part))
+                    let part_key = query_key(part);
+                    let spelling = !known && !KNOWN.contains(part_key.as_str());
+                    english_post(part, &arpabet_to_tr(form, part, spelling))
                 }
             }
             _ => ipa_post(part, &ipa_to_tr(form, lang), lang),
@@ -267,9 +280,166 @@ fn spell_acronym(part: &str) -> String {
     out.join(" ")
 }
 
-fn arpabet_to_tr(phones: &str, word: &str) -> String {
+const VOWEL_LETTERS: &str = "aeiouy";
+const VOWEL_PHONES: [&str; 15] = [
+    "AA", "AE", "AH", "AO", "AW", "AY", "EH", "ER", "EY", "IH", "IY", "OW", "OY", "UH", "UW",
+];
+
+#[derive(Clone)]
+struct VowelGroup {
+    text: String,
+    start: usize,
+    end: usize,
+    magic: bool,
+}
+
+fn is_vowel_letter(c: char) -> bool {
+    VOWEL_LETTERS.contains(c)
+}
+
+fn phone_base(raw: &str) -> (&str, u8) {
+    if raw.as_bytes().last().is_some_and(u8::is_ascii_digit) {
+        (&raw[..raw.len() - 1], raw.as_bytes()[raw.len() - 1] - b'0')
+    } else {
+        (raw, 1)
+    }
+}
+
+fn vowel_groups(word: &str) -> Vec<VowelGroup> {
+    let low: Vec<char> = word.to_lowercase().chars().collect();
+    let mut groups = Vec::new();
+    let mut i = 0;
+    while i < low.len() {
+        if is_vowel_letter(low[i]) {
+            let mut j = i;
+            while j < low.len() && is_vowel_letter(low[j]) {
+                j += 1;
+            }
+            groups.push(VowelGroup {
+                text: low[i..j].iter().collect(),
+                start: i,
+                end: j,
+                magic: false,
+            });
+            i = j;
+        } else {
+            i += 1;
+        }
+    }
+    for g in &mut groups {
+        if g.text.chars().count() == 1
+            && g.end + 1 < low.len()
+            && !is_vowel_letter(low[g.end])
+            && low[g.end + 1..].iter().collect::<String>() == "e"
+        {
+            g.magic = true;
+        }
+    }
+    groups
+}
+
+fn group_tr(text: &str) -> String {
+    match text {
+        "ai" | "ay" => "ay".into(),
+        "ei" | "ey" => "ey".into(),
+        "oi" | "oy" => "oy".into(),
+        "aa" | "ee" | "ii" | "oo" | "uu" => text.replace('e', "i").replace('o', "u"),
+        "ea" | "ie" => "i".into(),
+        "ua" => "ua".into(),
+        _ => text
+            .chars()
+            .filter_map(|c| match c {
+                'a' => Some('a'),
+                'e' => Some('e'),
+                'i' => Some('i'),
+                'o' => Some('o'),
+                'u' => Some('u'),
+                'y' => Some('i'),
+                _ => None,
+            })
+            .collect(),
+    }
+}
+
+fn spelling_vowels(phones: &[&str], word: &str) -> HashMap<usize, String> {
+    let groups = vowel_groups(word);
+    let idxs: Vec<usize> = phones
+        .iter()
+        .enumerate()
+        .filter(|(_, raw)| VOWEL_PHONES.contains(&phone_base(raw).0))
+        .map(|(i, _)| i)
+        .collect();
+    if idxs.is_empty() || groups.is_empty() {
+        return HashMap::new();
+    }
+    let mut groups = groups;
+    while groups.len() < idxs.len() {
+        let mut split = false;
+        for k in 0..groups.len() {
+            let chars: Vec<char> = groups[k].text.chars().collect();
+            if chars.len() > 1 {
+                let g = groups[k].clone();
+                let first = VowelGroup {
+                    text: chars[0].to_string(),
+                    start: g.start,
+                    end: g.start + 1,
+                    magic: false,
+                };
+                let rest = VowelGroup {
+                    text: chars[1..].iter().collect(),
+                    start: g.start + 1,
+                    end: g.end,
+                    magic: false,
+                };
+                groups.splice(k..k + 1, [first, rest]);
+                split = true;
+                break;
+            }
+        }
+        if !split {
+            break;
+        }
+    }
+    let mut out = HashMap::new();
+    for (k, &i) in idxs.iter().enumerate() {
+        let Some(g) = groups.get(k) else { break };
+        let (base, _stress) = phone_base(phones[i]);
+        if !matches!(base, "AA" | "AE") {
+            continue;
+        }
+        let single = g.text.chars().count() == 1;
+        if base == "AA" {
+            if single {
+                out.insert(i, g.text.clone());
+            } else {
+                out.insert(i, if matches!(g.text.as_str(), "aa" | "ee" | "oo") {
+                    group_tr(&g.text)
+                } else {
+                    g.text.chars().next().unwrap_or('a').to_string()
+                });
+            }
+        } else if base == "AE" {
+            let nxt = phones.get(i + 1).copied().unwrap_or("");
+            let nxt_base = phone_base(nxt).0;
+            // AE before a nasal keeps the written a; other AE keeps the old e.
+            if !(nxt_base.starts_with('N') || nxt_base.starts_with("NG")) {
+                continue;
+            }
+            if single {
+                let vowel = if g.text == "y" { "i" } else { g.text.as_str() };
+                out.insert(i, vowel.to_string());
+            } else {
+                out.insert(i, g.text.chars().next().unwrap_or('a').to_string());
+            }
+        }
+    }
+    out
+}
+
+fn arpabet_to_tr(phones: &str, word: &str, spelling: bool) -> String {
     let low = word.to_lowercase();
     let list: Vec<&str> = phones.split_whitespace().collect();
+    let vmap = if spelling { spelling_vowels(&list, word) } else { HashMap::new() };
     let mut out = String::new();
     for (idx, raw) in list.iter().enumerate() {
         let (base, stress) = if raw.as_bytes().last().is_some_and(u8::is_ascii_digit) {
@@ -277,6 +447,10 @@ fn arpabet_to_tr(phones: &str, word: &str) -> String {
         } else {
             (*raw, 1)
         };
+        if let Some(v) = vmap.get(&idx) {
+            out.push_str(v);
+            continue;
+        }
         let initial = idx == 0;
         let text = match base {
             "AA" => if low.contains('o') { "o" } else { "a" },
@@ -400,6 +574,13 @@ fn english_post(word: &str, text: &str) -> String {
     {
         out = format!("ren{rest}");
     }
+    if low == "god" {
+        out = "gad".into();
+    } else if low == "of" {
+        out = "of".into();
+    } else if low == "us" {
+        out = "as".into();
+    }
     out
 }
 
@@ -445,10 +626,7 @@ fn ipa_to_tr(ipa: &str, lang: Lang) -> String {
     match lang {
         Lang::Fr => s = w_glide(&s),
         Lang::De => {
-            if s.ends_with('ɐ') {
-                s.pop();
-                s.push_str("ɨr");
-            }
+            s = s.replace('ɐ', "ɨr");
             if s.ends_with("ɪç") {
                 s.truncate(s.len() - 2);
                 s.push_str("ɪg");

@@ -1,28 +1,47 @@
 # Merged open foreign pronunciation list. written<TAB>spoken<TAB>source.
+# user-review wins every conflict, then the user table, ahenk, seslen, chatterbox.
+# 211 merged rows were reviewed on 2026-12-06; 100 converter rows were added.
 # Sources: ahenk-turkish-tts FOREIGN_NAMES (Apache-2.0),
 #          seslen-tr/turkce-normalize YABANCI_ADLAR (MIT),
-#          chatterbox-tr-tts telaffuz.txt (MIT).
-# The user table (pron_builtin.tsv) wins a conflict, then ahenk, then seslen,
-# then chatterbox. Spoken forms use Turkish letters. See data/README.md.
-Airbnb	erbienbi	ahenk
-AirPods	erpods	ahenk
-Anthropic	entropik	ahenk
+#          chatterbox-tr-tts telaffuz.txt (MIT), user-review (2026-12-06).
+# Spoken forms use Turkish letters. See data/README.md.
+Activision	ektivijın	user-review
+Adobe	adobi	user-review
+Airbnb	eyırbienbi	user-review
+AirPods	eyırpods	user-review
+Amazon	amazon	user-review
+AMD	eyemdi	user-review
+Amsterdam	amsterdam	user-review
+Android	android	user-review
+Anthropic	antropik	user-review
 App Store	ep stor	ahenk
 Apple	epıl	ahenk
+Assassin's Creed	asesınz krid	user-review
+Atlanta	atlanta	user-review
+Bach	bah	user-review
 backdoor	bekdor	chatterbox
 backend	bekend	ahenk
 Barcelona	Barselona	seslen
+Bartok	bartok	user-review
+Beckham	bekhım	user-review
+Berlin	berlin	user-review
+Bethesda	betesta	user-review
 Bill	Bil	seslen
+Blizzard	blizırd	user-review
 Bluetooth	blutut	ahenk
 Bordeaux	Bordo	seslen
+Brahms	bramz	user-review
 brief	brif	ahenk
 Brown	Braun	seslen
 browser	bravzır	ahenk
 Burger King	börgır king	ahenk
 Camus	Kamü	seslen
+Capcom	kepkom	user-review
+Casillas	kasilyas	user-review
 ChatGPT	çet ci pi ti	ahenk
 Chelsea	Çelsi	seslen
-Chevrolet	şevrole	ahenk
+Chevrolet	şavrole	user-review
+Chicago	şikago	user-review
 Chrome	krom	ahenk
 Citroen	sitroen	ahenk
 Claude	klod	ahenk
@@ -32,20 +51,27 @@ Codex	kodeks	ahenk
 commit	komit	ahenk
 Copilot	kopaylıt	ahenk
 credential stuffing	kredenşıl stafing	chatterbox
+Dark Souls	dark solz	user-review
 deadline	dedlayn	ahenk
 debug	dibag	ahenk
-DeepSeek	dipsik	ahenk
+Debussy	dibasi	user-review
+DeepSeek	diipsiik	user-review
 deploy	diploy	ahenk
 Descartes	Dekart	seslen
-Disney	disni	ahenk
+Diablo	diyablo	user-review
+Disney	disniğ	user-review
 Docker	dokır	ahenk
+Dota	dota	user-review
 download	davnlod	ahenk
+Dvorak	dvorık	user-review
 Einstein	Aynştayn	seslen
+Elden Ring	eldın ring	user-review
 Elizabeth	Elizabet	seslen
 Elon	İlon	seslen
 EMA Lightning	ema laytning	ahenk
 email	imeyl	ahenk
 Emily	Emili	seslen
+Epic Games	epik geymz	user-review
 Excel	eksel	ahenk
 exploit	eksploit	chatterbox
 Facebook	feysbuk	ahenk
@@ -57,21 +83,29 @@ follower	folovır	ahenk
 forward	forvırd	ahenk
 framework	freymvörk	chatterbox
 Freud	Froyd	seslen
-Galaxy	geleksi	ahenk
+FIFA	fifa	user-review
+Galaxy	galaksi	user-review
 gaming	geyming	ahenk
 Gates	Geyts	seslen
 Gemini	ceminay	ahenk
 George	Corc	seslen
 GitHub	githab	ahenk
 Gmail	cimeyl	ahenk
+God of War	gad of vor	user-review
 Goethe	Göte	seslen
 Google	gugıl	ahenk
 Google Play	gugıl pley	ahenk
 Google Play Store	gugıl pley stor	ahenk
+Grand Theft Auto	grand teft oto	user-review
+Haaland	haalınd	user-review
 hack	hek	chatterbox
 hacker	hekır	chatterbox
-hardware	hardver	ahenk
+Halo	halo	user-review
+hardware	hardveyır	user-review
 Harry	Heri	seslen
+Haydn	haydın	user-review
+Hazard	hezırd	user-review
+Henry	henri	user-review
 Hiroshi	Hiroşi	seslen
 Holmes	Holms	seslen
 Houston	Hyustın	seslen
@@ -82,61 +116,78 @@ hypervisor	haypırvayzır	chatterbox
 iCloud	ayklaud	ahenk
 influencer	influensır	ahenk
 iOS	ay o es	ahenk
-iPad	aypad	ahenk
+iPad	ayped	user-review
 iPhone	ayfon	ahenk
 Jackson	Ceksın	seslen
 Jacques	Jak	seslen
 James	Ceyms	seslen
-Java	cava	ahenk
-JavaScript	cavaskript	ahenk
+Java	java	user-review
+JavaScript	javaskript	user-review
 Javier	Havyer	seslen
 Jeep	cip	ahenk
 Jennifer	Cenifır	seslen
 Jessica	Cesika	seslen
-Jira	cira	ahenk
+Jira	jira	user-review
 Jobs	Cobs	seslen
 Johannes	Yohannes	seslen
 John	Con	seslen
-Johnson	Consın	seslen
-Jorge	Horhe	seslen
+Johnson	Cansın	user-review
+Jorge	Horge	user-review
 Jose	Hose	seslen
 Joseph	Cozef	seslen
 Juan	Huan	seslen
 Jules	Jül	seslen
 Juventus	Yuventus	seslen
 Jürgen	Yürgen	seslen
+Kane	keyn	user-review
 Kenji	Kenci	seslen
 kernel	körnıl	chatterbox
+Kiev	kiev	user-review
+Klose	kloz	user-review
 Kubernetes	kubırnetis	ahenk
 Land Rover	lend rovır	ahenk
 laptop	leptop	ahenk
+Last of Us	last of as	user-review
 Leipzig	Laypzig	seslen
+Lewandowski	levandofksi	user-review
 Lightning	laytning	ahenk
+Lima	lima	user-review
+LinkedIn	linktin	user-review
 Linux	linuks	ahenk
+Lisbon	lizbın	user-review
 Liverpool	Liverpul	seslen
-Los Angeles	Los Anceles	seslen
+Los Angeles	Los Encılıs	user-review
 Louis	Lui	seslen
 MacBook	mekbuk	ahenk
-macOS	mek o es	ahenk
+macOS	mek os	user-review
+Madrid	madrid	user-review
+Mahler	malır	user-review
 mail	meyl	ahenk
 Manchester	Mançestır	seslen
 Marie	Mari	seslen
+Mario	mario	user-review
+Marvel	marvıl	user-review
 Mastercard	mastırkard	ahenk
 Max	maks	ahenk
-McDonalds	mekdonılds	ahenk
-meeting	miting	ahenk
+McDonalds	mekdanılds	user-review
+meeting	miiting	ahenk
 Mercedes	mersedes	ahenk
+Messi	messi	user-review
+Meta	meta	user-review
 Michael	Maykıl	seslen
 Michelle	Mişel	seslen
 Microsoft	maykrosoft	ahenk
 Midjourney	midcörni	ahenk
-Mozart	Motsart	seslen
+Mozart	Mozart	user-review
 Musk	Mask	seslen
+Naughty Dog	noğti dog	user-review
 Nescafe	neskafe	ahenk
 Netflix	netfliks	ahenk
-New York	Nevyork	seslen
+Neuer	noyır	user-review
+New York	Nivyork	user-review
 Newton	Nivtın	seslen
 Nike	nayki	ahenk
+Nintendo	nintendo	user-review
 Notion	noşın	ahenk
 NVIDIA	envidya	ahenk
 Office	ofis	ahenk
@@ -144,6 +195,7 @@ offline	oflayn	ahenk
 OneDrive	vandrayv	ahenk
 open source	opın sors	chatterbox
 OpenAI	opın ey ay	ahenk
+Oracle	orıkıl	user-review
 Outlook	autluk	ahenk
 password	pasvord	ahenk
 payload	peylod	chatterbox
@@ -151,67 +203,114 @@ PayPal	peypal	ahenk
 Perplexity	pörpleksiti	ahenk
 Peugeot	pejo	ahenk
 phishing	fişing	chatterbox
+Phoenix	finiks	user-review
 Pierre	Piyer	seslen
 Pinterest	pintırest	ahenk
+Pique	pik	user-review
+Pixar	piksar	user-review
 Play Store	pley stor	ahenk
 PlayStation	pleysteyşın	ahenk
 Plus	plas	ahenk
+Podolski	podolski	user-review
+Pokemon	pokemon	user-review
 Porsche	porşe	ahenk
-Potter	Pottır	seslen
-PowerPoint	pavırpoynt	ahenk
+Potter	Potır	user-review
+PowerPoint	pavırpoyint	user-review
+Prague	prag	user-review
 Python	paytın	ahenk
+Rachmaninoff	rahmaninof	user-review
+Ramos	romos	user-review
 Range Rover	reync rovır	ahenk
-release	rilis	ahenk
+Ravel	revıl	user-review
+Red Dead Redemption	red ded ridempşın	user-review
+release	riliğs	user-review
+Remedy	remıdi	user-review
 Renault	reno	ahenk
+Rio de Janeiro	rio di cınero	user-review
+Rockstar	rakstar	user-review
+Rome	rom	user-review
+Ronaldo	ronaldo	user-review
+Rooney	runi	user-review
 rootkit	rutkit	chatterbox
 Rousseau	Ruso	seslen
 Rust	rast	ahenk
 rutkowska	rutkovska	chatterbox
+Salah	salah	user-review
+Salesforce	seylzfors	user-review
+Samsung	semsıng	user-review
+San Francisco	san fransisko	user-review
+Santa Monica	santa monika	user-review
+SAP	es ey pi	user-review
 Sarah	Sera	seslen
 Schmidt	Şmit	seslen
+Schubert	şubırt	user-review
 Schumacher	Şumahır	seslen
-Seattle	Siyatıl	seslen
+Seattle	Siyetıl	user-review
+Sega	sega	user-review
+Seoul	sol	user-review
 Shakira	Şakira	seslen
 Sherlock	Şörlok	seslen
+Shostakovich	şostakoviç	user-review
 Slack	slek	ahenk
 Smith	Smit	seslen
 Snapchat	snepçet	ahenk
-software	softver	ahenk
+software	softveyır	user-review
+Sony	soni	user-review
 Sophie	Sofi	seslen
+SpaceX	speysiks	user-review
 Spotify	spotifay	ahenk
+Square Enix	skuar eniks	user-review
 Stack Overflow	stek ovırflov	ahenk
 Starbucks	starbaks	ahenk
+Starcraft	starkraft	user-review
 startup	startap	ahenk
+Sterling	sterling	user-review
 Steve	Stiv	seslen
+Stravinsky	stravinski	user-review
 streaming	striming	ahenk
+Sydney	sidni	user-review
 Taylor	Teylır	seslen
-team	tim	ahenk
-Teams	tims	ahenk
+Tchaikovsky	çaykovski	user-review
+team	tiğm	user-review
+Teams	tiğms	user-review
+Tesla	tesla	user-review
 Thomas	Tomas	seslen
+Toronto	toronto	user-review
 Turkcell	türksel	ahenk
 Twitter	tivitır	ahenk
 TypeScript	taypskript	ahenk
+Ubuntu	ubuntu	user-review
 update	apdeyt	ahenk
 upgrade	apgreyd	ahenk
 upload	aplod	ahenk
+Valve	volv	user-review
+Verdi	verdi	user-review
 Verne	Vern	seslen
 Visual Studio	vijuıl stüdyo	ahenk
 Visual Studio Code	vijuıl stüdyo kod	ahenk
+Vivaldi	vivaldi	user-review
 Vodafone	vodafon	ahenk
 Volkswagen	folksvagen	ahenk
 Voltaire	Volter	seslen
 VS Code	vi es kod	ahenk
+Wagner	vegnır	user-review
 Waikiki	vaykiki	ahenk
+Warcraft	vorkraft	user-review
 weekend	vikend	ahenk
 WhatsApp	vatsap	ahenk
 WiFi	vayfay	ahenk
 William	Vilyım	seslen
 Wilson	Vilsın	seslen
 Windows	vindovs	ahenk
+Witcher	viçır	user-review
 Wolfgang	Volfgang	seslen
 Xbox	eksboks	ahenk
 Xiaomi	şaomi	ahenk
 YouTube	yutub	ahenk
+Zelda	zelda	user-review
 Zoom	zum	ahenk
 Zuckerberg	Zakırberg	seslen
 Zürich	Zürih	seslen
+IBM	aybiem	user-review
+Insomniac	insomniak	user-review
+Intel	intel	user-review

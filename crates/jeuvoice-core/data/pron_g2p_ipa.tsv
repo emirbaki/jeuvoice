@@ -128,6 +128,7 @@ fr	aurigny	ɔʁiɲi
 fr	australasie	ostʁalazi
 fr	australie	ostʁali
 fr	auteuil	otœj
+fr	auto	oto
 fr	autriche	otʁiʃ
 fr	auvergne	ovɛʁɲ
 fr	ave	ave
@@ -205,6 +206,7 @@ fr	bienne	bjɛn
 fr	bikini	bikini
 fr	bird	bœʁd
 fr	birmanie	biʁmani
+fr	blizzard	blizaʁ
 fr	boccace	bɔkas
 fr	bochiman	bɔʃimɑ̃
 fr	boer	buʁ
@@ -421,6 +423,7 @@ fr	david	david
 fr	davis	devis
 fr	dawha	dɔa
 fr	ddass	das
+fr	de	de
 fr	decameron	dekameʁɔ̃
 fr	dedale	dedal
 fr	defense	defɑ̃s
@@ -455,6 +458,7 @@ fr	doppler	dɔplɛʁ
 fr	dordogne	dɔʁdɔɲ
 fr	dos	dɔs
 fr	dostoievski	dɔstɔjɛfski
+fr	dota	dɔta
 fr	douvres	duvʁ
 fr	dresde	dʁɛzd
 fr	dreyfus	dʁɛfys
@@ -589,6 +593,7 @@ fr	graal	gʁal
 fr	graces	gʁas
 fr	gracques	gʁak
 fr	gram	gʁam
+fr	grand	gʁɑ̃
 fr	grece	gʁɛs
 fr	greco	gʁeko
 fr	greenwich	gʁinwitʃ
@@ -616,6 +621,7 @@ fr	haendel	ʼɛndɛl
 fr	hague	ʼag
 fr	hainaut	ʼɛno
 fr	haiti	aiti
+fr	halo	ʼalo
 fr	hambourg	ʼɑ̃buʁ
 fr	hannibal	anibal
 fr	hanoi	anɔj
@@ -798,6 +804,7 @@ fr	liechtenstein	liʃtɛnʃtajn
 fr	liege	ljɛʒ
 fr	ligurie	ligyʁi
 fr	lille	lil
+fr	lima	lima
 fr	limousin	limuzɛ̃
 fr	limoux	limu
 fr	lion	ljɔ̃
@@ -1017,6 +1024,7 @@ fr	onu	ony
 fr	open	ɔpɛn
 fr	opep	ɔpɛp
 fr	opinel	ɔpinɛl
+fr	oracle	ɔʁakl
 fr	orcades	ɔʁkad
 fr	oregon	ɔʁegɔ̃
 fr	oreste	ɔʁɛst
@@ -1116,6 +1124,7 @@ fr	philadelphie	filadɛlfi
 fr	philippe	filip
 fr	philippines	filipin
 fr	philistins	filistɛ̃
+fr	phoenix	feniks
 fr	photomaton	fɔtɔmatɔ̃
 fr	phrygie	fʁiʒi
 fr	picardie	pikaʁdi
@@ -1125,6 +1134,7 @@ fr	pierre	pjɛʁ
 fr	pigalle	pigal
 fr	pindare	pɛ̃daʁ
 fr	pinocchio	pinɔkio
+fr	pique	pik
 fr	piree	piʁe
 fr	pise	piz
 fr	placoplatre	plakoplatʁ
@@ -1186,6 +1196,7 @@ fr	raphael	ʁafaɛl
 fr	rastignac	ʁastiɲak
 fr	ravenne	ʁavɛn
 fr	re	ʁɛ
+fr	redemption	ʁedɑ̃psjɔ̃
 fr	redoute	ʁədut
 fr	reims	ʁɛ̃s
 fr	rembrandt	ʁɑ̃bʁɑ̃
@@ -1206,6 +1217,8 @@ fr	richter	ʁiʃtɛʁ
 fr	rif	ʁif
 fr	rimmel	ʁimɛl
 fr	rimmels	ʁimɛl
+fr	ring	ʁiŋ
+fr	rio de janeiro	ʁijodədʒanɛʁo
 fr	ripolin	ʁipɔlɛ̃
 fr	ripolins	ʁipɔlɛ̃
 fr	riviera	ʁivjeʁa
@@ -1340,14 +1353,17 @@ fr	sorlingues	sɔʁlɛ̃g
 fr	sos	ɛsoɛs
 fr	souabe	swab
 fr	soudan	sudɑ̃
+fr	souls	su
 fr	source	suʁs
 fr	spartacus	spaʁtakys
 fr	sparte	spaʁt
 fr	spirou	spiʁu
 fr	spot	spɔt
 fr	spoutnik	sputnik
+fr	square	skwaʁ
 fr	staline	stalin
 fr	stavisky	staviski
+fr	sterling	stɛʁliŋ
 fr	stockholm	stɔkɔlm
 fr	store	stɔʁ
 fr	stravinski	stʁavinski
@@ -1481,6 +1497,7 @@ fr	uranus	yʁanys
 fr	urss	yʁs
 fr	urssaf	yʁsaf
 fr	uruguay	yʁygwɛ
+fr	us	ys
 fr	usp	yɛspe
 fr	utah	yta
 fr	utrecht	ytʁɛkt
@@ -1488,6 +1505,7 @@ fr	v	ve
 fr	val	val
 fr	valais	valɛ
 fr	valence	valɑ̃s
+fr	valve	valv
 fr	vancouver	vɑ̃kuvɛʁ
 fr	vanuatu	vanwatu
 fr	varsovie	vaʁsɔvi
@@ -1499,6 +1517,7 @@ fr	vendredi	vɑ̃dʁədi
 fr	venezuela	venezɥela
 fr	venise	vəniz
 fr	venus	venys
+fr	verdi	vɛʁdi
 fr	verdun	vɛʁdœ̃
 fr	vermont	vɛʁmɔ̃
 fr	veronese	veʁɔnɛz
@@ -1621,6 +1640,7 @@ de	ackersmann	ˈakɐsˌman
 de	adalmann	ˈaːdalˌman
 de	adlershof	ˈaːdlɐsˌhoːf
 de	adlerstein	ˈaːdlɐˌʃtaɪ̯n
+de	adobe	aˈdoːbə
 de	adorf	ˈaːdoɐ̯f
 de	ahrensburg	ˈaːʁənsbʊʁk
 de	aischbach	ˈaɪ̯ʃˌbax
@@ -1635,14 +1655,18 @@ de	altenberg	ˈaltn̩ˌbɛʁk
 de	altenburg	ˈaltn̩ˌbʊʁk
 de	altlandsberg	ˈaltlant͡sbɛʁk
 de	altmannsdorf	ˈaltmansˌdɔʁf
+de	amazon	amaˈt͡soːn
 de	amazonasregenwald	amaˈt͡soːnasˌʁeːɡn̩valt
 de	amberg	ˈambɛʁk
+de	amd	aːʔɛmˈdeː
 de	amorbach	ˈaːmoːɐ̯ˌbax
 de	ampelmann	ˈampl̩ˌman
 de	amselfeld	ˈamzl̩ˌfɛlt
+de	amsterdam	ˌamstɐˈdam
 de	amtmann	ˈamtˌman
 de	amöneburg	aˈmøːnəˌbʊʁk
 de	andenvolks	ˈandn̩ˌfɔlks
+de	android	andʁoˈiːt
 de	angerdorf	ˈaŋɐˌdɔʁf
 de	annaberg	ˈanaˌbɛʁk
 de	annaburg	ˈanaˌbʊʁk
@@ -1662,6 +1686,7 @@ de	aschaffenburg	aˈʃafn̩ˌbʊʁk
 de	aschemann	ˈaʃəˌman
 de	aschenbach	ˈaʃn̩ˌbax
 de	asterstein	ˈastɐˌʃtaɪ̯n
+de	atlanta	atˈlanta
 de	atzgersdorf	ˈat͡sɡɐsˌdɔʁf
 de	auerbach	ˈaʊ̯ɐˌbax
 de	auersberg	ˈaʊ̯ɐsˌbɛʁk
@@ -1670,6 +1695,7 @@ de	augustusburg	aʊ̯ˈɡʊstʊsˌbʊʁk
 de	aulendorf	ˈaʊ̯lənˌdɔʁf
 de	auschwitz	ˈaʊ̯ʃvɪt͡s
 de	ausfallhof	ˈaʊ̯sfalhoːf
+de	auto	ˈaʊ̯to
 de	autofriedhof	ˈaʊ̯toˌfʁiːthoːf
 de	auwald	ˈaʊ̯ˌvalt
 de	außenhandelskaufmann	ˈaʊ̯sn̩handl̩sˌkaʊ̯fman
@@ -1708,6 +1734,7 @@ de	bergfeld	ˈbɛʁɡfɛlt
 de	bergkarabach	ˈbɛʁkkaʁaˌbax
 de	bergmann	ˈbɛʁkˌman
 de	bergvolks	ˈbɛʁkˌfɔlks
+de	berlin	bɛʁˈliːn
 de	bernburg	ˈbɛʁnˌbʊʁk
 de	bernsdorf	ˈbɛʁnsˌdɔʁf
 de	bernstein	ˈbɛʁnˌʃtaɪ̯n
@@ -1737,6 +1764,7 @@ de	blasenstein	ˈblaːzn̩ˌʃtaɪ̯n
 de	blatterwald	ˈblɛtɐˌvalt
 de	blaumann	ˈblaʊ̯ˌman
 de	blickfeld	ˈblɪkˌfɛlt
+de	blizzard	ˈblɪzɐt
 de	blocksberg	ˈblɔksbɛʁk
 de	blondinenwitz	blɔnˈdiːnənˌvɪt͡s
 de	bluetooth	ˈbluːtuːθ
@@ -1781,6 +1809,7 @@ de	büchmann	ˈbyːçman
 de	bückeburg	ˈbʏkəˌbʊʁk
 de	büdelsdorf	ˈbyːdl̩sˌdɔʁf
 de	calmbach	ˈkalmˌbax
+de	chicago	ʃiˈkaːɡo
 de	chinamann	ˈkiːnaˌman
 de	cloppenburg	ˈklɔpn̩ˌbʊʁk
 de	cloud	klaʊ̯t
@@ -2024,6 +2053,7 @@ de	hagenbach	ˈhaːɡn̩ˌbax
 de	haiterbach	ˈhaɪ̯tɐˌbax
 de	halbedelstein	ˈhalpʔeːdl̩ˌʃtaɪ̯n
 de	hallenberg	ˈhalənˌbɛʁk
+de	halo	ˈhaːlo
 de	hamburg	ˈhambʊʁk
 de	hammelburg	ˈhaml̩ˌbʊʁk
 de	hampelmann	ˈhampl̩man
@@ -2055,6 +2085,7 @@ de	hemsbach	ˈhɛmsˌbax
 de	henkelmann	ˈhɛŋkl̩ˌman
 de	hennersdorf	ˈhɛnɐsˌdɔʁf
 de	hennigsdorf	ˈhɛnɪçsˌdɔʁf
+de	henry	ˈhɛnʁi
 de	hermann	ˈhɛʁman
 de	herrenberg	ˈhɛʁənˌbɛʁk
 de	herrenhof	ˈhɛʁənˌhoːf
@@ -2172,6 +2203,7 @@ de	kleeberg	ˈkleːˌbɛʁk
 de	kleinbahnhof	ˈklaɪ̯nbaːnˌhoːf
 de	klingenberg	ˈklɪŋənˌbɛʁk
 de	klomann	ˈkloːˌman
+de	klose	ˈkloːzə
 de	klosterhof	ˈkloːstɐˌhoːf
 de	klosterneuburg	ˌkloːstɐˈnɔɪ̯bʊʁk
 de	klotzbeutenvolks	ˈklɔt͡sˌbɔɪ̯tn̩ˌfɔlks
@@ -2221,6 +2253,7 @@ de	langenfeld	ˈlaŋənˌfɛlt
 de	langenzersdorf	laŋˈʔɛnt͡sɐsdɔʁf
 de	laptop	ˈlɛptɔp
 de	larchenwald	ˈlɛʁçn̩ˌvalt
+de	last	last
 de	lasterstein	ˈlɛstɐˌʃtaɪ̯n
 de	laubwald	ˈlaʊ̯pˌvalt
 de	laufenburg	ˈlaʊ̯fn̩ˌbʊʁk
@@ -2251,6 +2284,7 @@ de	lichthof	ˈlɪçtˌhoːf
 de	lieblingswitz	ˈliːplɪŋsˌvɪt͡s
 de	liechtenstein	ˈlɪçtn̩ˌʃtaɪ̯n
 de	lilienfeld	ˈliːli̯ənˌfɛlt
+de	lima	ˈliːma
 de	limburg	ˈlɪmˌbʊʁk
 de	lindenberg	ˈlɪndn̩ˌbɛʁk
 de	lindenwald	ˈlɪndn̩ˌvalt
@@ -2268,9 +2302,11 @@ de	lügenstein	ˈlyːɡn̩ˌʃtaɪ̯n
 de	lüneburg	ˈlyːnəˌbʊʁk
 de	lütjenburg	ˈlʏtjənˌbʊʁk
 de	lützelburg	ˈlʏt͡sl̩ˌbʊʁk
+de	madrid	maˈdʁɪt
 de	magdeburg	ˈmakdəˌbʊʁk
 de	magnetfeld	maˈɡneːtˌfɛlt
 de	mahlberg	ˈmaːlˌbɛʁk
+de	mahler	ˈmɛːlɐ
 de	maifeld	ˈmaɪ̯ˌfɛlt
 de	mail	meːl
 de	mainburg	ˈmaɪ̯nbʊʁk
@@ -2286,6 +2322,7 @@ de	marburg	ˈmaʁˌbʊʁk
 de	marchfeld	ˈmaʁçfɛlt
 de	marie	maˈʁiː
 de	marienberg	maˈʁiːənˌbɛʁk
+de	mario	ˈmaːʁio
 de	markstein	ˈmaʁkˌʃtaɪ̯n
 de	marktheidenfeld	maʁktˈhaɪ̯dn̩fɛlt
 de	marktoberdorf	maʁktˈʔoːbɐdɔʁf
@@ -2371,6 +2408,7 @@ de	neuburg	ˈnɔɪ̯ˌbʊʁk
 de	neuenburg	ˈnɔɪ̯ənˌbʊʁk
 de	neuendorf	ˈnɔɪ̯ənˌdɔʁf
 de	neuenstein	ˈnɔɪ̯ənˌʃtaɪ̯n
+de	neuer	ˈnɔɪ̯ɐ
 de	neuerburg	ˈnɔɪ̯ɐˌbʊʁk
 de	neugersdorf	nɔɪ̯ˈɡɛʁsˌdɔʁf
 de	neumann	ˈnɔɪ̯man
@@ -2452,6 +2490,7 @@ de	plenterwald	ˈplɛntɐˌvalt
 de	plettenberg	ˈplɛtn̩ˌbɛʁk
 de	pleystein	ˈplaɪ̯ʃtaɪ̯n
 de	plus	plʊs
+de	pokemon	ˈpokemon
 de	ponyhof	ˈpɔniˌhoːf
 de	porsche	ˈpɔʁʃə
 de	postgasthof	ˈpɔstɡastˌhoːf
@@ -2494,6 +2533,7 @@ de	rebellenhochburg	ʁeˈbɛlənˌhoːxbʊʁk
 de	rechnungshof	ˈʁɛçnʊŋsˌhoːf
 de	recklinghausen	ʁɛklɪŋˈhaʊ̯zn̩
 de	recyclinghof	ʁiˈsaɪ̯klɪŋˌhoːf
+de	red	ʁeːt
 de	regensburg	ˈʁeːɡn̩sˌbʊʁk
 de	regenwald	ˈʁeːɡn̩ˌvalt
 de	reibach	ˈʁaɪ̯bax
@@ -2514,10 +2554,14 @@ de	richtenberg	ˈʁɪçtn̩ˌbɛʁk
 de	riedenburg	ˈʁiːdn̩ˌbʊʁk
 de	rietberg	ˈʁiːtˌbɛʁk
 de	rindfleischberg	ˈʁɪntflaɪ̯ʃˌbɛʁk
+de	ring	ʁɪŋ
 de	rinnstein	ˈʁɪnˌʃtaɪ̯n
+de	rio	ˈʁiːo
+de	rio de janeiro	ˈʁiːo deː ʒaˈneːʁo
 de	ritterburg	ˈʁɪtɐˌbʊʁk
 de	rittersmann	ˈʁɪtɐsˌman
 de	rockenhausen	ˈʁɔkn̩ˌhaʊ̯zn̩
+de	rockstar	ˈʁɔkˌstaːɐ̯
 de	rodenberg	ˈʁoːdn̩ˌbɛʁk
 de	roggenfeld	ˈʁɔɡn̩ˌfɛlt
 de	rollfeld	ˈʁɔlˌfɛlt
@@ -2543,6 +2587,7 @@ de	sachwitz	ˈzaxˌvɪt͡s
 de	salatfeld	zaˈlaːtˌfɛlt
 de	salzburg	ˈzalt͡sˌbʊʁk
 de	samann	ˈzɛːˌman
+de	san francisco	ˌzan fʁanˈt͡sɪsko
 de	sandberg	ˈzantˌbɛʁk
 de	sandburg	ˈzantˌbʊʁk
 de	sandmann	ˈzantˌman
@@ -2584,6 +2629,7 @@ de	schornstein	ˈʃɔʁnˌʃtaɪ̯n
 de	schottenwitz	ˈʃɔtn̩ˌvɪt͡s
 de	schotterstein	ˈʃɔtɐˌʃtaɪ̯n
 de	schrobenhausen	ʃʁoːbn̩ˈhaʊ̯zn̩
+de	schubert	ˈʃuːbɐt
 de	schuldenberg	ˈʃʊldn̩ˌbɛʁk
 de	schulhof	ˈʃuːlˌhoːf
 de	schulwitz	ˈʃuːlˌvɪt͡s
@@ -2611,6 +2657,7 @@ de	seemannswitz	ˈzeːmansˌvɪt͡s
 de	seifhennersdorf	zaɪ̯fˈhɛnɐsˌdɔʁf
 de	senftenberg	ˈzɛnftn̩ˌbɛʁk
 de	sensenmann	ˈzɛnzn̩ˌman
+de	seoul	zeˈuːl
 de	sexwitz	ˈsɛksˌvɪt͡s
 de	sichtfeld	ˈzɪçtˌfɛlt
 de	siedestein	ˈziːdəˌʃtaɪ̯n
@@ -2625,6 +2672,7 @@ de	soldatenfriedhof	zɔlˈdaːtn̩ˌfʁiːthoːf
 de	soldatenwitz	zɔlˈdaːtn̩ˌvɪt͡s
 de	sondershausen	ˈzɔndɐsˌhaʊ̯zn̩
 de	sonneberg	ˈzɔnəˌbɛʁk
+de	souls	sɔʊ̯ls
 de	sowjetvolks	zɔˈvjɛtˌfɔlks
 de	spangenberg	ˈʃpaŋənˌbɛʁk
 de	spielerinnenmann	ˈʃpiːləʁɪnənˌman
@@ -2654,6 +2702,7 @@ de	stein	ʃtaɪ̯n
 de	steinbach	ˈʃtaɪ̯nˌbax
 de	stelenfeld	ˈsteːlənˌfɛlt
 de	stellungsfeld	ˈʃtɛlʊŋsˌfɛlt
+de	sterling	ˈstɛʁlɪŋ
 de	sternberg	ˈʃtɛʁnˌbɛʁk
 de	steuermann	ˈʃtɔɪ̯ɐˌman
 de	stolberg	ˈʃtɔlˌbɛʁk
@@ -2694,6 +2743,7 @@ de	tecklenburg	ˈtɛklənˌbʊʁk
 de	teilnehmerfeld	ˈtaɪ̯lneːmɐˌfɛlt
 de	tempelberg	ˈtɛmpl̩ˌbɛʁk
 de	terrassenfeld	tɛˈʁasn̩ˌfɛlt
+de	tesla	ˈtɛsla
 de	teufelsstein	ˈtɔɪ̯fl̩sˌʃtaɪ̯n
 de	textbaustein	ˈtɛkstˌbaʊ̯ʃtaɪ̯n
 de	textfeld	ˈtɛkstˌfɛlt
@@ -2707,6 +2757,7 @@ de	titularbischof	tituˈlaːɐ̯ˌbɪʃoːf
 de	tochtermann	ˈtɔxtɐˌman
 de	topfstein	ˈtɔp͡fˌʃtaɪ̯n
 de	tormann	ˈtoːɐ̯ˌman
+de	toronto	toˈʁɔnto
 de	touristenhochburg	tuˈʁɪstn̩ˌhoːxbʊʁk
 de	traummann	ˈtʁaʊ̯mˌman
 de	traunstein	ˈtʁaʊ̯nʃtaɪ̯n
@@ -2735,6 +2786,7 @@ de	urgestein	ˈuːɐ̯ɡəʃtaɪ̯n
 de	urinalstein	uʁiˈnaːlˌʃtaɪ̯n
 de	urnenfriedhof	ˈʊʁnənˌfʁiːthoːf
 de	urwald	ˈuːɐ̯ˌvalt
+de	us	uːs
 de	vagantenbischof	vaˈɡantn̩ˌbɪʃoːf
 de	venusberg	ˈveːnʊsˌbɛʁk
 de	verfassungsgerichtshof	fɛɐ̯ˈfasʊŋsɡəˌʁɪçt͡shoːf
@@ -2763,6 +2815,7 @@ de	vösendorf	ˈføːzn̩ˌdɔʁf
 de	wachmann	ˈvaxˌman
 de	wackerstein	ˈvakɐˌʃtaɪ̯n
 de	wagenburg	ˈvaːɡn̩ˌbʊʁk
+de	wagner	ˈvaːɡnɐ
 de	wahlprüfstein	ˈvaːlpʁyːfˌʃtaɪ̯n
 de	wahlvolks	ˈvaːlˌfɔlks
 de	wahnwitz	ˈvaːnˌvɪt͡s
@@ -2781,6 +2834,7 @@ de	wallenberg	ˈvalənˌbɛʁk
 de	waltershausen	valtɐsˈhaʊ̯zn̩
 de	wandersmann	ˈvandɐsman
 de	wanderwitz	ˈvandɐˌvɪt͡s
+de	war	vaːɐ̯
 de	warburg	ˈvaːɐ̯bʊʁk
 de	warendorf	ˈvaːʁənˌdɔʁf
 de	warstein	ˈvaːɐ̯ʃtaɪ̯n
@@ -2870,6 +2924,7 @@ de	ölfeld	ˈøːlˌfɛlt
 de	ölmüller	ˈøːlˌmʏlɐ
 de	übertrumpfungswitz	yːbɐˈtʁʊmp͡fʊŋsˌvɪt͡s
 es	ada	aða
+es	adobe	aðoˈβe
 es	alcala	alkaˈla
 es	alejandria	alexanˈdɾia
 es	alejandro	alexandɾo
@@ -2901,6 +2956,7 @@ es	asia	asja
 es	asturias	astuɾjas
 es	australia	austɾalja
 es	austria	austɾja
+es	auto	auto
 es	babel	baβel
 es	barcelona	baɾθelona
 es	belgica	ˈbelxika
@@ -2922,6 +2978,7 @@ es	caribe	kaɾiβe
 es	carinena	kaɾiɲena
 es	carlos	kaɾlos
 es	carlota	kaɾlota
+es	casillas	kasiʎas
 es	catalina	katalina
 es	ceilan	θeiˈlan
 es	centronics	θentɾoniks
@@ -2939,6 +2996,7 @@ es	cordoba	ˈkoɾðoβa
 es	corinto	koɾinto
 es	coruna	koɾuɲa
 es	coulomb	koulomb
+es	creed	kɾeeð
 es	creta	kɾeta
 es	cristina	kɾistina
 es	cristobal	kɾiˈstoβal
@@ -2946,10 +3004,13 @@ es	da	da
 es	daimiel	daimjel
 es	dante	dante
 es	david	daβið
+es	de	ˈde
 es	delia	delja
 es	descartes	deskaɾtes
+es	diablo	djaβlo
 es	diego	djeɣo
 es	diesel	djesel
+es	dota	dota
 es	eduardo	eðwaɾðo
 es	emilio	emiljo
 es	escorpio	eskoɾpjo
@@ -2999,6 +3060,7 @@ es	grinon	gɾiˈɲon
 es	guernesey	geɾnesej
 es	guillermo	giʎeɾmo
 es	gustavo	gustaβo
+es	halo	aˈlo
 es	hardware	aɾðwaɾe
 es	hiadas	ˈiaðas
 es	hiades	ˈiaðes
@@ -3040,6 +3102,7 @@ es	judit	xuðit
 es	julia	xulja
 es	kernel	keɾnel
 es	laura	lauɾa
+es	lima	lima
 es	linux	linuks
 es	lladra	ʎaðɾa
 es	lladras	ʎaðɾas
@@ -3060,6 +3123,7 @@ es	mejico	ˈmexiko
 es	melisa	melisa
 es	mercedes	meɾθeðes
 es	mesta	mesta
+es	meta	meta
 es	mexico	ˈmexiko
 es	mflop	mflop
 es	mflops	mflops
@@ -3091,6 +3155,7 @@ es	paulina	paulina
 es	pedro	peðɾo
 es	penaranda	peɲaɾanda
 es	peru	peˈɾu
+es	pique	piˈke
 es	platon	plaˈton
 es	plus	plus
 es	pluton	pluˈton
@@ -3101,16 +3166,22 @@ es	prusia	pɾusja
 es	pucela	puθela
 es	rafael	rafael
 es	ramiro	ramiɾo
+es	ramos	ramos
 es	raquel	rakel
 es	raul	raˈul
+es	red	reð
 es	ricardo	rikaɾðo
+es	rio	ˈrio
 es	roberto	roβeɾto
 es	roma	roma
 es	rusia	rusja
 es	salamanca	salamaŋka
+es	san	san
+es	santa	santa
 es	santander	santandeɾ
 es	santiago	santjaɣo
 es	saturno	satuɾno
+es	sega	seɣa
 es	sergio	seɾxjo
 es	silvia	silβja
 es	software	softwaɾe
@@ -3588,6 +3659,7 @@ it	aurora	a w r ɔ r a
 it	ausilio	a w z i l j o
 it	australia	a u s t r a l j a
 it	austria	a u s t r j a
+it	auto	a u t o
 it	autore	a u t o r e
 it	avana	a v a n a
 it	avaro	a v a r o
@@ -4410,11 +4482,13 @@ it	danzica	d a n t͡s i k a
 it	dardanelli	d a r d a n ɛ l l i
 it	dardi	d a r d i
 it	dario	d a r j o
+it	dark	d a r k
 it	daspo	d a s p o
 it	dato	d a t o
 it	daverio	d a v e r j o
 it	david	d a v i d
 it	davide	d a v i d e
+it	de	d e
 it	debora	d ɛ b o r a
 it	decamere	d e k a m e r ɛ
 it	decameron	d e k a m e r o n
@@ -4476,6 +4550,7 @@ it	dorotea	d o r o t ɛ a
 it	dossena	d o s s e n a
 it	dossetti	d o s s e t t i
 it	dostoevskij	d a s t a j ɛ f s k i
+it	dota	d ɔ t a
 it	doveri	d o v e r i
 it	down	d a w n
 it	dracone	d r a k o n e
@@ -4702,6 +4777,7 @@ it	ficco	f i k k o
 it	fico	f i k o
 it	fidenza	f i d ɛ n t͡s a
 it	fiesole	f j e z o l e
+it	fifa	f i f a
 it	figi	f i d͡ʒ i
 it	filadelfia	f i l a d ɛ l f j a
 it	filattiera	f i l a t t j e r a
@@ -5343,6 +5419,7 @@ it	liguria	l i ɡ u r j a
 it	liliana	l i l j a n a
 it	lilla	l i l l a
 it	lillo	l i l l o
+it	lima	l i m a
 it	limatola	l i m a t o l a
 it	limburgo	l i m b u r ɡ o
 it	limonta	l i m o n t a
@@ -5645,6 +5722,7 @@ it	merola	m ɛ r o l a
 it	meroveo	m e r o v ɛ o
 it	mesopotamia	m e z o p o t a m j a
 it	mesoraca	m e z o r a k a
+it	messi	m e s s i
 it	messia	m e s s i a
 it	messico	m ɛ s s i k o
 it	messina	m e s s i n a
@@ -6421,6 +6499,7 @@ it	rina	r i n a
 it	rinaldi	r i n a l d i
 it	rinaldo	r i n a l d o
 it	riniero	r i n j ɛ r o
+it	rio	r i o
 it	rioli	r i ɔ l i
 it	riolo	r i ɔ l o
 it	risi	r i z i
@@ -6567,6 +6646,7 @@ it	sammaciccia	s a m m a t͡ʃ i t t͡ʃ a
 it	samo	s a m o
 it	samoa	s a m ɔ a
 it	samuele	s a m u ɛ l e
+it	san	s a n
 it	sandi	s a n d i
 it	sandra	s a n d r a
 it	sandro	s a n d r o
@@ -6582,6 +6662,7 @@ it	sanremo	s a n r ɛ m o
 it	sansa	s a n s a
 it	sansego	s a n s e ɡ o
 it	sansone	s a n s o n e
+it	santa	s a n t a
 it	santanelli	s a n t a n ɛ l l i
 it	santapaola	s a n t a p a o l a
 it	santippe	s a n t i p p e
@@ -6684,6 +6765,7 @@ it	secchia	s e k k j a
 it	secinaro	s e t͡ʃ i n a r o
 it	secli	s e k l i
 it	sedecia	s e d e t͡ʃ i a
+it	sega	s e ɡ a
 it	seghedino	s e ɡ e d i n o
 it	segna	s e ɲ ɲ a
 it	segni	s e ɲ ɲ i
@@ -7185,6 +7267,7 @@ it	valona	v a l o n a
 it	valpolicella	v a l p o l i t͡ʃ ɛ l l a
 it	valtellina	v a l t e l l i n a
 it	valtravaglia	v a l t r a v a ʎ ʎ a
+it	valve	v a l v e
 it	vandea	v a n d ɛ a
 it	vanessa	v a n e s s a
 it	vangi	v a n d͡ʒ i
