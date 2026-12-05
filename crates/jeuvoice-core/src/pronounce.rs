@@ -1,0 +1,604 @@
+//! The pronunciation dictionary: the written script stays as it is, the text sent to the
+//! model changes.
+//!
+//! Three layers apply, in this order: the user's dictionary, the built-in foreign name table,
+//! then the circumflex restore of `turkce_vurgu/sapka.py`. A rule-based suggestion for an
+//! unknown foreign word is never applied until the user accepts it.
+//!
+//! The circumflex data and the Turkish word list come from `turkce_vurgu/veri`
+//! (Vikisözlük, CC BY-SA 4.0; the code is MIT). See `data/README.md`.
+
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
+use crate::turkish::tr_lower;
+
+/// A word the UI flags, and the spoken form it suggests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FlagKind {
+    /// A word the data writes with a circumflex: the form is applied automatically.
+    Circumflex,
+    /// A word that is also a word without the circumflex (`hala` / `hâlâ`): the user picks.
+    Homophone,
+    /// A word that looks foreign: the suggestion waits for the user.
+    Foreign,
+}
+
+/// One row of the pronunciation panel.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Flag {
+    /// The word as the script writes it.
+    pub word: String,
+    pub kind: FlagKind,
+    /// The spoken form the UI offers, if there is one.
+    pub suggestion: Option<String>,
+    /// True for the built-in table, false for the English rules.
+    pub confirmed: bool,
+}
+
+/// The seven homophone pairs of `sapka.py`. The first form is the plain one.
+pub const HOMOPHONES: &[(&str, &str)] = &[
+    ("hala", "hâlâ"),
+    ("kar", "kâr"),
+    ("kanun", "kânun"),
+    ("ala", "âlâ"),
+    ("hal", "hâl"),
+    ("adet", "âdet"),
+    ("alem", "âlem"),
+];
+
+/// The user-approved foreign names. The file keeps the licence note of the source.
+const BUILTIN_TSV: &str = include_str!("../data/pron_builtin.tsv");
+/// `plain<TAB>circumflex`, from `turkce_vurgu/veri`.
+const CIRCUMFLEX_TSV: &str = include_str!("../data/pron_circumflex.tsv");
+/// Turkish words from `turkce_vurgu/veri` and the tr3 corpus.
+const WORDS_TXT: &str = include_str!("../data/turkish_words.txt");
+
+fn data_lines(text: &'static str) -> impl Iterator<Item = &'static str> {
+    text.lines().filter(|line| !line.is_empty() && !line.starts_with('#'))
+}
+
+fn builtin() -> &'static Vec<(String, String)> {
+    static TABLE: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+        data_lines(BUILTIN_TSV)
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(written, spoken)| (written.to_string(), spoken.to_string()))
+            .collect()
+    });
+    &TABLE
+}
+
+fn circumflex() -> &'static Vec<(String, String)> {
+    static TABLE: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+        let mut rows: Vec<(String, String)> = data_lines(CIRCUMFLEX_TSV)
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(plain, hat)| (plain.to_string(), hat.to_string()))
+            .collect();
+        rows.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.0.cmp(&b.0)));
+        rows
+    });
+    &TABLE
+}
+
+fn turkish_words() -> &'static HashSet<&'static str> {
+    static WORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| data_lines(WORDS_TXT).collect());
+    &WORDS
+}
+
+/// Turkish consonant letters.
+fn is_consonant(c: char) -> bool {
+    "bcçdfgğhjklmnprsştvyz".contains(c)
+}
+
+/// The ``plain -> circumflex`` form of a written word, with its attached suffix kept.
+///
+/// The longest data root wins, and the rest must read as Turkish suffixes: `dükkanda` gives
+/// `dükkânda`, while `mekanizma` stays as it is.
+pub fn circumflex_form(word: &str) -> Option<String> {
+    if word.chars().any(|c| "âîûÂÎÛ".contains(c)) {
+        return None;
+    }
+    let low = tr_lower(word);
+    for (plain, hat) in circumflex().iter() {
+        if let Some(rest) = low.strip_prefix(plain.as_str())
+            && suffix_chain(rest)
+        {
+            let cut = plain.chars().count();
+            let prefix: String = word.chars().take(cut).collect();
+            let tail: String = word.chars().skip(cut).collect();
+            return Some(match_case(&prefix, hat) + &tail);
+        }
+    }
+    None
+}
+
+/// True when `rest` is empty or reads as one or more Turkish suffixes.
+///
+/// The piece list is a small port of `_ek_zinciri` of `turkce_vurgu/vurgu.py`. It only has to
+/// tell a suffix chain from the middle of a longer word (`-izma` is not a chain).
+fn suffix_chain(rest: &str) -> bool {
+    if rest.is_empty() {
+        return true;
+    }
+    if rest.chars().count() > 14 {
+        return false;
+    }
+    const PIECES: &[&str] = &[
+        "leri", "ları", "ler", "lar", "sinde", "sında", "nde", "nda", "nden", "ndan", "nin", "nın", "nun",
+        "nün", "yle", "yla", "yken", "ken", "dir", "dır", "dur", "dür", "tir", "tır", "tur", "tür", "lik",
+        "lık", "luk", "lük", "luğ", "lığ", "liğ", "leğ", "siz", "sız", "suz", "süz", "cik", "cık", "cuk",
+        "cük", "ceğ", "cağ", "mek", "mak", "arak", "erek", "acak", "ecek", "mez", "maz", "yor", "dan", "den",
+        "tan", "ten", "de", "da", "te", "ta", "ye", "ya", "le", "la", "si", "sı", "su", "sü", "in", "ın",
+        "un", "ün", "im", "ım", "um", "üm", "iz", "ız", "uz", "üz", "ci", "cı", "cu", "cü", "çi", "çı",
+        "çu", "çü", "ce", "ca", "li", "lı", "lu", "lü", "ki", "ip", "ıp", "up", "üp", "er", "ar", "en",
+        "an", "ır", "ir", "ur", "ür", "ğun", "ğın", "ğun", "ğün", "i", "ı", "u", "ü", "m", "n", "y", "s",
+        "k",
+    ];
+    if PIECES.contains(&rest) {
+        return true;
+    }
+    PIECES.iter().any(|piece| {
+        rest.strip_prefix(piece).is_some_and(|tail| !tail.is_empty() && suffix_chain(tail))
+    })
+}
+
+/// The case shape of `written` on `spoken`: a capitalized word stays capitalized.
+fn match_case(written: &str, spoken: &str) -> String {
+    let mut chars = written.chars();
+    let first = chars.next();
+    let mut out: String = spoken.chars().collect();
+    if first.is_some_and(char::is_uppercase) && out.chars().next().is_some_and(char::is_lowercase) {
+        let mut up = out.chars();
+        if let Some(c) = up.next() {
+            out = c.to_uppercase().collect::<String>() + up.as_str();
+        }
+    }
+    out
+}
+
+/// The built-in spoken form of a whole word, case-insensitive.
+fn builtin_word(word: &str) -> Option<String> {
+    let low = tr_lower(word);
+    builtin().iter().find(|(written, _)| tr_lower(written) == low).map(|(_, spoken)| spoken.clone())
+}
+
+/// The English letter rules: a suggestion only, the user confirms it.
+pub fn rule_spoken(word: &str) -> String {
+    let mut s = tr_lower(word);
+    for (from, to) in [
+        ("sh", "ş"),
+        ("ch", "ç"),
+        ("ph", "f"),
+        ("th", "t"),
+        ("ee", "i"),
+        ("oo", "u"),
+        ("ck", "k"),
+        ("gh", "g"),
+    ] {
+        s = s.replace(from, to);
+    }
+    s = s
+        .replace('j', "c")
+        .replace('w', "v")
+        .replace('x', "ks")
+        .replace('q', "k");
+    // An English final e after a consonant is usually silent.
+    if s.len() > 3 && s.ends_with('e') {
+        let before = s.chars().rev().nth(1);
+        if before.is_some_and(is_consonant) {
+            s.pop();
+        }
+    }
+    // An unstressed schwa-like vowel before a final n or r sounds like ı: Beethoven -> betovın.
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() > 2 {
+        let last = chars[chars.len() - 1];
+        let before = chars[chars.len() - 2];
+        if (last == 'n' || last == 'r') && "aeiou".contains(before) {
+            let mut out: String = chars[..chars.len() - 2].iter().collect();
+            out.push('ı');
+            out.push(last);
+            s = out;
+        }
+    }
+    match_case(word, &s)
+}
+
+/// True when `word` or one of its suffix-stripped roots is in the Turkish list.
+///
+/// The list holds roots, so an inflected word (`sadakati`, `kütüphanede`, `genellikle`) must
+/// still count as Turkish. The softening forms (`boyunluğun` -> `boyunluk`) are tried too.
+fn known_turkish(word: &str) -> bool {
+    let low = tr_lower(word);
+    let words = turkish_words();
+    if words.contains(low.as_str()) {
+        return true;
+    }
+    let soft = |root: &str| -> Vec<String> {
+        let mut out = vec![root.to_string()];
+        if let Some(last) = root.chars().last() {
+            let hard = match last {
+                'ğ' => Some('k'),
+                'b' => Some('p'),
+                'c' => Some('ç'),
+                'd' => Some('t'),
+                'g' => Some('k'),
+                _ => None,
+            };
+            if let Some(hard) = hard {
+                let mut s: String = root.chars().take(root.chars().count() - 1).collect();
+                s.push(hard);
+                out.push(s);
+            }
+        }
+        out
+    };
+    for cut in (1..=low.chars().count()).rev() {
+        let prefix: String = low.chars().take(cut).collect();
+        let rest: String = low.chars().skip(cut).collect();
+        if !suffix_chain(&rest) {
+            continue;
+        }
+        // A softened root of three letters is too easy to confuse with a short Turkish
+        // word (tab + le -> tap): the softening needs a longer root.
+        if words.contains(prefix.as_str())
+            || (prefix.chars().count() >= 4 && soft(&prefix).iter().any(|root| words.contains(root.as_str())))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// The longest built-in phrase at `tokens[i..]`, with its spoken form and length in words.
+fn builtin_phrase(text: &str, tokens: &[Tok], i: usize) -> Option<(String, usize)> {
+    for len in (2..=3).rev() {
+        if i + len > tokens.len() {
+            continue;
+        }
+        let span = &tokens[i..i + len];
+        let joined = span
+            .windows(2)
+            .all(|w| w[1].start >= w[0].end && text[w[0].end..w[1].start].chars().all(char::is_whitespace));
+        if !joined {
+            continue;
+        }
+        let written = span.iter().map(|t| split_suffix(&t.text).0).collect::<Vec<_>>().join(" ");
+        let low = tr_lower(&written);
+        if let Some((_, spoken)) = builtin().iter().find(|(key, _)| tr_lower(key) == low) {
+            return Some((spoken.clone(), len));
+        }
+    }
+    None
+}
+
+/// A word token: start and end are byte offsets in the script.
+#[derive(Clone, Debug)]
+struct Tok {
+    start: usize,
+    end: usize,
+    text: String,
+}
+
+fn tokens(text: &str) -> Vec<Tok> {
+    let mut out = Vec::new();
+    let mut start = None;
+    for (i, c) in text.char_indices() {
+        if c.is_alphabetic() {
+            start.get_or_insert(i);
+        } else if c == '\'' || c == '\u{2019}' {
+            if start.is_none() {
+                start = Some(i);
+            }
+        } else if let Some(s) = start.take() {
+            let end = i;
+            push_token(text, s, end, &mut out);
+        }
+    }
+    if let Some(s) = start {
+        push_token(text, s, text.len(), &mut out);
+    }
+    out
+}
+
+fn push_token(text: &str, start: usize, end: usize, out: &mut Vec<Tok>) {
+    let raw = &text[start..end];
+    let trimmed = raw.trim_end_matches(['\'', '\u{2019}']);
+    if trimmed.is_empty() {
+        return;
+    }
+    out.push(Tok { start, end: start + trimmed.len(), text: trimmed.to_string() });
+}
+
+/// Split a token at its apostrophe: the stem and the suffix with the apostrophe.
+fn split_suffix(word: &str) -> (&str, &str) {
+    match word.find(['\'', '\u{2019}']) {
+        Some(i) => (&word[..i], &word[i..]),
+        None => (word, ""),
+    }
+}
+
+/// The user dictionary as a lookup: lowercased written word -> spoken form.
+fn user_map(user: &[(String, String)]) -> Vec<(String, String)> {
+    user.iter().map(|(word, spoken)| (tr_lower(word), spoken.clone())).collect()
+}
+
+fn user_spoken<'a>(map: &'a [(String, String)], word: &str) -> Option<&'a str> {
+    let low = tr_lower(word);
+    map.iter().find(|(key, _)| *key == low).map(|(_, spoken)| spoken.as_str())
+}
+
+/// The text the model reads: user dictionary, built-in table, circumflex restore.
+///
+/// The written script is never changed. `user` is the project's dictionary.
+pub fn apply(text: &str, user: &[(String, String)]) -> String {
+    let map = user_map(user);
+    let toks = tokens(text);
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0usize;
+    let mut i = 0usize;
+    while i < toks.len() {
+        let tok = &toks[i];
+        let (stem, suffix) = split_suffix(&tok.text);
+        let spoken = if let Some(spoken) = user_spoken(&map, stem) {
+            Some((spoken.to_string(), 1usize))
+        } else if let Some((spoken, len)) = builtin_phrase(text, &toks, i)
+            .filter(|(_, len)| (0..*len).all(|k| user_spoken(&map, split_suffix(&toks[i + k].text).0).is_none()))
+        {
+            let last_tok = &toks[i + len - 1];
+            let (_, last_suffix) = split_suffix(&last_tok.text);
+            let end = last_tok.end;
+            out.push_str(&text[last..tok.start]);
+            out.push_str(&match_case(stem, &spoken));
+            out.push_str(last_suffix);
+            last = end;
+            i += len;
+            continue;
+        } else if let Some(spoken) = builtin_word(stem) {
+            Some((spoken, 1usize))
+        } else {
+            circumflex_form(stem).map(|hat| (hat, 1usize))
+        };
+        if let Some((spoken, len)) = spoken {
+            out.push_str(&text[last..tok.start]);
+            out.push_str(&match_case(stem, &spoken));
+            if len == 1 {
+                out.push_str(suffix);
+            }
+            last = tok.end;
+            i += len;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// True when `word` starts a sentence or a clause.
+fn sentence_start(text: &str, start: usize) -> bool {
+    let before = &text[..start];
+    let mut chars = before.chars().rev().peekable();
+    while let Some(c) = chars.peek() {
+        if c.is_whitespace() || "\"'“”‘’«»([{".contains(*c) {
+            chars.next();
+        } else {
+            break;
+        }
+    }
+    match chars.next() {
+        None => true,
+        Some(c) => ".!?…:;".contains(c),
+    }
+}
+
+/// Why a word looks foreign, or `None` for a Turkish word.
+///
+/// The checks are the task's: q/w/x, a letter group Turkish does not use, a final e after a
+/// borrowed onset cluster, or a capital letter away from a sentence start on a word the
+/// Turkish list does not know.
+fn foreign(word: &str, text: &str, start: usize) -> bool {
+    let low = tr_lower(word);
+    if low.is_empty() || known_turkish(word) {
+        return false;
+    }
+    if low.chars().any(|c| "qwx".contains(c)) {
+        return true;
+    }
+    if ["th", "sh", "ch", "ee", "oo", "gh", "ck", "ph"].iter().any(|g| low.contains(g)) {
+        return true;
+    }
+    let chars: Vec<char> = low.chars().collect();
+    if chars.len() >= 3 && chars[chars.len() - 1] == 'e' {
+        let pair = (chars[chars.len() - 3], chars[chars.len() - 2]);
+        if is_consonant(pair.0) && is_consonant(pair.1) {
+            let onset = format!("{}{}", pair.0, pair.1);
+            if matches!(onset.as_str(), "bl" | "br" | "pl" | "pr" | "tr" | "dr" | "kl" | "kr" | "fl" | "fr" | "gl" | "gr" | "vl") {
+                return true;
+            }
+        }
+    }
+    let first_upper = word.chars().next().is_some_and(char::is_uppercase);
+    first_upper && !sentence_start(text, start)
+}
+
+/// The homophone pair of a written word, when it is one.
+fn homophone(word: &str) -> Option<&'static str> {
+    if word.chars().any(|c| "âîûÂÎÛ".contains(c)) {
+        return None;
+    }
+    let low = tr_lower(word);
+    HOMOPHONES.iter().find(|(plain, _)| *plain == low).map(|(_, hat)| *hat)
+}
+
+/// The flags of `text`: one row per distinct word and kind, in order of appearance.
+///
+/// A word that the user dictionary already holds is skipped: the user has decided it.
+pub fn analyze(text: &str, user: &[(String, String)]) -> Vec<Flag> {
+    let map = user_map(user);
+    let toks = tokens(text);
+    let mut out: Vec<Flag> = Vec::new();
+    let mut seen: HashSet<(String, FlagKind)> = HashSet::new();
+    let mut push = |flag: Flag, out: &mut Vec<Flag>| {
+        let key = (tr_lower(&flag.word), flag.kind);
+        if seen.insert(key) {
+            out.push(flag);
+        }
+    };
+    let mut i = 0usize;
+    while i < toks.len() {
+        let tok = &toks[i];
+        let (stem, _) = split_suffix(&tok.text);
+        if user_spoken(&map, stem).is_some() {
+            i += 1;
+            continue;
+        }
+        // An automatic circumflex word: the panel shows it, but the user has no choice.
+        if let Some(hat) = circumflex_form(stem) {
+            push(
+                Flag { word: stem.to_string(), kind: FlagKind::Circumflex, suggestion: Some(hat), confirmed: true },
+                &mut out,
+            );
+            i += 1;
+            continue;
+        }
+        if let Some(hat) = homophone(stem) {
+            push(
+                Flag {
+                    word: stem.to_string(),
+                    kind: FlagKind::Homophone,
+                    suggestion: Some(match_case(stem, hat)),
+                    confirmed: true,
+                },
+                &mut out,
+            );
+            i += 1;
+            continue;
+        }
+        // The user dictionary comes before the built-in table, so a phrase with one decided
+        // word is not replaced by the table.
+        let phrase = builtin_phrase(text, &toks, i)
+            .filter(|(_, len)| (0..*len).all(|k| user_spoken(&map, split_suffix(&toks[i + k].text).0).is_none()));
+        if let Some((spoken, len)) = phrase {
+            let word = toks[i..i + len].iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
+            push(
+                Flag { word, kind: FlagKind::Foreign, suggestion: Some(spoken), confirmed: true },
+                &mut out,
+            );
+            i += len;
+            continue;
+        }
+        if foreign(stem, text, tok.start) {
+            let (suggestion, confirmed) = match builtin_word(stem) {
+                Some(spoken) => (Some(spoken), true),
+                None => (Some(rule_spoken(stem)), false),
+            };
+            push(Flag { word: stem.to_string(), kind: FlagKind::Foreign, suggestion, confirmed }, &mut out);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// The false foreign flags of a text: for the test and the handoff report.
+pub fn foreign_flag_count(text: &str) -> usize {
+    analyze(text, &[]).iter().filter(|f| f.kind == FlagKind::Foreign).count()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    }
+
+    #[test]
+    fn the_user_dictionary_keeps_the_apostrophe_suffix() {
+        assert_eq!(apply("Beethoven'ın hikayesi", &user(&[("Beethoven", "Betovın")])), "Betovın'ın hikâyesi");
+        assert_eq!(apply("beethoven'IN", &user(&[("Beethoven", "Betovın")])), "Betovın'IN");
+    }
+
+    #[test]
+    fn the_circumflex_comes_back_with_the_suffix() {
+        assert_eq!(apply("dükkanda hikaye", &[]), "dükkânda hikâye");
+        assert_eq!(apply("Dükkanı rüzgarda gördüm", &[]), "Dükkânı rüzgârda gördüm");
+        // The task examples also write the folded ASCII forms.
+        assert_eq!(apply("dukkan ruzgar", &[]), "dükkân rüzgâr");
+        assert_eq!(apply("mekanizma", &[]), "mekanizma", "the middle of a longer word stays");
+        assert_eq!(apply("hala", &[]), "hala", "a homophone is not changed without the user");
+        assert_eq!(apply("hâlâ", &[]), "hâlâ");
+    }
+
+    #[test]
+    fn the_built_in_table_wins_over_the_rules() {
+        assert_eq!(apply("Shakespeare ve Nietzsche", &[]), "Şekspir ve Niçe");
+        assert_eq!(apply("Notre Dame'ın çanları", &[]), "Notır Dam'ın çanları");
+        assert_eq!(apply("Leonardo da Vinci", &[]), "Leonardo da Vinçi");
+        assert_eq!(apply("Stonehenge", &[]), "Stonhenç");
+    }
+
+    #[test]
+    fn a_rule_suggestion_is_not_applied() {
+        assert_eq!(apply("Wellington", &[]), "Wellington");
+        let flags = analyze("Wellington", &[]);
+        assert_eq!(flags.len(), 1);
+        assert_eq!(flags[0].kind, FlagKind::Foreign);
+        assert!(!flags[0].confirmed, "a rule suggestion waits for the user");
+        assert_eq!(flags[0].suggestion.as_deref(), Some("Vellingtın"));
+        assert_eq!(apply("Wellington", &user(&[("Wellington", "Vellingtın")])), "Vellingtın");
+    }
+
+    #[test]
+    fn the_user_dictionary_wins_over_the_table_and_the_circumflex() {
+        assert_eq!(apply("hikaye", &user(&[("hikaye", "hikaye")])), "hikaye");
+        assert_eq!(apply("Shakespeare", &user(&[("Shakespeare", "Şekspiır")])), "Şekspiır");
+    }
+
+    #[test]
+    fn a_homophone_is_flagged_and_the_user_picks() {
+        let flags = analyze("hala kar kanun ala hal adet alem", &[]);
+        assert_eq!(flags.iter().filter(|f| f.kind == FlagKind::Homophone).count(), 7);
+        let h = flags.iter().find(|f| f.word == "hala").unwrap();
+        assert_eq!(h.suggestion.as_deref(), Some("hâlâ"));
+        assert_eq!(apply("hala", &user(&[("hala", "hâlâ")])), "hâlâ");
+        assert_eq!(apply("hala", &user(&[("hala", "hala")])), "hala");
+    }
+
+    #[test]
+    fn the_foreign_flag_reads_the_task_rules() {
+        assert!(foreign("qatar", "qatar geldi", 0));
+        assert!(foreign("shuttle", "shuttle geldi", 0));
+        assert!(foreign("green", "green geldi", 0));
+        assert!(foreign("table", "table geldi", 0));
+        // A Turkish word with a consonant cluster before e stays Turkish.
+        assert!(!foreign("kahve", "kahve geldi", 0));
+        assert!(!foreign("perde", "perde geldi", 0));
+        assert!(!foreign("kalpte", "kalpte geldi", 0));
+        // A capital word at the sentence start is not foreign by case.
+        assert!(!foreign("Ankara", "Ankara geldi", 0));
+        assert!(!foreign("Ankara", "Bugün Ankara geldi", 10));
+    }
+
+    #[test]
+    fn a_capitalized_turkish_word_is_not_foreign() {
+        assert!(!foreign("Türkiye", "Bugün Türkiye gündemde", 6));
+        assert!(!foreign("Mehmet", "Bugün Mehmet geldi", 6));
+        assert!(foreign("Beethoven", "Bugün Beethoven geldi", 6));
+    }
+
+    #[test]
+    fn the_flags_are_unique_by_word_and_kind() {
+        let flags = analyze("hikaye hikaye hikâye", &[]);
+        assert_eq!(flags.iter().filter(|f| f.kind == FlagKind::Circumflex).count(), 1);
+    }
+
+    #[test]
+    fn a_suffix_stripped_root_counts_as_turkish() {
+        assert!(known_turkish("Sağlanır"), "sağla + nır");
+        assert!(known_turkish("kütüphanede"), "kütüphane + de");
+        assert!(known_turkish("genellikle"), "genel + lik + le");
+        assert!(known_turkish("Sadakati"), "sadakat + i");
+        assert!(!known_turkish("Shakespeare"));
+    }
+}

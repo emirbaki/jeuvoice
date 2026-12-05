@@ -5,6 +5,7 @@ pub mod model_download;
 pub mod peaks;
 pub mod preset;
 pub mod project;
+pub mod pronounce;
 pub mod queue;
 pub mod script_diff;
 pub mod splice;

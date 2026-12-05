@@ -152,9 +152,23 @@ pub fn apply_respell(text: &str, old: &str, new: &str, lang: &str) -> String {
 
 /// Split `script` into render parts, one model input per paragraph or per language group.
 pub fn plan_parts(script: &str, en_terms: &[String], quote_terms: &[String], respell: &[(String, String)]) -> Vec<Part> {
+    plan_parts_pron(script, en_terms, quote_terms, respell, &[])
+}
+
+/// As [`plan_parts`], and the project's pronunciation dictionary applies to the written
+/// sentence before the clean. The user dictionary, the built-in table and the circumflex
+/// restore then reach the engine through the same path as every other text rule.
+pub fn plan_parts_pron(
+    script: &str,
+    en_terms: &[String],
+    quote_terms: &[String],
+    respell: &[(String, String)],
+    pronounce: &[(String, String)],
+) -> Vec<Part> {
     let mut parts = Vec::new();
     for (paragraph, group) in split_paragraphs(script) {
         for (language, sentence) in split_by_language(&group, en_terms) {
+            let sentence = jeuvoice_core::pronounce::apply(&sentence, pronounce);
             let mut text = clean(&sentence, &language, quote_terms);
             for (old, new) in respell {
                 text = apply_respell(&text, old, new, &language);
@@ -238,6 +252,15 @@ mod tests {
         let parts = plan_parts("Birinci paragraf.\n\nİkinci paragraf. İki cümle.", &en(&[]), &en(&[]), &[]);
         let pairs: Vec<(usize, usize)> = parts.iter().map(|p| (p.index, p.paragraph)).collect();
         assert_eq!(pairs, [(1usize, 0usize), (2, 1)]);
+    }
+
+    #[test]
+    fn the_pronunciation_dictionary_reaches_the_cleaned_text() {
+        let pronounce = vec![("Beethoven".to_string(), "Betovın".to_string())];
+        let parts = plan_parts_pron("Beethoven'ın hikayesi", &[], &[], &[], &pronounce);
+        // The pronunciation layer gives Betovın'ın hikâyesi, then the engine's clean
+        // lowercases and drops the Turkish apostrophe.
+        assert_eq!(parts[0].text, "betovının hikâyesi");
     }
 
     #[test]

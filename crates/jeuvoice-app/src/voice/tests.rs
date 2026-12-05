@@ -79,11 +79,12 @@ struct Spy {
     seen: Mutex<Vec<SpyReq>>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct SpyReq {
     base_seed: u64,
     guidance: f32,
     respell: Vec<(String, String)>,
+    pronounce: Vec<(String, String)>,
     ref_audio: Option<String>,
     paragraphs: Option<Vec<usize>>,
     tr_rule: bool,
@@ -111,6 +112,7 @@ impl EngineApi for Spy {
             base_seed: req.base_seed,
             guidance: req.preset.guidance,
             respell: req.terms.respell.clone(),
+            pronounce: req.terms.pronounce.clone(),
             ref_audio: req.preset.ref_audio.clone(),
             paragraphs: req.paragraphs.clone(),
             tr_rule: req.preset.tr_rule,
@@ -130,6 +132,7 @@ impl EngineApi for Spy {
             base_seed: req.base_seed,
             guidance: req.preset.guidance,
             respell: req.terms.respell.clone(),
+            pronounce: req.terms.pronounce.clone(),
             ref_audio: req.preset.ref_audio.clone(),
             paragraphs: req.paragraphs.clone(),
             tr_rule: req.preset.tr_rule,
@@ -431,6 +434,45 @@ impl Rig {
         self.rt.paste(script);
         self.rt.frame(1.0 / 60.0);
     }
+}
+
+#[test]
+fn the_pronunciation_panel_flags_and_accepts_a_word() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Beethoven'ın hikayesi");
+    assert!(rig.on_screen("voice-pron-flag-beethoven"), "the foreign word is flagged");
+    assert!(rig.on_screen("voice-pron-flag-hikayesi"), "the missing circumflex is flagged");
+    rig.tap("voice-pron-accept-beethoven");
+    assert_eq!(rig.rt.state.voice.pronounce, vec![("Beethoven".to_string(), "Betovın".to_string())]);
+    assert!(rig.on_screen("voice-pron-entry-0"));
+    rig.tap("voice-pron-entry-remove-0");
+    assert!(rig.rt.state.voice.pronounce.is_empty());
+}
+
+#[test]
+fn the_pronunciation_dictionary_reaches_the_engine_request() {
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(Spanning));
+    rig.paste_script("Beethoven'ın hikayesi");
+    rig.tap("voice-pron-accept-beethoven");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.is_some());
+    let seen = spy.seen.lock().unwrap().clone();
+    let pair = ("Beethoven".to_string(), "Betovın".to_string());
+    assert!(seen.iter().any(|r| r.pronounce.contains(&pair)), "the render request carries the dictionary: {seen:?}");
+    assert!(
+        rig.rt.state.voice.project.as_ref().unwrap().terms.pronounce.contains(&pair),
+        "the project saves the dictionary"
+    );
+}
+
+#[test]
+fn the_pronunciation_panel_offers_both_homophones() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Bu hala güzel.");
+    assert!(rig.on_screen("voice-pron-flag-hala"));
+    rig.tap("voice-pron-hat-hala");
+    assert_eq!(rig.rt.state.voice.pronounce, vec![("hala".to_string(), "hâlâ".to_string())]);
 }
 
 #[test]
