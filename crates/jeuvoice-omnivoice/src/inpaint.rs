@@ -286,19 +286,32 @@ pub fn window_samples(window: Range<usize>, rate: u32) -> Range<usize> {
     pad + window.start * FRAME_SAMPLES..pad + window.end * FRAME_SAMPLES
 }
 
-/// The level of `window` against the same region of `part`: the gain that keeps the voice at
-/// one level across the join.
+/// The level of `window` against the context of the span in `part`: the gain that keeps the
+/// voice at one level across the join.
 ///
-/// The value is clamped to a sensible range, so a quiet window or a loud burst cannot blow up.
-pub fn level_gain(part: &[f32], window: &[f32], frames: Range<usize>, rate: u32) -> f32 {
-    let range = window_samples(frames, rate);
-    let a = range.start.min(part.len());
-    let b = range.end.min(part.len());
-    if b <= a || window.is_empty() {
+/// The comparison leaves the old word out: a burst word is loud, and matching its level would
+/// make the new word quiet. The value is clamped, so a quiet window cannot blow up.
+pub fn level_gain(part: &[f32], window: &[f32], frames: Range<usize>, span: Range<usize>, rate: u32) -> f32 {
+    let range = window_samples(frames.clone(), rate);
+    if window.is_empty() || range.start >= part.len() {
         return 1.0;
     }
-    let part_rms = rms(&part[a..b]);
-    let new_rms = rms(window);
+    let pad = (PAD_S * f64::from(rate)) as usize;
+    let span_start = (pad + span.start * FRAME_SAMPLES).clamp(range.start, range.end);
+    let span_end = (pad + span.end * FRAME_SAMPLES).clamp(range.start, range.end);
+    let part_context: Vec<f32> = part[range.start.min(part.len())..span_start.min(part.len())]
+        .iter()
+        .chain(part[span_end.min(part.len())..range.end.min(part.len())].iter())
+        .copied()
+        .collect();
+    // The window starts at the same frame, so its right context is the same number of frames
+    // at the end of the wave. The new span sits between them.
+    let left = (span.start.saturating_sub(frames.start)) * FRAME_SAMPLES;
+    let right = (frames.end.saturating_sub(span.end)) * FRAME_SAMPLES;
+    let right_from = window.len().saturating_sub(right);
+    let window_context: Vec<f32> =
+        window[..left.min(window.len())].iter().chain(window[right_from.min(window.len())..].iter()).copied().collect();
+    let (part_rms, new_rms) = (rms(&part_context), rms(&window_context));
     if part_rms <= 1e-6 || new_rms <= 1e-6 {
         return 1.0;
     }
@@ -315,33 +328,34 @@ fn rms(samples: &[f32]) -> f32 {
 
 /// Splice `window` into `part` at its frame range, with a short crossfade at each join.
 ///
-/// The window holds `frames × 960` samples. A window that runs past the end of the part is
-/// copied only as far as the part goes.
+/// The window holds the samples of every frame in `frames`, so the result changes length by
+/// the length change of the new span. The old samples at the two joins blend into the window
+/// over [`JOIN_FADE_SAMPLES`], so a decode with another phase cannot click.
 pub fn splice_window(part: &[f32], window: &[f32], frames: Range<usize>, rate: u32) -> Vec<f32> {
-    let mut out = part.to_vec();
     let range = window_samples(frames, rate);
-    let offset = range.start;
-    if offset >= out.len() || window.is_empty() {
-        return out;
+    let start = range.start.min(part.len());
+    let end = range.end.min(part.len());
+    if window.is_empty() {
+        return part.to_vec();
     }
-    let n = window.len().min(out.len() - offset);
-    let fade = JOIN_FADE_SAMPLES.min(n / 2);
-    for i in 0..n {
-        let w = window[i];
-        let old = out[offset + i];
-        let value = if i < fade {
-            // Ease from the old audio into the window.
-            let t = (i + 1) as f32 / fade as f32;
-            old * (1.0 - t) + w * t
-        } else if i + fade >= n {
-            // Ease from the window back into the old audio.
-            let t = (n - i) as f32 / fade as f32;
-            old * (1.0 - t) + w * t
-        } else {
-            w
-        };
-        out[offset + i] = value;
+    let mut window = window.to_vec();
+    let fade = JOIN_FADE_SAMPLES.min(window.len() / 2);
+    for i in 0..fade {
+        let t = (i + 1) as f32 / fade as f32;
+        // The left join: the old sample just after the start fades into the window.
+        if let Some(&old) = part.get(start + i) {
+            window[i] = old * (1.0 - t) + window[i] * t;
+        }
+        // The right join: the last window samples fade back into the old audio.
+        let j = window.len() - 1 - i;
+        if let Some(&old) = end.checked_sub(1 + i).and_then(|k| part.get(k)) {
+            window[j] = old * (1.0 - t) + window[j] * t;
+        }
     }
+    let mut out = Vec::with_capacity(part.len() - (end - start) + window.len());
+    out.extend_from_slice(&part[..start]);
+    out.extend_from_slice(&window);
+    out.extend_from_slice(&part[end..]);
     out
 }
 
@@ -614,7 +628,7 @@ mod tests {
             assert!((out[i] - part[i]).abs() < 1e-6, "the window sits at sample {i}");
         }
         // The level match is 1 for the same signal.
-        assert!((level_gain(&part, &window, window_frames, rate) - 1.0).abs() < 1e-5);
+        assert!((level_gain(&part, &window, window_frames.clone(), 15..35, rate) - 1.0).abs() < 1e-5);
     }
 
     #[test]

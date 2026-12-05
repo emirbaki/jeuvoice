@@ -101,3 +101,189 @@ The release build is `target\release\jeuvoice-app.exe`.
 - The loop holds up to two candidates per word in memory (part audio plus a 16 kHz take). A very
   long run with many flagged words uses more RAM. The current app fits; this can be streamed to
   temp files if needed.
+
+# Update 2026-12-06: short context, the burst picker and the load
+
+Commits on `autofix` after `eff0f69`:
+
+- `64d9971` short-context inpaint and a burst take picker
+- `f5954a0` merged-weight cache, host copy, background preload, detector v2 hook
+- the final measurement commit (this file and the splice fix)
+
+## 1. Short inpaint context
+
+`jeuvoice_omnivoice::inpaint` has four new pure helpers:
+
+- `context_window`: the known context around the span. It is 3.5 s on each side
+  (`CONTEXT_S`), cut at a word start on the left and a word end on the right. A short part
+  keeps its whole word range. The span always sits inside the window.
+- `slice_tokens`: the window of a codebook-major token row.
+- `replace_window`: the full take row with the generated window in place, so the returned
+  tokens are the whole take as before.
+- `splice_window`: the generated window into the part wave, with a 10 ms crossfade
+  (`JOIN_FADE_SAMPLES` = 240) at each join. `level_gain` matches the RMS of the window to the
+  part before the splice, so the voice does not jump in level.
+
+`Voice::render_inpaint` takes `take_samples` and `window`. A window smaller than the part
+decodes only that window and splices the result into the part. A window that covers the whole
+part keeps the old path with `post_process`, so short takes sound as before. The app computes
+the window in `autofix::plan_for` and `VoiceTab::inpaint_plan`; the Fix stretch, Redo word and
+the burst loop all use it when the take has part tokens. The old whole-take path stays the
+fallback.
+
+The identity check stays: every token outside the span is unchanged. The window path returns
+the whole take row and the part wave with the new span length, so `apply_group` and the take
+builder did not change.
+
+### Measurement
+
+Test: `crates/jeuvoice-omnivoice/tests/inpaint_gpu.rs`, ignored
+`the_windowed_inpaint_splices_without_a_click`. RTX 3050 Ti Laptop, 4 GB, release build, one
+seed, the "damara" span (13 frames to 10) of `part9_14.wav`; the whole part is 165 frames, the
+window is 130 frames (span plus 3.5 s on the left and the rest of the take on the right).
+
+| Per candidate | Before: whole part | After: 130-frame window |
+|---|---|---|
+| Inpaint decode | 7.58 s | 2.79 s |
+
+The seam RMS ratios are 1.33 and 1.81 against the 3.0 limit. The biggest sample step over the
+whole wave is 0.35. The result WAVs are `target\inpaint-out\whole_s7.wav` and `window_s7.wav`.
+
+Fix stretch and Redo word use the same decode, so the per-take render time is the window
+number. Their extra time is the Whisper pass per take, as before.
+
+## 2. Burst picker
+
+`Fix bursts (N)` now opens a picker instead of applying the automatic choice:
+
+- Phase 1 loads the voice once and renders three candidates per flagged word (seeds 101, 102,
+  103) with the short-context inpaint.
+- Phase 2 frees the voice, finds each candidate word with Whisper, scores it with the detector,
+  and writes every candidate back as a real take with its parts and tokens.
+- The picker shows one word at a time. The takes panel sorts the three takes by burst
+  probability (lowest first, best marked with a star). The main column shows the word, the old
+  and best scores, a play button for each take, `Use this take`, `Try 3 more`, `Skip` and
+  `Close`.
+- `Use this take` sets the candidate as the paragraph take, records the usual Before/After/
+  Revert row, and moves to the next flagged word. `Try 3 more` renders three more seeds for the
+  word in focus (201, 202, 203, and so on) and adds them to the same picker.
+- `Fix` in the word panel opens the same picker for one word.
+
+The automatic mode (`Fix bursts after render`, off by default) keeps the stronger rule
+`jeuvoice_core::burst::keep_strong`: the candidate must be under the threshold **and** drop the
+probability by at least 0.25. Otherwise the word stays flagged. The old separate Whisper guard
+pass is gone. The word-time transcription of each candidate now does both jobs: it gives the
+word time for the detector and confirms the word text. There is no extra guard pass to remove.
+The voice still unloads once per automatic run before that transcription, so the 4 GB card
+holds one model at a time.
+
+## 3. Load time
+
+### a. Background load
+
+`App::poll` starts `VoiceTab::start_preload` once, after setup is ready, the GPU probe finds an
+NVIDIA card and the engine answers Ready. The load runs on a worker thread with the preset the
+Voice tab has. The status row shows `The voice model is loading in the background…` and then
+`The voice model is ready (X s).` The UI never waits for it.
+
+### b. Disk cache of the merged weights
+
+`OmniVoiceWeights::load_cached` writes the prepared tensors (the fused matrices, in upload
+dtype: f16 for matrices, f32 for norms) to
+`<app data>\weights-cache\merged-<key>.f16`. The key is a hash of the base file, the config,
+the adapter file and config and the adapter strength (`weights_key`). A cache hit reads the
+1.23 GB file and uploads it; it skips the 2.45 GB base read and the adapter merge. A broken or
+foreign cache file is a log line, and the normal path rebuilds it. `JEUVOICE_WEIGHT_CACHE=0`
+turns the cache and the host copy off, so the old path can be measured on the same build.
+
+### c. Host copy
+
+When the card owner takes the card for Whisper or the encoder, the worker calls
+`RustVoice::release_card`: the GPU weights go, the host copy (`HostWeights`) stays. The next
+load is `Voice::load_from_host`, a host-to-device copy plus the text tokenizer and the audio
+decoder. The host copy is kept only when free RAM is at least 6 GB
+(`services::mem::free_ram_gb`). `JEUVOICE_WEIGHT_HOST=1` forces it for a measurement.
+
+### Measurement
+
+Test: `services::local_engine::tests::the_load_times_cold_warm_and_after_whisper`, ignored.
+RTX 3050 Ti Laptop, 4 GB, 16 GB RAM, release build, the tr3 adapter at strength 1.15, median of
+three runs. `cache off` is the old path; `cache on` is this change. "After Whisper" means
+another card family took the card and the voice loaded again.
+
+| Load | Before (cache off) | After (cache on) |
+|---|---|---|
+| Cold (no cache, first load) | 19.98 s | 25.29 s (writes the cache and the host copy) |
+| Warm (cache file on disk) | 18.02 s | 5.14 s |
+| Reload after Whisper | 18.27 s | 2.49 s |
+
+The first load with the cache on pays about 5 s to write the 1.23 GB file. Every later load
+saves 13 s. The warm number is the disk cache; the reload is the host copy. This machine had
+about 2.6 GB free during the run, so the normal build skips the host copy here; the reload
+number used `JEUVOICE_WEIGHT_HOST=1`. With 6 GB free the host copy is kept by default. The
+host copy is 1.17 GB of RAM.
+
+## 4. Detector v2 hook
+
+`crates/jeuvoice-core/src/burst.rs` now reads an extended model JSON:
+`version`, `blocks` and an optional `mlp` with one hidden layer:
+`out = ReLU(W1 · x + b1) · w2 + b2`, then a sigmoid. The standardization is the same as v1.
+`BurstDetector::load_default` reads `JEUVOICE_BURST_MODEL_V2` or
+`<app data>\models\burst_detector_mel_v2.json` when it exists, and falls back to the embedded
+v1 file. A file that does not read is a log line, not a crash. The v1 features stay the default
+until the v2 file exists.
+
+The build computes only the v1 feature blocks (`mel_mean_std_max`, `word_scalars`). A v2 file
+that names another block is read and then rejected with a plain error that names the block.
+The follow-up port fills `BurstDetector::features` and moves the block names into `V1_BLOCKS`.
+The MLP itself already scores; a test checks it with a zero-weight hidden layer.
+
+## Tests
+
+- `scripts\cargo.cmd test -p jeuvoice-core`: 57 tests pass (the new strength rule, the MLP and
+  the block error are the new ones).
+- `scripts\cargo.cmd test -p jeuvoice-omnivoice`: 118 unit tests pass. The new inpaint helpers
+  have seven tests.
+- `scripts\cargo.cmd test -p jeuvoice-app`: 290 tests pass. The burst picker test now checks the
+  three takes, the pick and the revert.
+- Real model, GPU:
+  - `inpaint_gpu::the_windowed_inpaint_splices_without_a_click` passes (seam RMS, tokens, time).
+  - `inpaint_gpu` identity, damara and sentence-end tests: run them one at a time; they need
+    the card alone.
+  - `voice::autofix::tests::a_real_take_is_fixed` measures the loop. See the open issue below.
+
+## How to test in the app
+
+1. Open the Voice tab and generate a take.
+2. Click `Fix bursts (N)`. Three takes render in the background, one word at a time. The status
+   row shows the progress.
+3. Play each take in the side panel or with the `▶ take` buttons. The lowest score is first and
+   marked with a star.
+4. Click `Use this take`. The take becomes the paragraph take, an A/B row appears under
+   Advanced, and the picker moves to the next flagged word. Use `Skip` to leave a word and
+   `Close` to stop.
+5. `Try 3 more` adds three takes to the word in focus.
+6. Open Advanced and turn on `Fix bursts after render` for the automatic mode. It keeps only a
+   take that is under the threshold and 0.25 lower. A word that does not pass stays orange.
+7. Watch the status row after the app opens: the voice model loads in the background, so the
+   first Generate does not wait for a cold load.
+8. To hear Fix stretch faster: open a word, click `Fix stretch`, and compare the wait with the
+   old whole-paragraph path.
+
+The release build is `target\release\jeuvoice-app.exe`.
+
+## Open issues after this update
+
+- The automatic burst loop was not re-measured on this machine on 2026-12-06: the first s1
+  render failed with "the graphics card needs 114 MB of free memory" while the desktop held
+  about 2.2 of the 4 GB. The code path is tested; run `a_real_take_is_fixed` on a freer card
+  and record the seconds per word.
+- The cold load with the cache on is about 5 s slower than before because it writes the cache.
+  A second profile or a background write could remove that, at the cost of more code.
+- The host copy is skipped on this machine (free RAM under 6 GB while the desktop apps run).
+  The reload number is from the forced run. A user with 6 GB free gets the 2.5 s reload.
+- The burst picker writes three takes per word. A long run with many words uses more disk and
+  more project entries. The takes stay on disk as normal takes.
+- `build_layout` still gets the whole part text for a window decode. The window has 3.5 s of
+  context on each side, so the test sound is continuous, but a very short part with a long
+  text may need the window text instead.

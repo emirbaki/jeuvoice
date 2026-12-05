@@ -227,6 +227,9 @@ struct CacheMeta {
     dtype: DType,
     shape: Vec<usize>,
     bytes: u64,
+    /// Where the tensor data starts in the file. The writer puts each tensor's meta directly
+    /// before its data, so the reader seeks to each one.
+    data_pos: u64,
 }
 
 /// Write the prepared weights into a cache file while the load uploads them.
@@ -234,7 +237,6 @@ struct CacheWriter {
     file: BufWriter<File>,
     tmp: PathBuf,
     final_path: PathBuf,
-    written: usize,
 }
 
 impl CacheWriter {
@@ -243,7 +245,7 @@ impl CacheWriter {
         let final_path = dir.join(format!("merged-{key}.f16"));
         let tmp = dir.join(format!("merged-{key}.tmp"));
         let file = File::create(&tmp).map_err(cache_error)?;
-        let mut writer = Self { file: BufWriter::new(file), tmp, final_path, written: 0 };
+        let mut writer = Self { file: BufWriter::new(file), tmp, final_path };
         writer.file.write_all(CACHE_MAGIC).map_err(cache_error)?;
         write_u32(&mut writer.file, CACHE_VERSION)?;
         write_u32(&mut writer.file, key.len() as u32)?;
@@ -261,7 +263,6 @@ impl CacheWriter {
         }
         write_u64(&mut self.file, bytes.len() as u64)?;
         self.file.write_all(bytes).map_err(cache_error)?;
-        self.written += bytes.len();
         Ok(())
     }
 
@@ -273,10 +274,6 @@ impl CacheWriter {
         Ok(self.final_path)
     }
 
-    fn discard(self) {
-        drop(self.file);
-        let _ = std::fs::remove_file(&self.tmp);
-    }
 }
 
 fn dtype_byte(dtype: DType) -> u8 {
@@ -550,20 +547,20 @@ impl OmniVoiceWeights {
                 shape.push(read_u32(&mut reader)? as usize);
             }
             let bytes = read_u64(&mut reader)?;
-            meta.push(CacheMeta { name: String::from_utf8_lossy(&name).into_owned(), dtype, shape, bytes });
+            let data_pos = reader.stream_position().map_err(cache_error)?;
+            meta.push(CacheMeta { name: String::from_utf8_lossy(&name).into_owned(), dtype, shape, bytes, data_pos });
             reader.seek(SeekFrom::Current(bytes as i64)).map_err(cache_error)?;
         }
-        let data_start = reader.stream_position().map_err(cache_error)?;
         let mut plan = ArenaPlan::new();
         let planned: Vec<Tensor> = meta.iter().map(|m| plan.add(m.dtype, &m.shape)).collect();
         let weight_bytes = plan.total_bytes();
         let act = Activations::plan(&mut plan, cfg);
         let activation_bytes = plan.total_bytes() - weight_bytes;
         let arena = Arena::new(gpu, &plan)?;
-        reader.seek(SeekFrom::Start(data_start)).map_err(cache_error)?;
         let mut tensors = HashMap::new();
         let mut host_entries = keep_host.then(Vec::new);
         for (m, t) in meta.iter().zip(planned) {
+            reader.seek(SeekFrom::Start(m.data_pos)).map_err(cache_error)?;
             let count = (m.bytes as usize) / if m.dtype == DType::F16 { 2 } else { 4 };
             match m.dtype {
                 DType::F16 => {

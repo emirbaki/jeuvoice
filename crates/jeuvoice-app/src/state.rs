@@ -408,11 +408,13 @@ impl App {
         }
         // Load the voice in the background once, after setup and the card check. The status
         // row shows it; the first render does not wait for a cold load.
+        // `engine_state` is Off until the first voice call: `start_preload` starts the engine
+        // on its worker, so a Ready check here would never fire at app open.
         if !s.voice.preload_started
             && s.setup.ready()
             && s.settings.use_gpu
             && matches!(s.gpu, crate::services::gpu::GpuProbe::Nvidia { .. })
-            && matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_))
+            && !matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Failed(_))
         {
             let settings = s.settings.clone();
             let store = s.token_store();

@@ -999,9 +999,13 @@ impl LocalVoice for RustVoice {
         }
         .map_err(|e| e.to_string())?;
         let started = std::time::Instant::now();
+        // `JEUVOICE_WEIGHT_CACHE=0` turns the disk cache and the host copy off, so a developer
+        // can measure the old load path on the same build.
+        let cache_on = std::env::var("JEUVOICE_WEIGHT_CACHE").map(|v| v != "0").unwrap_or(true);
         let key = jeuvoice_omnivoice::weights::weights_key(&dir, adapter, adapter_scale).map_err(|e| e.to_string())?;
         // A host copy of the same key is the fastest load: no disk, no merge.
-        if let Some(host) = self.host.as_ref()
+        if cache_on
+            && let Some(host) = self.host.as_ref()
             && host.key() == key
             && let Ok(voice) = jeuvoice_omnivoice::service::Voice::load_from_host(&dir, host)
         {
@@ -1009,14 +1013,16 @@ impl LocalVoice for RustVoice {
             self.voice = Some(voice);
             return Ok(());
         }
-        // A host copy is only kept when the machine has room for it. The check is cheap.
-        let keep_host = crate::services::mem::free_ram_gb().is_some_and(|gb| gb >= 6.0);
+        // A host copy is only kept when the machine has room for it. The check is cheap. A
+        // developer can force it with `JEUVOICE_WEIGHT_HOST=1` to measure the reload.
+        let force_host = std::env::var("JEUVOICE_WEIGHT_HOST").map(|v| v == "1").unwrap_or(false);
+        let keep_host = cache_on && (force_host || crate::services::mem::free_ram_gb().is_some_and(|gb| gb >= 6.0));
         let cache = app_data_dir().join("weights-cache");
         let (voice, host) = jeuvoice_omnivoice::service::Voice::load_cached(
             &dir,
             adapter,
             adapter_scale,
-            Some(cache.as_path()),
+            cache_on.then_some(cache.as_path()),
             keep_host,
         )
         .map_err(|e| e.to_string())?;
@@ -1870,6 +1876,90 @@ mod tests {
 
         fn unload(&mut self) {
             self.unloads.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    /// Cold, warm and reload-after-Whisper load times, cache off and cache on, median of three.
+    ///
+    ///     scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels --release \
+    ///       --bin jeuvoice-app -- --ignored --nocapture --test-threads 1 the_load_times
+    #[test]
+    #[ignore = "needs the GPU and the main model; the adapter is used when its folder is there"]
+    fn the_load_times_cold_warm_and_after_whisper() {
+        use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
+
+        struct Other(Arc<AtomicBool>);
+        impl CardFamily for Other {
+            fn family(&self) -> Family {
+                Family::Whisper
+            }
+            fn holds_card(&self) -> bool {
+                self.0.load(Ordering::SeqCst)
+            }
+            fn unload(&self) -> Result<(), String> {
+                self.0.store(false, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+
+        let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())
+            .expect("the main model folder");
+        let adapter = std::env::var("JEUVOICE_LOAD_ADAPTER").ok().map(PathBuf::from).filter(|p| p.is_dir());
+        let cache = app_data_dir().join("weights-cache");
+        let data = app_data_dir();
+        let start = |card: Arc<CardOwner>| {
+            LocalEngine::start_with_card(
+                || Ok(Box::new(RustVoice::new()) as Box<dyn LocalVoice>),
+                Arc::new(Downloads::http(data.clone())),
+                card,
+            )
+        };
+        let model = dir.to_string_lossy().into_owned();
+        let mut report: Vec<(String, Vec<f64>)> = Vec::new();
+        for cache_on in [false, true] {
+            // SAFETY: the test runs with --test-threads 1, so no other thread reads the env.
+            unsafe { std::env::set_var("JEUVOICE_WEIGHT_CACHE", if cache_on { "1" } else { "0" }) };
+            let mut cold = Vec::new();
+            let mut warm = Vec::new();
+            let mut after = Vec::new();
+            for run in 0..3 {
+                if cache_on {
+                    let _ = std::fs::remove_dir_all(&cache);
+                }
+                let card = Arc::new(CardOwner::new(Vec::new()));
+                let engine = start(card.clone());
+                let t = std::time::Instant::now();
+                engine.load_now(&model, adapter.as_deref(), 1.15).expect("the model loads");
+                cold.push(t.elapsed().as_secs_f64());
+                engine.unload().expect("the card is free");
+                drop(engine);
+
+                // Warm: the cache file exists, the host copy is empty.
+                let card = Arc::new(CardOwner::new(Vec::new()));
+                let engine = start(card.clone());
+                let t = std::time::Instant::now();
+                engine.load_now(&model, adapter.as_deref(), 1.15).expect("the model loads");
+                warm.push(t.elapsed().as_secs_f64());
+
+                // Another family takes the card, as Whisper does. The voice keeps a host copy.
+                let whisper = Arc::new(Other(Arc::new(AtomicBool::new(true))));
+                card.register(whisper.clone());
+                card.acquire(Family::Whisper).expect("the voice lets go");
+                let t = std::time::Instant::now();
+                engine.load_now(&model, adapter.as_deref(), 1.15).expect("the model loads");
+                after.push(t.elapsed().as_secs_f64());
+                engine.unload().ok();
+                let _ = whisper;
+                eprintln!("run {run} cache_on {cache_on}: cold {:.2} s", cold.last().unwrap());
+            }
+            report.push((format!("cold, cache {}", if cache_on { "on" } else { "off" }), cold));
+            report.push((format!("warm, cache {}", if cache_on { "on" } else { "off" }), warm));
+            report.push((format!("after Whisper, cache {}", if cache_on { "on" } else { "off" }), after));
+        }
+        unsafe { std::env::remove_var("JEUVOICE_WEIGHT_CACHE") };
+        for (name, mut values) in report {
+            values.sort_by(f64::total_cmp);
+            eprintln!("{name}: median {:.2} s, runs {:?}", values[1], values);
         }
     }
 

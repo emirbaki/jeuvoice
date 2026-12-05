@@ -1108,7 +1108,8 @@ mod tests {
             };
             let job = api.render(&req).expect("the render starts");
             let status = wait_job(&api, &job, Duration::from_secs(600));
-            assert_eq!(status, JobEnd::Done, "the render finishes");
+            let why = api.job(&job).ok().and_then(|s| s.error).unwrap_or_default();
+            assert_eq!(status, JobEnd::Done, "the render finishes: {why}");
             let result = api.job(&job).ok().and_then(|s| s.render_result()).expect("a render result");
             let part = &result.parts[0];
             let samples = read_part(&part.file).expect("the part WAV");

@@ -331,7 +331,10 @@ fn the_windowed_inpaint_splices_without_a_click() {
         let audio = voice.render_inpaint(&req, &mut |_, _| {}, None).unwrap_or_else(|e| panic!("{e}"));
         let seconds = started.elapsed().as_secs_f64();
         timings.push(seconds);
-        assert_eq!(audio.wave.len(), part.len(), "the window path returns the whole part");
+        if use_window {
+            // The take loses the three frames the span lost.
+            assert_eq!(audio.wave.len(), part.len() - 3 * 960, "the window path keeps the part");
+        }
         let out_tokens = audio.tokens.expect("tokens");
         assert_eq!(out_tokens.len, tokens.len - 13 + DAMARA_NEW, "the token row keeps the take");
         let file = out_dir().join(format!("{}.wav", if use_window { "window_s7" } else { "whole_s7" }));
@@ -339,6 +342,8 @@ fn the_windowed_inpaint_splices_without_a_click() {
         if use_window {
             // The join at each side of the window: the RMS just outside and just inside.
             let range = jeuvoice_omnivoice::inpaint::window_samples(window.clone(), 24_000);
+            let new_frames = (window.end - window.start) - (DAMARA_SPAN.1 - DAMARA_SPAN.0) + DAMARA_NEW;
+            let right_seam = range.start + new_frames * 960;
             let rms = |a: usize, b: usize| {
                 let seg = &audio.wave[a.min(audio.wave.len())..b.min(audio.wave.len())];
                 if seg.is_empty() {
@@ -347,7 +352,7 @@ fn the_windowed_inpaint_splices_without_a_click() {
                 let sum: f64 = seg.iter().map(|&v| f64::from(v) * f64::from(v)).sum();
                 (sum / seg.len() as f64).sqrt() as f32
             };
-            for seam in [range.start, range.end] {
+            for seam in [range.start, right_seam] {
                 let before = rms(seam.saturating_sub(2400), seam);
                 let after = rms(seam, seam + 2400);
                 let ratio = (before / after.max(1e-6)).max(after / before.max(1e-6));

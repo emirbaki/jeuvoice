@@ -334,7 +334,7 @@ impl Voice {
         }
         // The whole-part path normalises a part to one level. A window sits inside a part that
         // already has that level, so match the level of the region it replaces instead.
-        let gain = crate::inpaint::level_gain(part, &wave, window.clone(), RATE);
+        let gain = crate::inpaint::level_gain(part, &wave, window.clone(), req.span.clone(), RATE);
         for v in &mut wave {
             *v *= gain;
         }
