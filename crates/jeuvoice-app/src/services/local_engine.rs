@@ -159,6 +159,11 @@ pub trait LocalVoice {
     }
     /// Free the video memory.
     fn unload(&mut self);
+    /// Free the video memory but keep the prepared weights in host RAM, so a later load is a
+    /// host-to-device copy. The default frees everything.
+    fn release_card(&mut self) {
+        self.unload();
+    }
 }
 
 /// What the worker works on.
@@ -166,7 +171,7 @@ enum Command {
     Load { model: String, adapter: Option<PathBuf>, adapter_scale: f32, job: JobId },
     Render { req: Box<RenderRequest>, job: JobId, cancel: Arc<AtomicBool> },
     Inpaint { req: Box<RenderRequest>, spec: Box<InpaintSpec>, job: JobId, cancel: Arc<AtomicBool> },
-    Unload { reply: mpsc::Sender<()> },
+    Unload { reply: mpsc::Sender<()>, keep_host: bool },
     Stop,
 }
 
@@ -379,7 +384,7 @@ impl EngineApi for LocalEngine {
 
     fn unload(&self) -> Result<(), EngineError> {
         let (reply, answer) = mpsc::channel();
-        self.send(Command::Unload { reply })?;
+        self.send(Command::Unload { reply, keep_host: false })?;
         answer.recv_timeout(REPLY_LIMIT).map_err(|_| EngineError::Failed("The voice model did not unload. Try again.".into()))
     }
 
@@ -595,9 +600,13 @@ fn worker_loop(
                     }
                 }
             }
-            Command::Unload { reply } => {
+            Command::Unload { reply, keep_host } => {
                 if let Some(v) = voice.as_mut() {
-                    v.unload();
+                    if keep_host {
+                        v.release_card();
+                    } else {
+                        v.unload();
+                    }
                 }
                 card.release(Family::Voice);
                 holds.store(false, Ordering::SeqCst);
@@ -832,7 +841,7 @@ impl CardFamily for VoiceCard {
             .to_string());
         }
         let (reply, answer) = mpsc::channel();
-        if self.tx.send(Command::Unload { reply }).is_err() {
+        if self.tx.send(Command::Unload { reply, keep_host: true }).is_err() {
             // The worker is gone, so nothing holds the card.
             self.holds.store(false, Ordering::SeqCst);
             return Ok(());
@@ -955,14 +964,18 @@ fn write_wav(path: &Path, wave: &[f32]) -> Result<(), String> {
 }
 
 /// The real voice: `service::Voice` on the worker thread.
+///
+/// The prepared weights stay in host RAM when the card owner takes the card for Whisper or the
+/// encoder. A later load is then a host-to-device copy, not a disk read and an adapter merge.
 pub struct RustVoice {
     voice: Option<jeuvoice_omnivoice::service::Voice>,
+    host: Option<jeuvoice_omnivoice::weights::HostWeights>,
 }
 
 impl RustVoice {
     /// The voice for the worker. It holds nothing until `load` runs.
     pub fn new() -> Self {
-        Self { voice: None }
+        Self { voice: None, host: None }
     }
 }
 
@@ -986,9 +999,37 @@ impl LocalVoice for RustVoice {
         }
         .map_err(|e| e.to_string())?;
         let started = std::time::Instant::now();
-        let voice = jeuvoice_omnivoice::service::Voice::load_with_scale(&dir, adapter, adapter_scale).map_err(|e| e.to_string())?;
-        eprintln!("the voice model loads in {:.1} s", started.elapsed().as_secs_f64());
+        let key = jeuvoice_omnivoice::weights::weights_key(&dir, adapter, adapter_scale).map_err(|e| e.to_string())?;
+        // A host copy of the same key is the fastest load: no disk, no merge.
+        if let Some(host) = self.host.as_ref()
+            && host.key() == key
+            && let Ok(voice) = jeuvoice_omnivoice::service::Voice::load_from_host(&dir, host)
+        {
+            eprintln!("the voice model loads from host RAM in {:.1} s", started.elapsed().as_secs_f64());
+            self.voice = Some(voice);
+            return Ok(());
+        }
+        // A host copy is only kept when the machine has room for it. The check is cheap.
+        let keep_host = crate::services::mem::free_ram_gb().is_some_and(|gb| gb >= 6.0);
+        let cache = app_data_dir().join("weights-cache");
+        let (voice, host) = jeuvoice_omnivoice::service::Voice::load_cached(
+            &dir,
+            adapter,
+            adapter_scale,
+            Some(cache.as_path()),
+            keep_host,
+        )
+        .map_err(|e| e.to_string())?;
+        if !keep_host {
+            eprintln!("the host weight copy is skipped: free RAM is under 6 GB");
+        }
+        eprintln!(
+            "the voice model loads in {:.1} s{}",
+            started.elapsed().as_secs_f64(),
+            host.as_ref().map(|h| format!(", {} MB in host RAM", h.bytes() / (1024 * 1024))).unwrap_or_default()
+        );
         self.voice = Some(voice);
+        self.host = host;
         Ok(())
     }
 
@@ -1130,6 +1171,12 @@ impl LocalVoice for RustVoice {
     }
 
     fn unload(&mut self) {
+        self.voice = None;
+        self.host = None;
+    }
+
+    fn release_card(&mut self) {
+        // The GPU copy goes; the host copy stays for the next load.
         self.voice = None;
     }
 }

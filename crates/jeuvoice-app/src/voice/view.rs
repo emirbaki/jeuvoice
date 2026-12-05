@@ -820,6 +820,25 @@ fn status_row(s: &App) -> El {
     let v = &s.voice;
     let status = text(status_text(&v.status)).key("voice-status").font(type_::BODY).color(status_color(&v.status)).wrap().grow(1.0).min_w(0.0);
     let mut row_el = row().w_full().center_y().gap(space::S2).flex_wrap().child(status);
+    match &v.preload {
+        crate::voice::state::Preload::Running => {
+            row_el = row_el.child(
+                text(tr!("The voice model is loading in the background…", "Ses modeli arka planda yükleniyor…"))
+                    .key("voice-preload")
+                    .font(type_::LABEL)
+                    .color(crate::style::theme().text_secondary),
+            );
+        }
+        crate::voice::state::Preload::Ready(secs) => {
+            row_el = row_el.child(
+                text(trf!("The voice model is ready ({secs:.1} s).", "Ses modeli hazır ({secs:.1} sn)."))
+                    .key("voice-preload")
+                    .font(type_::LABEL)
+                    .color(crate::style::theme().text_secondary),
+            );
+        }
+        _ => {}
+    }
     if v.timeline.is_some() {
         let n = v.bursts.len();
         let label = trf!("Fix bursts ({n})", "Patlamaları düzelt ({n})");

@@ -178,7 +178,7 @@ impl BurstPick {
 /// Detect the burst words of every paragraph of a project. The mel front end is cheap, so this
 /// runs on the UI thread after a render and after every fix.
 pub fn detect_project(project: &Project, projects_dir: &Path) -> Vec<BurstFlag> {
-    let detector = BurstDetector::embedded();
+    let detector = BurstDetector::load_default();
     let audio_dir = projects_dir.join(&project.name).join("audio");
     let mut out = Vec::new();
     let mut index = 0;
@@ -258,7 +258,7 @@ pub fn run(
     if std::fs::create_dir_all(&work_dir).is_err() {
         return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
     }
-    let detector = BurstDetector::embedded();
+    let detector = BurstDetector::load_default();
     let pause = project.render.pause.max(0.0);
     let mut works: HashMap<usize, Work> = HashMap::new();
     let mut stats = AutofixStats { words: targets.len(), ..AutofixStats::default() };

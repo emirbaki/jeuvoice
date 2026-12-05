@@ -157,6 +157,8 @@ pub struct VoiceTimeline {
 
 /// News from the Generate and retake workers.
 enum VoiceEvent {
+    /// The background voice load ended.
+    Preloaded(Preload),
     Progress(String),
     Done(Box<VoiceDone>),
     /// `full` says the takes are full paragraphs from the inpaint path: "Use this take" then
@@ -219,6 +221,16 @@ impl StretchSession {
     pub fn score(&self, take: u32) -> Option<Option<f64>> {
         self.scores.iter().find(|&&(id, _)| id == take).map(|&(_, score)| score)
     }
+}
+
+/// The state of the background voice load that starts with the app.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Preload {
+    #[default]
+    Idle,
+    Running,
+    Ready(f64),
+    Failed(String),
 }
 
 /// The burst picker: the candidate takes of every flagged word, one word in focus.
@@ -343,6 +355,10 @@ pub struct VoiceTab {
     pub autofix_changes: Vec<BurstChange>,
     /// The last autofix timing, for the line under the status.
     pub autofix_stats: Option<AutofixStats>,
+    /// The background voice load, so the first render does not wait.
+    pub preload: Preload,
+    /// True once the background load started. One start per app run.
+    pub preload_started: bool,
     /// The burst picker session: the candidate takes of the flagged words.
     pub burst_walk: Option<BurstWalk>,
     /// The next picker result adds to the current word instead of replacing the session.
@@ -421,6 +437,8 @@ impl VoiceTab {
             bursts: Vec::new(),
             autofix_changes: Vec::new(),
             autofix_stats: None,
+            preload: Preload::Idle,
+            preload_started: false,
             burst_walk: None,
             burst_merge: false,
             autofixing: false,
@@ -484,6 +502,47 @@ impl VoiceTab {
         self.active_para
             .or_else(|| self.retake_regions.first().map(|&(p, _)| p))
             .or_else(|| self.project.as_ref().and_then(|p| p.paragraphs.first().map(|q| q.index)))
+    }
+
+    /// Start the voice model in the background, after setup and the card check. The first
+    /// render then finds the model in place. The UI never waits for this call.
+    pub fn start_preload(
+        &mut self,
+        engine: &mut EngineService,
+        settings: &Settings,
+        store: Arc<dyn TokenStore>,
+    ) {
+        if self.preload_started || !VOICE_SUPPORTED {
+            return;
+        }
+        let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else { return };
+        let Some(preset) = self.presets.iter().find(|p| p.name == self.preset_name).cloned().or_else(|| self.presets.first().cloned()) else {
+            self.preload_started = true;
+            return;
+        };
+        self.preload_started = true;
+        self.preload = Preload::Running;
+        let (events_tx, wake) = (self.events_tx.clone(), self.waker.clone());
+        let settings = settings.clone();
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            let result = (|| -> Result<(), String> {
+                let adapter = resolved_adapter(&api, &preset, &settings, store.as_ref())?;
+                let job = api
+                    .load(&preset.model.base, adapter.as_deref(), preset.adapter_strength(), "auto")
+                    .map_err(|e| e.to_string())?;
+                if wait_job(&api, &job, Duration::from_secs(900)) != JobEnd::Done {
+                    return Err(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
+                }
+                Ok(())
+            })();
+            let state = match result {
+                Ok(()) => Preload::Ready(started.elapsed().as_secs_f64()),
+                Err(e) => Preload::Failed(e),
+            };
+            let _ = events_tx.send(VoiceEvent::Preloaded(state));
+            wake();
+        });
     }
 
     /// Start a Generate run with the shared engine service and settings.
@@ -1923,6 +1982,14 @@ impl VoiceTab {
         while let Ok(e) = self.events.try_recv() {
             changed = true;
             match e {
+                VoiceEvent::Preloaded(state) => {
+                    // A failed preload is only a log line: the first render loads again and
+                    // shows its own error.
+                    if let Preload::Failed(why) = &state {
+                        eprintln!("the background voice load failed: {why}");
+                    }
+                    self.preload = state;
+                }
                 VoiceEvent::Progress(m) => self.status = VoiceStatus::Working(m),
                 VoiceEvent::Done(done) => {
                     let done = *done;

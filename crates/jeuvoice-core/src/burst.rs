@@ -44,7 +44,34 @@ struct ModelJson {
     scale: Vec<f64>,
     coef: Vec<f64>,
     intercept: f64,
+    /// The detector version. v1 has no field and is still the default.
+    #[serde(default)]
+    version: Option<u32>,
+    /// The feature blocks the file uses. v1 is the mel statistics and the nine scalars.
+    #[serde(default)]
+    blocks: Vec<String>,
+    /// The optional one-hidden-layer MLP after the standardization, with ReLU.
+    #[serde(default)]
+    mlp: Option<MlpJson>,
 }
+
+/// One hidden layer of a v2 detector: `out = ReLU(W1 · x + b1) · w2 + b2`.
+///
+/// The port of the new feature blocks fills the same [`BurstDetector`] fields. Until the v2
+/// file exists, v1 stays the default and the loader only reads this schema.
+#[derive(Deserialize)]
+struct MlpJson {
+    /// One row per hidden unit, `n_features` weights each.
+    hidden: Vec<Vec<f64>>,
+    hidden_bias: Vec<f64>,
+    /// One weight per hidden unit.
+    out: Vec<f64>,
+    out_bias: f64,
+}
+
+/// The feature blocks this build computes. A v2 file that names more blocks is read, but the
+/// loader says which blocks are missing instead of scoring with a wrong feature order.
+const V1_BLOCKS: [&str; 2] = ["mel_mean_std_max", "word_scalars"];
 
 /// One word to score: its text and its time in the take.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,10 +111,21 @@ pub struct BurstDetector {
     scale: Vec<f64>,
     coef: Vec<f64>,
     intercept: f64,
+    /// The optional one-hidden-layer MLP of v2. `None` is the v1 logistic regression.
+    mlp: Option<Mlp>,
     window: Vec<f64>,
     /// One row of `n_fft / 2 + 1` weights per mel band.
     mel_bank: Vec<Vec<f64>>,
     fft: Arc<dyn realfft::RealToComplex<f64>>,
+}
+
+/// A checked MLP: every row has one weight per feature, and every hidden unit has an output
+/// weight.
+struct Mlp {
+    hidden: Vec<Vec<f64>>,
+    hidden_bias: Vec<f64>,
+    out: Vec<f64>,
+    out_bias: f64,
 }
 
 impl BurstDetector {
@@ -96,11 +134,68 @@ impl BurstDetector {
         Self::from_json(MODEL_JSON).expect("the embedded burst model reads")
     }
 
+    /// The default detector: the v2 file when it exists, else v1.
+    ///
+    /// The v2 file is `JEUVOICE_BURST_MODEL_V2` or `<app data>/models/burst_detector_mel_v2.json`.
+    /// A file that does not read is a log line, not a crash: v1 stays the default until the
+    /// trained model and its feature port are both here.
+    pub fn load_default() -> Self {
+        let path = std::env::var_os("JEUVOICE_BURST_MODEL_V2")
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
+                    .map(|d| d.data_dir().join("models").join("burst_detector_mel_v2.json"))
+            });
+        if let Some(path) = path
+            && path.is_file()
+        {
+            match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| Self::from_json(&text)) {
+                Ok(detector) => {
+                    eprintln!("the burst detector v2 loads from {}", path.display());
+                    return detector;
+                }
+                Err(e) => eprintln!("the burst detector v2 is ignored, v1 stays: {e}"),
+            }
+        }
+        Self::embedded()
+    }
+
     pub fn from_json(json: &str) -> Result<Self, String> {
         let m: ModelJson = serde_json::from_str(json).map_err(|e| format!("the burst model does not read: {e}"))?;
         if m.mean.len() != m.n_features || m.scale.len() != m.n_features || m.coef.len() != m.n_features {
             return Err("the burst model has the wrong feature count".into());
         }
+        // The v2 schema may name more feature blocks. This build computes only the v1 blocks,
+        // so it refuses to score with the wrong feature order until the port lands.
+        let extra: Vec<&str> =
+            m.blocks.iter().map(String::as_str).filter(|b| !V1_BLOCKS.contains(b)).collect();
+        if !extra.is_empty() {
+            return Err(format!(
+                "the burst detector uses feature blocks this build does not compute yet: {}",
+                extra.join(", ")
+            ));
+        }
+        if m.n_features != 129 {
+            return Err(format!(
+                "the burst detector v{} has {} features, this build computes 129; port the new feature blocks first",
+                m.version.unwrap_or(1),
+                m.n_features
+            ));
+        }
+        let mlp = match m.mlp {
+            None => None,
+            Some(mut net) => {
+                if net.hidden_bias.len() != net.hidden.len() || net.out.len() != net.hidden.len() {
+                    return Err("the burst detector MLP has an incomplete hidden layer".into());
+                }
+                if let Some(row) = net.hidden.iter().find(|row| row.len() != m.n_features) {
+                    return Err(format!("a burst detector MLP row has {} weights, not {}", row.len(), m.n_features));
+                }
+                // The JSON keeps the rows; the score reads them in place.
+                net.hidden.shrink_to_fit();
+                Some(Mlp { hidden: net.hidden, hidden_bias: net.hidden_bias, out: net.out, out_bias: net.out_bias })
+            }
+        };
         let window = (0..m.n_fft)
             .map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / m.n_fft as f64).cos())
             .collect();
@@ -123,6 +218,7 @@ impl BurstDetector {
             scale: m.scale,
             coef: m.coef,
             intercept: m.intercept,
+            mlp,
             window,
             mel_bank,
             fft,
@@ -180,11 +276,29 @@ impl BurstDetector {
         if features.len() != self.coef.len() {
             return 0.0;
         }
-        let mut z = self.intercept;
-        for i in 0..features.len() {
-            let scale = if self.scale[i] == 0.0 { 1.0 } else { self.scale[i] };
-            z += self.coef[i] * ((f64::from(features[i]) - self.mean[i]) / scale);
-        }
+        let x: Vec<f64> = features
+            .iter()
+            .enumerate()
+            .map(|(i, &v)| (f64::from(v) - self.mean[i]) / if self.scale[i] == 0.0 { 1.0 } else { self.scale[i] })
+            .collect();
+        let z = match &self.mlp {
+            None => {
+                let mut z = self.intercept;
+                for (i, &value) in x.iter().enumerate() {
+                    z += self.coef[i] * value;
+                }
+                z
+            }
+            Some(net) => {
+                // The v2 hook: one hidden layer with ReLU, then one output weight per unit.
+                let mut z = net.out_bias;
+                for (unit, (row, &bias)) in net.hidden.iter().zip(&net.hidden_bias).enumerate() {
+                    let sum: f64 = row.iter().zip(&x).map(|(w, v)| w * v).sum::<f64>() + bias;
+                    z += net.out[unit] * sum.max(0.0);
+                }
+                z
+            }
+        };
         let p = 1.0 / (1.0 + (-z).exp());
         p as f32
     }
@@ -402,6 +516,51 @@ mod tests {
         assert!(!keep_candidate(0.9, 0.75, 0.7748, false), "a wrong word is never kept");
         assert!(!keep_candidate(0.95, 0.82, 0.7748, true), "a 0.13 drop stays over the threshold");
         assert!(keep_candidate(0.95, 0.78, 0.7748, true), "a 0.17 drop is enough");
+    }
+
+    /// The v1 file with an MLP that ignores the features and gives `out_bias`.
+    fn with_mlp(mlp: serde_json::Value) -> String {
+        let mut value: serde_json::Value = serde_json::from_str(MODEL_JSON).expect("the v1 model");
+        value["mlp"] = mlp;
+        value.to_string()
+    }
+
+    #[test]
+    fn an_mlp_hook_scores_through_one_hidden_layer() {
+        let mut mlp = serde_json::json!({ "hidden_bias": [0.0], "out": [0.0], "out_bias": -3.0 });
+        mlp["hidden"] = serde_json::json!([vec![0.0f64; 129]]);
+        let json = with_mlp(mlp);
+        let d = BurstDetector::from_json(&json).expect("the v2 schema reads");
+        let take = d.prepare(&vec![0.01f32; 16_000]);
+        let word = WordScore { text: "bir".into(), start: 0.2, end: 0.6, index: 0, total: 1 };
+        let want = 1.0 / (1.0 + 3.0f32.exp());
+        assert!((d.probability(&take, &word) - want).abs() < 1e-6, "the MLP output is the logit");
+    }
+
+    #[test]
+    fn a_broken_mlp_or_a_new_feature_block_is_a_plain_error() {
+        let mut mlp = serde_json::json!({ "hidden_bias": [0.0], "out": [0.0], "out_bias": 0.0 });
+        mlp["hidden"] = serde_json::json!([vec![0.0f64; 4]]);
+        let json = with_mlp(mlp);
+        let err = match BurstDetector::from_json(&json) {
+            Ok(_) => panic!("a broken MLP must not load"),
+            Err(e) => e,
+        };
+        assert!(err.contains("MLP row"), "{err}");
+        let mut value: serde_json::Value = serde_json::from_str(MODEL_JSON).expect("the v1 model");
+        value["blocks"] = serde_json::json!(["mel_mean_std_max", "word_scalars", "burst_flux"]);
+        let err = match BurstDetector::from_json(&value.to_string()) {
+            Ok(_) => panic!("a new feature block must not load"),
+            Err(e) => e,
+        };
+        assert!(err.contains("burst_flux"), "the error names the missing block: {err}");
+    }
+
+    #[test]
+    fn the_default_detector_is_v1_until_a_v2_file_exists() {
+        // The env var points nowhere in this test, so the embedded model answers.
+        let d = BurstDetector::load_default();
+        assert_eq!(d.coef.len(), 129);
     }
 
     #[test]

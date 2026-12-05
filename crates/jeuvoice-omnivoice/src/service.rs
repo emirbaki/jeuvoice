@@ -124,10 +124,35 @@ impl Voice {
     /// `adapter_scale` is the preset's strength: 1.0 is the adapter as trained, 0.0 the base
     /// model, and 1.15 the tr3 preset of the app (`preset.adapter_strength()`).
     pub fn load_with_scale(model_dir: &Path, adapter: Option<&Path>, adapter_scale: f32) -> Result<Voice> {
+        Self::load_cached(model_dir, adapter, adapter_scale, None, false).map(|(voice, _)| voice)
+    }
+
+    /// Load with the disk cache of the merged weights and, when `keep_host` is set, a host
+    /// copy of them. The second value is the host copy for a later [`Self::load_from_host`].
+    pub fn load_cached(
+        model_dir: &Path,
+        adapter: Option<&Path>,
+        adapter_scale: f32,
+        cache_dir: Option<&Path>,
+        keep_host: bool,
+    ) -> Result<(Voice, Option<crate::weights::HostWeights>)> {
         let gpu = Gpu::open(0)?;
         let blas = Blas::load(&gpu)?;
         let cfg = OmniVoiceConfig::from_file(&model_dir.join("config.json"))?;
-        let weights = OmniVoiceWeights::load_with_scale(&gpu, model_dir, adapter, adapter_scale, &cfg)?;
+        let (weights, host) =
+            OmniVoiceWeights::load_cached(&gpu, model_dir, adapter, adapter_scale, &cfg, cache_dir, keep_host)?;
+        let bpe = Bpe::load(&model_dir.join("tokenizer.json"))?;
+        let audio = AudioWeights::load(&gpu, model_dir)?;
+        Ok((Voice { gpu, blas, cfg, bpe, weights, audio }, host))
+    }
+
+    /// Load from a host copy: the weights are a host-to-device copy, so no disk read of the
+    /// big checkpoint and no adapter merge. The text tokenizer and the decoder still read.
+    pub fn load_from_host(model_dir: &Path, host: &crate::weights::HostWeights) -> Result<Voice> {
+        let gpu = Gpu::open(0)?;
+        let blas = Blas::load(&gpu)?;
+        let cfg = OmniVoiceConfig::from_file(&model_dir.join("config.json"))?;
+        let weights = OmniVoiceWeights::from_host(&gpu, host, &cfg)?;
         let bpe = Bpe::load(&model_dir.join("tokenizer.json"))?;
         let audio = AudioWeights::load(&gpu, model_dir)?;
         Ok(Voice { gpu, blas, cfg, bpe, weights, audio })

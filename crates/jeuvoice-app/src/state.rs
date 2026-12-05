@@ -406,6 +406,20 @@ impl App {
             s.gpu_rx = None;
             changed = true;
         }
+        // Load the voice in the background once, after setup and the card check. The status
+        // row shows it; the first render does not wait for a cold load.
+        if !s.voice.preload_started
+            && s.setup.ready()
+            && s.settings.use_gpu
+            && matches!(s.gpu, crate::services::gpu::GpuProbe::Nvidia { .. })
+            && matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_))
+        {
+            let settings = s.settings.clone();
+            let store = s.token_store();
+            let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+            voice.start_preload(transcribe.engine_mut(), &settings, store);
+            changed = true;
+        }
         changed |= s.transcribe.animate(_clock);
         changed |= s.transcribe.poll(tx, &s.settings);
         // A seek starts a matched-pill flight and a scroll glide. Keep frames
