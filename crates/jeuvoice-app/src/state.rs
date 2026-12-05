@@ -368,6 +368,27 @@ impl App {
         voice.generate(transcribe.engine_mut(), &settings, store, cpu);
     }
 
+    /// Fix every flagged burst word of the open project with the shared engine service.
+    pub(crate) fn autofix_voice(&mut self) {
+        let small = matches!(
+            &self.gpu,
+            crate::services::gpu::GpuProbe::Nvidia { vram_gb, .. } if *vram_gb < 8.0
+        );
+        let cpu = small;
+        let store = self.token_store();
+        let settings = self.settings.clone();
+        let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+        voice.fix_all_bursts(transcribe.engine_mut(), &settings, store, cpu);
+    }
+
+    /// Save the "Fix bursts after render" switch.
+    pub(crate) fn set_voice_auto_fix(&mut self, on: bool) {
+        if self.settings.voice_auto_fix != on {
+            self.settings.voice_auto_fix = on;
+            self.save_settings();
+        }
+    }
+
     /// `AppSpec::poll`: takes in what the other threads finished.
     pub fn poll(s: &mut App, _clock: f64, tx: &mut Tx) -> bool {
         let mut changed = s.setup.poll();
@@ -407,6 +428,17 @@ impl App {
         // The Voice and Voices tabs ask the engine service when they have no engine of their
         // own, so the poll does not hand them one.
         changed |= s.voice.poll();
+        if s.voice.pending_autofix {
+            s.voice.pending_autofix = false;
+            if s.settings.voice_auto_fix
+                && !s.voice.bursts.is_empty()
+                && !s.voice.autofixing
+                && matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_))
+            {
+                s.autofix_voice();
+                changed = true;
+            }
+        }
         // The recent list reads its folder when the tab appears, not every frame.
         changed |= s.voice.sync_recent(s.tab == Tab::Voice);
         if matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {

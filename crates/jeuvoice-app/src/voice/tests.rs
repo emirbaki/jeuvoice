@@ -15,6 +15,7 @@ use crate::settings::MemStore;
 use crate::services::player::PlayerOwner;
 use crate::state::{App, Deps};
 use crate::view::view;
+use crate::voice::autofix::BurstFlag;
 use crate::voice::state::{VoiceStatus, projects_root};
 
 /// A transcriber that hears one word per quarter second, so spans track audio length.
@@ -332,9 +333,7 @@ impl EngineApi for Stopping {
 struct Rig {
     rt: Runtime<App>,
     tmp: tempfile::TempDir,
-}
-
-impl Rig {
+}impl Rig {
     fn with_engine(engine: Arc<dyn EngineApi>) -> Self {
         Self::with_all(engine, Arc::new(FakeTranscriber(heard("Joel Ellie"))))
     }
@@ -1518,4 +1517,115 @@ fn the_recent_list_shows_eight_rows_and_leaves_the_script_on_screen() {
     assert!(viewport[0] >= 224.0 && viewport[2] >= 600.0, "the script keeps its room: {viewport:?}");
     assert!(play[1] + play[3] <= 560.0, "the play bar stays inside the window: {play:?}");
     assert!(viewport[1] + viewport[3] <= play[1] + 0.5, "the script stays above the play bar");
+}
+
+/// The fake engine, with a clean tone in place of the silent part. The detector scores the
+/// tone low, so a manual burst flag has a candidate that passes the keep rule.
+struct CleanInpaint {
+    inner: FakeEngineApi,
+}
+
+impl CleanInpaint {
+    fn new() -> Self {
+        Self { inner: FakeEngineApi::new() }
+    }
+}
+
+fn write_tone_part(path: &str) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 24_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(path, spec).expect("the candidate part");
+    let n = 24_000;
+    for i in 0..n {
+        let v = (0.2 * (i as f32 * 220.0 * std::f32::consts::TAU / 24_000.0).sin()).clamp(-1.0, 1.0);
+        w.write_sample((v * i16::MAX as f32) as i16).expect("a sample");
+    }
+    w.finalize().expect("the candidate part ends");
+}
+
+impl EngineApi for CleanInpaint {
+    fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
+        self.inner.health()
+    }
+    fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.load(m, a, s, d)
+    }
+    fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
+        self.inner.unload()
+    }
+    fn render(&self, req: &RenderRequest) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.render(req)
+    }
+    fn inpaint(
+        &self,
+        req: &RenderRequest,
+        spec: &crate::services::engine_api::InpaintSpec,
+    ) -> Result<JobId, crate::services::engine_api::EngineError> {
+        let job = self.inner.inpaint(req, spec)?;
+        if let Ok(status) = self.inner.job(&job)
+            && let Some(result) = status.render_result()
+        {
+            for part in result.parts {
+                write_tone_part(&part.file);
+            }
+        }
+        Ok(job)
+    }
+    fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
+        self.inner.job(id)
+    }
+    fn cancel(&self, id: &JobId) -> Result<(), crate::services::engine_api::EngineError> {
+        self.inner.cancel(id)
+    }
+    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, crate::services::engine_api::EngineError> {
+        self.inner.fetch_adapter(r, s, t)
+    }
+}
+
+#[test]
+fn fix_all_bursts_marks_the_word_fixes_it_and_reverts_it() {
+    let mut rig = Rig::with_all(Arc::new(CleanInpaint::new()), Arc::new(FakeTranscriber(heard("bir iki"))));
+    rig.paste_script("bir iki");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    // The fake take is silence, which the detector scores high. Mark the word by hand so the
+    // test targets the loop and not the model.
+    rig.rt.update(|s, _| {
+        s.voice.bursts = vec![BurstFlag { index: 0, para: 0, local: 0, word: "bir".into(), prob: 0.9 }];
+    });
+    rig.rt.frame(1.0 / 60.0);
+    assert_eq!(rig.text("voice-autofix-all"), "Fix bursts (1)");
+    assert!(rig.rt.state.voice.burst_marks().iter().any(|&(i, m)| i == 0 && m == crate::waveform::Mark::Burst));
+    rig.tap("voice-autofix-all");
+    rig.until("the autofix run ends", |s| !s.voice.autofixing && s.voice.autofix_stats.is_some());
+    let stats = rig.rt.state.voice.autofix_stats.clone().expect("stats");
+    assert_eq!((stats.words, stats.kept), (1, 1), "{stats:?}");
+    assert_eq!(rig.rt.state.voice.autofix_changes.len(), 1, "one changed word");
+    let project = rig.rt.state.voice.project.as_ref().expect("a project");
+    assert_eq!(project.paragraphs[0].takes.len(), 2, "the fixed take is a new take");
+    assert_eq!(project.paragraphs[0].base_take, 1, "the fixed take is in use");
+    assert!(rig.on_screen("voice-autofix-revert-0"));
+    rig.rt.update(|s, _| s.voice.revert_burst(0));
+    rig.rt.frame(1.0 / 60.0);
+    let project = rig.rt.state.voice.project.as_ref().expect("a project");
+    assert_eq!(project.paragraphs[0].base_take, 0, "revert puts the old take back");
+    assert!(rig.rt.state.voice.autofix_changes.is_empty());
+}
+
+#[test]
+fn the_burst_fix_setting_is_off_by_default() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    assert!(!rig.rt.state.settings.voice_auto_fix);
+    rig.rt.update(|s, _| s.set_voice_auto_fix(true));
+    assert!(rig.rt.state.settings.voice_auto_fix);
+    // The switch lives in the Advanced panel, so the default layout is unchanged.
+    rig.paste_script("Bir paragraf.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.is_some());
+    rig.tap("voice-advanced");
+    assert!(rig.on_screen("voice-auto-fix"));
 }

@@ -90,6 +90,9 @@ pub struct Settings {
     /// The UI language: "en" or "tr". Every other value shows English.
     #[serde(default = "default_ui_language")]
     pub ui_language: String,
+    /// Fix the burst words right after a render. Off by default.
+    #[serde(default)]
+    pub voice_auto_fix: bool,
 }
 
 fn default_ui_language() -> String {
@@ -111,6 +114,7 @@ impl Default for Settings {
             kaggle_profiles: Vec::new(),
             active_kaggle_profile: None,
             ui_language: default_ui_language(),
+            voice_auto_fix: false,
         }
     }
 }
@@ -168,6 +172,7 @@ mod tests {
             kaggle_profiles: vec!["work".into()],
             active_kaggle_profile: Some("work".into()),
             ui_language: "tr".into(),
+            voice_auto_fix: false,
         };
         s.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), s);
@@ -193,6 +198,7 @@ mod tests {
                 kaggle_profiles: Vec::new(),
                 active_kaggle_profile: None,
                 ui_language: "en".into(),
+                voice_auto_fix: false,
             }
         );
     }
@@ -212,6 +218,7 @@ mod tests {
                 kaggle_profiles: Vec::new(),
                 active_kaggle_profile: None,
                 ui_language: "en".into(),
+                voice_auto_fix: false,
             }
         );
     }

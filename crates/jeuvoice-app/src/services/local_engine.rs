@@ -1830,7 +1830,7 @@ mod tests {
             .expect("the main model folder");
         let api = LocalEngine::start(|| Ok(Box::new(RustVoice::new()) as Box<dyn LocalVoice>));
         let started = std::time::Instant::now();
-        api.load_now(dir.to_string_lossy().as_ref(), None).expect("the model loads");
+        api.load_now(dir.to_string_lossy().as_ref(), None, 1.0).expect("the model loads");
         eprintln!("the model loads in {:.1} s", started.elapsed().as_secs_f64());
 
         let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../jeuvoice-omnivoice/tests/data/text_vectors.json");
@@ -1905,7 +1905,7 @@ mod tests {
         let ref_text = data["ref_text"].as_str().unwrap_or("");
 
         let api = LocalEngine::start(|| Ok(Box::new(RustVoice::new()) as Box<dyn LocalVoice>));
-        api.load_now(dir.to_string_lossy().as_ref(), None).expect("the model loads");
+        api.load_now(dir.to_string_lossy().as_ref(), None, 1.0).expect("the model loads");
 
         let out_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/local-engine-clip");
         let _ = std::fs::remove_dir_all(&out_dir);

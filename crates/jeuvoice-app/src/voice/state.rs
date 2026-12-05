@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -30,6 +31,7 @@ use crate::services::models::{ResolveCtx, resolve_adapter};
 use crate::services::player::{PlayerOwner, SharedPlayer};
 use crate::settings::{Settings, TokenStore, default_terms};
 use crate::voice::take_parts::{self, NewPart, TakeParts};
+use crate::voice::autofix::{self, AutofixEvent, AutofixStats, BurstChange, BurstFlag, Target};
 use crate::waveform::WaveView;
 
 /// The voice engine runs on this OS (flipped by the Mac spike result; default on).
@@ -164,6 +166,10 @@ enum VoiceEvent {
     /// The user stopped the render. The parts finished before the stop stay on disk.
     Stopped,
     Notice(String),
+    /// The engine job the autofix loop waits for, so Cancel can stop it.
+    Job(JobId),
+    /// One autofix run ended. The project carries the new takes.
+    AutofixDone { project: Project, changes: Vec<BurstChange>, stats: AutofixStats, stopped: bool },
 }
 
 struct VoiceDone {
@@ -308,6 +314,20 @@ pub struct VoiceTab {
     /// The entry the form edits, when it edits one.
     pub pron_editing: Option<usize>,
     pub pron_open: bool,
+    /// The words the burst detector marks on the timeline.
+    pub bursts: Vec<BurstFlag>,
+    /// The words an autofix run changed, for the A/B listen and the revert.
+    pub autofix_changes: Vec<BurstChange>,
+    /// The last autofix timing, for the line under the status.
+    pub autofix_stats: Option<AutofixStats>,
+    /// True while an autofix run works. The Cancel button shows then.
+    pub autofixing: bool,
+    /// The engine job in hand, for Cancel.
+    pub autofix_job: Option<JobId>,
+    /// Set by Cancel. The worker stops before the next candidate.
+    pub autofix_cancel: Arc<AtomicBool>,
+    /// A render with "Fix bursts after render" on asks for a run after it lands.
+    pub pending_autofix: bool,
     /// The recent projects on the left of the tab, newest first.
     pub recent: Vec<RecentProject>,
     recent_dirty: bool,
@@ -371,6 +391,13 @@ impl VoiceTab {
             pron_say: TextEdit::new(""),
             pron_editing: None,
             pron_open: true,
+            bursts: Vec::new(),
+            autofix_changes: Vec::new(),
+            autofix_stats: None,
+            autofixing: false,
+            autofix_job: None,
+            autofix_cancel: Arc::new(AtomicBool::new(false)),
+            pending_autofix: false,
             recent: Vec::new(),
             recent_dirty: true,
             recent_shown: false,
@@ -479,6 +506,9 @@ impl VoiceTab {
             });
         }
         let project = self.project.clone().expect("a project exists now");
+        self.autofix_changes.clear();
+        self.autofix_stats = None;
+        self.bursts.clear();
         let transcriber = self.deps.transcriber.clone();
         let projects_dir = self.deps.projects_dir.clone();
         let language = settings.whisper_language.clone();
@@ -537,6 +567,10 @@ impl VoiceTab {
         self.fix_word = None;
         self.stretch = None;
         self.term_suggest = None;
+        self.autofix_changes.clear();
+        self.autofix_stats = None;
+        self.bursts.clear();
+        self.autofixing = false;
         self.status = VoiceStatus::Ready;
         self.sync_advanced_fields();
         self.mark_recent_dirty();
@@ -555,6 +589,8 @@ impl VoiceTab {
                 self.pronounce = project.terms.pronounce.clone();
                 self.project = Some(project);
                 self.history = History::default();
+                self.autofix_changes.clear();
+                self.autofix_stats = None;
                 self.rebuild_timeline();
                 self.sync_advanced_fields();
                 self.status = VoiceStatus::Ready;
@@ -626,6 +662,7 @@ impl VoiceTab {
         self.timeline_in_player = false;
         self.project = Some(project);
         self.refresh_diff();
+        self.refresh_bursts();
     }
 
     fn refresh_diff(&mut self) {
@@ -945,12 +982,206 @@ impl VoiceTab {
         }
     }
 
+    /// The burst words of the open project. Cheap: the mel front end runs on the CPU.
+    pub fn refresh_bursts(&mut self) {
+        self.bursts = match &self.project {
+            Some(project) => autofix::detect_project(project, &self.deps.projects_dir),
+            None => Vec::new(),
+        };
+    }
+
+    /// The waveform marks of the burst words.
+    pub fn burst_marks(&self) -> Vec<(usize, crate::waveform::Mark)> {
+        self.bursts.iter().map(|b| (b.index, crate::waveform::Mark::Burst)).collect()
+    }
+
+    /// Fix every flagged word of the open project.
+    pub fn fix_all_bursts(
+        &mut self,
+        engine: &mut EngineService,
+        settings: &Settings,
+        store: Arc<dyn TokenStore>,
+        force_cpu: bool,
+    ) {
+        let Some(project) = self.project.clone() else {
+            self.notice = Some(crate::i18n::tr!("Generate first.", "Önce üretin.").into());
+            return;
+        };
+        let targets = Target::for_flags(&project, &self.bursts);
+        if targets.is_empty() {
+            self.notice = Some(crate::i18n::tr!("No burst word on this take.", "Bu çekimde patlamalı sözcük yok.").into());
+            return;
+        }
+        self.start_autofix(engine, settings, store, force_cpu, targets);
+    }
+
+    /// Fix one timeline word with the burst loop. The word menu uses this.
+    pub fn fix_burst_word(
+        &mut self,
+        engine: &mut EngineService,
+        settings: &Settings,
+        store: Arc<dyn TokenStore>,
+        force_cpu: bool,
+        index: usize,
+    ) {
+        let Some(project) = self.project.clone() else { return };
+        let Some(target) = Target::for_timeline(&project, index) else {
+            self.notice = Some(crate::i18n::tr!("Click a word in the timeline first.", "Önce zaman çizelgesinde bir sözcüğe tıklayın.").into());
+            return;
+        };
+        self.start_autofix(engine, settings, store, force_cpu, vec![target]);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn start_autofix(
+        &mut self,
+        engine: &mut EngineService,
+        settings: &Settings,
+        store: Arc<dyn TokenStore>,
+        force_cpu: bool,
+        targets: Vec<Target>,
+    ) {
+        let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
+            self.notice = Some(crate::i18n::tr!(
+                "The voice engine is not ready. Try again in a moment.",
+                "Ses motoru hazır değil. Birazdan tekrar deneyin."
+            ).into());
+            return;
+        };
+        let Some(project) = self.project.clone() else { return };
+        let wanted = jeuvoice_core::preset::canonical_preset_name(&project.preset);
+        let Some(preset) = self.presets.iter().find(|p| p.name == wanted).cloned().or_else(|| {
+            self.presets.iter().find(|p| p.name == self.preset_name).cloned()
+        }) else {
+            self.status = VoiceStatus::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
+            return;
+        };
+        let preset_dir = self.deps.presets_dir.join(&preset.name);
+        let ref_audio = preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        let ref_prompt = preset.ref_prompt.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        let mut project = project;
+        if let Err(e) = self.read_advanced(&mut project) {
+            self.notice = Some(e);
+            return;
+        }
+        self.project = Some(project.clone());
+        self.save_project_async();
+        let transcriber = self.deps.transcriber.clone();
+        let projects_dir = self.deps.projects_dir.clone();
+        let language = settings.whisper_language.clone();
+        let use_gpu = settings.use_gpu && !force_cpu;
+        let worker_settings = settings.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.autofix_cancel = cancel.clone();
+        self.autofix_job = None;
+        self.autofix_stats = None;
+        self.autofixing = true;
+        self.fix_word = None;
+        self.active_para = targets.first().map(|t| t.para);
+        self.status = VoiceStatus::Working(crate::i18n::tr!("Fixing the bursts…", "Patlamalar düzeltiliyor…").into());
+        let (events_tx, wake) = (self.events_tx.clone(), self.waker.clone());
+        let say = move |e: AutofixEvent| {
+            let event = match e {
+                AutofixEvent::Progress(m) => VoiceEvent::Progress(m),
+                AutofixEvent::Job(job) => VoiceEvent::Job(job),
+                AutofixEvent::Done { project, changes, stats, stopped } => {
+                    VoiceEvent::AutofixDone { project, changes, stats, stopped }
+                }
+                AutofixEvent::Failed(e) => VoiceEvent::Failed(e),
+            };
+            let _ = events_tx.send(event);
+            wake();
+        };
+        std::thread::spawn(move || {
+            autofix::run(
+                api,
+                transcriber,
+                preset,
+                store,
+                worker_settings,
+                ref_audio,
+                ref_prompt,
+                project,
+                projects_dir,
+                language,
+                use_gpu,
+                targets,
+                cancel,
+                say,
+            );
+        });
+    }
+
+    /// Stop the autofix run at the next safe point and the engine job in hand.
+    pub fn cancel_autofix(&mut self, engine: &mut EngineService) {
+        if !self.autofixing {
+            return;
+        }
+        self.autofix_cancel.store(true, Ordering::SeqCst);
+        if let Some(job) = &self.autofix_job
+            && let Some(api) = self.engine_api.clone().or_else(|| engine.api())
+        {
+            let _ = api.cancel(job);
+        }
+        self.status = VoiceStatus::Working(crate::i18n::tr!("Stopping the fix…", "Düzeltme durduruluyor…").into());
+    }
+
+    /// Put back the paragraph take from before change `i`.
+    pub fn revert_burst(&mut self, i: usize) {
+        let Some(change) = self.autofix_changes.get(i).cloned() else { return };
+        let Some(mut project) = self.project.clone() else { return };
+        let Some(para_no) = project.paragraphs.iter().position(|p| p.index == change.para) else { return };
+        let Some(take_no) = project.paragraphs[para_no].takes.iter().position(|t| t.id == change.before_take) else { return };
+        self.history.push(project.clone());
+        {
+            let para = &mut project.paragraphs[para_no];
+            para.base_take = take_no;
+            para.words = change.before_words.clone();
+            para.splices.clear();
+        }
+        self.project = Some(project);
+        self.autofix_changes.remove(i);
+        self.rebuild_timeline();
+        self.save_project_async();
+        self.status = VoiceStatus::Ready;
+        let word = change.word.clone();
+        self.notice = Some(crate::i18n::trf!("Put the word {word} back.", "{word} sözcüğü geri kondu."));
+    }
+
+    /// Play the take before or after change `i`, starting at the changed word.
+    pub fn play_burst_ab(&mut self, i: usize, before: bool, player: &mut SharedPlayer) {
+        let Some(change) = self.autofix_changes.get(i).cloned() else { return };
+        let Some(project) = &self.project else { return };
+        let Some(para) = project.paragraphs.iter().find(|p| p.index == change.para) else { return };
+        let take_id = if before { change.before_take } else { change.after_take };
+        let Some(take) = para.takes.iter().find(|t| t.id == take_id) else { return };
+        let path = self.deps.projects_dir.join(&project.name).join(TAKE_PREFIX).join(&take.file);
+        let Ok(audio) = audio::decode(&path) else {
+            self.notice = Some(crate::i18n::tr!("The take could not be played.", "Çekim çalınamadı.").into());
+            return;
+        };
+        let (start, end) = if before {
+            change.before_words.get(change.before_local).map(|w| (w.start, w.end)).unwrap_or((change.start, change.end))
+        } else {
+            (change.start, change.end)
+        };
+        let rate = audio.rate as f64;
+        let a = (((start - 0.25).max(0.0)) * rate) as usize;
+        let b = (((end + 0.25) * rate) as usize).min(audio.samples.len());
+        let samples = audio.samples[a.min(b)..b].to_vec();
+        self.timeline_in_player = false;
+        player.load(PlayerOwner::Voice, Audio { samples, rate: audio.rate });
+        if let Some(pb) = player.player(PlayerOwner::Voice) {
+            pb.seek(0.0);
+            pb.play();
+        }
+    }
+
     /// The inpaint plan of timeline word `i`: the span words, the frame span and the take WAV.
     ///
     /// The plan fails in plain words when the timeline has no take or no word times, so the
     /// caller can fall back to the paragraph retake.
-    pub fn inpaint_plan(&self, i: usize) -> Result<InpaintPlan, String> {
-        let project = self.project.as_ref().ok_or_else(|| crate::i18n::tr!("Open a project first.", "Önce bir proje açın.").to_string())?;
+    pub fn inpaint_plan(&self, i: usize) -> Result<InpaintPlan, String> {        let project = self.project.as_ref().ok_or_else(|| crate::i18n::tr!("Open a project first.", "Önce bir proje açın.").to_string())?;
         let (para_no, local) = para_word_at(project, i).ok_or_else(|| {
             crate::i18n::tr!("Click a word in the timeline first.", "Önce zaman çizelgesinde bir sözcüğe tıklayın.").to_string()
         })?;
@@ -1492,6 +1723,8 @@ impl VoiceTab {
                     self.status = VoiceStatus::Ready;
                     self.sync_advanced_fields();
                     self.save_project_async();
+                    // The settings switch decides in `App::poll` whether the run starts.
+                    self.pending_autofix = true;
                 }
                 VoiceEvent::TakesDone { takes, stretch, full } => {
                     let mut project = match self.project.clone() {
@@ -1527,7 +1760,11 @@ impl VoiceTab {
                         self.stretch = Some(session);
                     }
                 }
-                VoiceEvent::Failed(e) => self.status = VoiceStatus::Failed(e),
+                VoiceEvent::Failed(e) => {
+                    self.status = VoiceStatus::Failed(e);
+                    self.autofixing = false;
+                    self.autofix_job = None;
+                }
                 VoiceEvent::Stopped => {
                     self.status = VoiceStatus::Ready;
                     self.notice = Some(
@@ -1542,6 +1779,39 @@ impl VoiceTab {
                     self.notice = Some(n);
                     // A save worker says "Saved …" after the file lands: read the list again.
                     self.mark_recent_dirty();
+                }
+                VoiceEvent::Job(job) => {
+                    if self.autofixing {
+                        self.autofix_job = Some(job);
+                    }
+                }
+                VoiceEvent::AutofixDone { project, changes, stats, stopped } => {
+                    self.project = Some(project);
+                    self.rebuild_timeline();
+                    self.autofix_changes.extend(changes);
+                    let kept = stats.kept;
+                    let words = stats.words;
+                    let seconds = stats.seconds;
+                    self.autofix_stats = Some(stats);
+                    self.autofixing = false;
+                    self.autofix_job = None;
+                    self.autofix_cancel = Arc::new(AtomicBool::new(false));
+                    self.status = VoiceStatus::Ready;
+                    self.notice = Some(if stopped {
+                        crate::i18n::tr!(
+                            "The burst fix stopped. The words fixed before the stop stay.",
+                            "Patlama düzeltmesi durdu. Durmadan önce düzeltilen sözcükler korundu."
+                        )
+                        .into()
+                    } else if kept == 0 {
+                        crate::i18n::tr!("No burst fix was better. The take stays as it was.", "Hiçbir patlama düzeltmesi daha iyi değildi. Çekim olduğu gibi kaldı.").into()
+                    } else {
+                        crate::i18n::trf!(
+                            "Fixed {kept} of {words} words in {seconds:.1} s.",
+                            "{words} sözcüğün {kept} tanesi {seconds:.1} sn'de düzeltildi."
+                        )
+                    });
+                    self.save_project_async();
                 }
             }
         }
@@ -2277,12 +2547,12 @@ pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration)
 }
 
 /// The samples of a part WAV the engine wrote, or `None` when the file does not read.
-fn read_part(path: &str) -> Option<Vec<f32>> {
+pub(crate) fn read_part(path: &str) -> Option<Vec<f32>> {
     let mut reader = hound::WavReader::open(path).ok()?;
     Some(reader.samples::<i16>().filter_map(|s| s.ok()).map(|s| s as f32 / i16::MAX as f32).collect())
 }
 
-fn write_wav_16(path: &Path, audio: &Audio) -> std::io::Result<()> {
+pub(crate) fn write_wav_16(path: &Path, audio: &Audio) -> std::io::Result<()> {
     let spec = hound::WavSpec {
         channels: 1,
         sample_rate: audio.rate,

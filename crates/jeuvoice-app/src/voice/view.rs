@@ -331,7 +331,7 @@ fn main_column(s: &App) -> El {
             main = main.child(script_field(s));
         }
     }
-    main = main.child(text(status_text(&v.status)).key("voice-status").font(type_::BODY).color(status_color(&v.status)).wrap());
+    main = main.child(status_row(s));
     if let Some(stats) = &v.render_stats {
         main = main.child(
             text(crate::voice::state::render_time_text(stats)).key("voice-render-time").font(type_::BODY).color(t.text_secondary).wrap(),
@@ -347,6 +347,7 @@ fn main_column(s: &App) -> El {
         main = main.child(fix_panel(s));
     }
     main = main.child(advanced_block(s));
+    main = main.child(burst_extra(s));
     main = main.child(pronunciation_panel(s));
     if let Some(n) = &v.notice {
         main = main.child(text(crate::core_text::message(n)).key("voice-notice").font(type_::LABEL).color(t.text_secondary).wrap());
@@ -397,6 +398,16 @@ fn fix_panel(s: &App) -> El {
                     let cpu = false;
                     let (engine, voice) = (&mut s.transcribe, &mut s.voice);
                     voice.redo_word(engine.engine_mut(), &settings, store, cpu)
+                }))
+                .child(button("voice-fix-burst", tr!("Fix", "Düzelt"), !s.voices.is_busy(), {
+                    let index = fix.index;
+                    move |s, _| {
+                        let store = s.token_store();
+                        let settings = s.settings.clone();
+                        let cpu = false;
+                        let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+                        voice.fix_burst_word(engine.engine_mut(), &settings, store, cpu, index)
+                    }
                 }))
                 .child(button("voice-fix-cancel", tr!("Cancel", "İptal"), true, |s, _| s.voice.cancel_fix())),
         )
@@ -612,6 +623,7 @@ fn advanced_block(s: &App) -> El {
             |s| &mut s.voice.adv_para_pause,
         ))
         .child(tr_rule_switch(s.voice.adv_tr_rule))
+        .child(auto_fix_switch(s.settings.voice_auto_fix))
         .child(adv_text(s, "voice-en", tr!("English terms (,)", "İngilizce terimler (,)"), |s| &s.voice.adv_en, |s| &mut s.voice.adv_en))
         .child(adv_text(s, "voice-quote", tr!("Quote terms (,)", "Tırnaklı terimler (,)"), |s| &s.voice.adv_quote, |s| &mut s.voice.adv_quote))
         .child(adv_text(s, "voice-respell", tr!("Respell OLD=NEW (,)", "Okunuş ESKİ=YENİ (,)"), |s| &s.voice.adv_respell, |s| &mut s.voice.adv_respell))
@@ -713,18 +725,115 @@ fn script_field(s: &App) -> El {
 fn wave_card(s: &App, tl: &VoiceTimeline) -> El {
     let t = crate::style::theme();
     let card = col().w_full().padding(space::S2).radius(12.0).fill(t.card).gap(space::S2);
+    let mut word_marks = marks(&s.voice.diff, &tl.words);
+    word_marks.extend(s.voice.burst_marks());
     card.child(waveform(
         "voice-wave",
         &s.voice.view,
         &tl.peaks,
         &tl.words,
-        &marks(&s.voice.diff, &tl.words),
+        &word_marks,
         tl.duration,
         |s: &mut App| &mut s.voice.view,
         |s: &mut App, i| s.voice.select_word(i),
         |s: &mut App, i| s.voice.fix_word(i),
         None,
     ))
+}
+
+/// The status line, with the burst fix button and Cancel in the same row.
+fn status_row(s: &App) -> El {
+    let v = &s.voice;
+    let status = text(status_text(&v.status)).key("voice-status").font(type_::BODY).color(status_color(&v.status)).wrap().grow(1.0).min_w(0.0);
+    let mut row_el = row().w_full().center_y().gap(space::S2).flex_wrap().child(status);
+    if v.timeline.is_some() {
+        let n = v.bursts.len();
+        let label = trf!("Fix bursts ({n})", "Patlamaları düzelt ({n})");
+        row_el = row_el.child(button("voice-autofix-all", &label, n > 0 && !s.voices.is_busy(), |s, _| {
+            let store = s.token_store();
+            let settings = s.settings.clone();
+            let cpu = false;
+            let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+            voice.fix_all_bursts(engine.engine_mut(), &settings, store, cpu)
+        }));
+    }
+    if v.autofixing {
+        row_el = row_el.child(button("voice-autofix-cancel", tr!("Cancel", "İptal"), true, |s, _| {
+            let engine = &mut s.transcribe;
+            s.voice.cancel_autofix(engine.engine_mut());
+        }));
+    }
+    row_el
+}
+
+/// The burst run result and the changed words. Empty until a run changes something, so the tab
+/// keeps its layout otherwise.
+fn burst_extra(s: &App) -> El {
+    let t = crate::style::theme();
+    let v = &s.voice;
+    let mut block = col().w_full().gap(space::S1);
+    if let Some(stats) = &v.autofix_stats {
+        let (kept, words, secs, mean) = (stats.kept, stats.words, stats.seconds, stats.per_word_mean());
+        block = block.child(
+            text(trf!(
+                "Burst fix: {kept} kept, {words} tried, {secs:.1} s ({mean:.1} s per word).",
+                "Patlama düzeltmesi: {kept} tutuldu, {words} denendi, {secs:.1} sn (sözcük başına {mean:.1} sn)."
+            ))
+            .key("voice-autofix-stats")
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .wrap(),
+        );
+    }
+    for (i, ch) in v.autofix_changes.iter().enumerate() {
+        let word = ch.word.clone();
+        let (old, new) = (ch.old_p, ch.new_p);
+        let scores = trf!("{word} ({old:.2} → {new:.2})", "{word} ({old:.2} → {new:.2})");
+        block = block.child(
+            row()
+                .w_full()
+                .center_y()
+                .gap(space::S2)
+                .flex_wrap()
+                .child(text(scores).key(format!("voice-autofix-change-{i}")).font(type_::LABEL).color(t.text))
+                .child(button(&format!("voice-autofix-before-{i}"), tr!("Before", "Önce"), true, move |s, _| {
+                    let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+                    voice.play_burst_ab(i, true, transcribe.player_mut())
+                }))
+                .child(button(&format!("voice-autofix-after-{i}"), tr!("After", "Sonra"), true, move |s, _| {
+                    let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+                    voice.play_burst_ab(i, false, transcribe.player_mut())
+                }))
+                .child(button(&format!("voice-autofix-revert-{i}"), tr!("Revert", "Geri al"), true, move |s, _| {
+                    s.voice.revert_burst(i)
+                })),
+        );
+    }
+    block
+}
+
+/// The "Fix bursts after render" switch. Off by default and saved with the settings.
+fn auto_fix_switch(on: bool) -> El {
+    let t = crate::style::theme();
+    let knob = el().w(18.0).h(18.0).radius(9.0).fill(t.text);
+    let track = el()
+        .key("voice-auto-fix")
+        .role("switch")
+        .checked(on)
+        .label(tr!("Fix bursts after render", "Render sonrası otomatik düzelt"))
+        .focusable(true)
+        .w(44.0)
+        .h(24.0)
+        .padding(3.0)
+        .radius(12.0)
+        .fill(if on { crate::style::palette().accent } else { t.control_track })
+        .hover(if on { crate::style::palette().accent.mix(rune::Color::WHITE, 0.14) } else { crate::style::hover_fill() });
+    let track = if on { track.justify_end() } else { track.justify_start() };
+    row()
+        .center_y()
+        .gap(space::S2)
+        .child(track.cursor(rune::Cursor::Pointer).on_press(move |s: &mut App| s.set_voice_auto_fix(!on)).child(knob))
+        .child(text(tr!("Fix bursts after render", "Render sonrası otomatik düzelt")).key("voice-auto-fix-label").font(type_::LABEL).color(t.text_secondary))
 }
 
 fn status_text(status: &VoiceStatus) -> String {
