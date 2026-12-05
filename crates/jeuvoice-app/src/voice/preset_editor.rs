@@ -657,7 +657,7 @@ mod tests {
             vec![(
                 "k2-fsa/OmniVoice".to_string(),
                 Some(dir.to_string_lossy().into_owned()),
-                jeuvoice_core::preset::DEFAULT_ADAPTER_SCALE,
+                jeuvoice_core::preset::BURST1_ADAPTER_SCALE,
                 "auto".to_string()
             )],
             "the editor loads at the strength of the preset it starts from"
