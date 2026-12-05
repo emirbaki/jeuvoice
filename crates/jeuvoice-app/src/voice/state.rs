@@ -19,7 +19,7 @@ use jeuvoice_core::script_diff::{DiffOp, script_diff, script_word_for};
 use jeuvoice_core::splice::{plan_splice, timeline};
 use jeuvoice_core::subtitles::to_srt;
 use jeuvoice_core::transcript::{Transcript, Word, word_stretch};
-use jeuvoice_omnivoice::inpaint::{PAD_S, TimedWord, pick_span, take_frames};
+use jeuvoice_omnivoice::inpaint::{CONTEXT_S, PAD_S, TimedWord, context_window, pick_span, take_frames};
 use jeuvoice_omnivoice::join::join_parts;
 use jeuvoice_omnivoice::token_file;
 use crate::services::engine_api::{EngineApi, InpaintSpec, JobId};
@@ -169,7 +169,13 @@ enum VoiceEvent {
     /// The engine job the autofix loop waits for, so Cancel can stop it.
     Job(JobId),
     /// One autofix run ended. The project carries the new takes.
-    AutofixDone { project: Project, changes: Vec<BurstChange>, stats: AutofixStats, stopped: bool },
+    AutofixDone {
+        project: Project,
+        changes: Vec<BurstChange>,
+        picks: Vec<crate::voice::autofix::BurstPick>,
+        stats: AutofixStats,
+        stopped: bool,
+    },
 }
 
 struct VoiceDone {
@@ -215,6 +221,19 @@ impl StretchSession {
     }
 }
 
+/// The burst picker: the candidate takes of every flagged word, one word in focus.
+pub struct BurstWalk {
+    pub picks: Vec<crate::voice::autofix::BurstPick>,
+    pub step: usize,
+}
+
+impl BurstWalk {
+    /// The word the picker shows now.
+    pub fn current(&self) -> Option<&crate::voice::autofix::BurstPick> {
+        self.picks.get(self.step)
+    }
+}
+
 /// One word to render again on the inpaint path, with the audio it comes from.
 ///
 /// The take keeps its parts (`take_parts`), so the fix renders one part again from that part's
@@ -245,6 +264,10 @@ pub struct InpaintPlan {
     pub parts: Option<(TakeParts, usize)>,
     /// The pause the render put between the parts, for the rebuild.
     pub pause: f64,
+    /// The short context around the span. `None` reads the whole part.
+    pub window: Option<(usize, usize)>,
+    /// The part wave the windowed result is spliced into.
+    pub part_samples: Vec<f32>,
 }
 
 /// What the Voice tab runs on.
@@ -320,6 +343,10 @@ pub struct VoiceTab {
     pub autofix_changes: Vec<BurstChange>,
     /// The last autofix timing, for the line under the status.
     pub autofix_stats: Option<AutofixStats>,
+    /// The burst picker session: the candidate takes of the flagged words.
+    pub burst_walk: Option<BurstWalk>,
+    /// The next picker result adds to the current word instead of replacing the session.
+    pub burst_merge: bool,
     /// True while an autofix run works. The Cancel button shows then.
     pub autofixing: bool,
     /// The engine job in hand, for Cancel.
@@ -394,6 +421,8 @@ impl VoiceTab {
             bursts: Vec::new(),
             autofix_changes: Vec::new(),
             autofix_stats: None,
+            burst_walk: None,
+            burst_merge: false,
             autofixing: false,
             autofix_job: None,
             autofix_cancel: Arc::new(AtomicBool::new(false)),
@@ -841,6 +870,7 @@ impl VoiceTab {
             self.rebuild_timeline();
             self.save_project_async();
             self.status = VoiceStatus::Ready;
+            self.burst_after_use(take_id);
             return;
         }
         let Some(region) = self.retake_regions.iter().find(|&&(p, _)| p == para_idx).map(|&(_, r)| r) else {
@@ -869,6 +899,55 @@ impl VoiceTab {
         self.rebuild_timeline();
         self.save_project_async();
         self.status = VoiceStatus::Ready;
+    }
+
+    /// After a burst take is used: record the change for A/B and move to the next word.
+    fn burst_after_use(&mut self, take_id: u32) {
+        let Some(pick) = self.burst_walk.as_ref().and_then(|w| w.current()).cloned() else { return };
+        let local = self
+            .project
+            .as_ref()
+            .and_then(|p| p.paragraphs.iter().find(|p| p.index == pick.para))
+            .map(|p| p.takes.iter().find(|t| t.id == take_id))
+            .and_then(|t| {
+                let key = autofix::norm(&pick.word);
+                t.as_ref().and_then(|take| {
+                    let mut seen = 0;
+                    for (i, w) in take.words.iter().enumerate() {
+                        if autofix::norm(&w.text) == key {
+                            if seen == pick.occurrence {
+                                return Some((i, w.start, w.end));
+                            }
+                            seen += 1;
+                        }
+                    }
+                    None
+                })
+            });
+        let Some((new_local, start, end)) = local else {
+            self.burst_advance();
+            return;
+        };
+        let new_p = pick.score(take_id).unwrap_or(pick.old_p);
+        self.autofix_changes.push(BurstChange {
+            para: pick.para,
+            local: new_local,
+            before_local: pick.local,
+            word: pick.word.clone(),
+            before_take: pick.before_take,
+            after_take: take_id,
+            before_words: pick.before_words.clone(),
+            old_p: pick.old_p,
+            new_p,
+            start,
+            end,
+        });
+        let word = pick.word.clone();
+        self.notice = Some(crate::i18n::trf!(
+            "Took the {new_p:.2} take for {word}.",
+            "{word} için {new_p:.2} çekimi kullanıldı."
+        ));
+        self.burst_advance();
     }
 
     /// Open the "say it as" field for timeline word `i`. The field shows the script
@@ -1012,7 +1091,9 @@ impl VoiceTab {
             self.notice = Some(crate::i18n::tr!("No burst word on this take.", "Bu çekimde patlamalı sözcük yok.").into());
             return;
         }
-        self.start_autofix(engine, settings, store, force_cpu, targets);
+        self.burst_walk = None;
+        self.burst_merge = false;
+        self.start_autofix(engine, settings, store, force_cpu, targets, true, autofix::CANDIDATE_SEEDS);
     }
 
     /// Fix one timeline word with the burst loop. The word menu uses this.
@@ -1029,7 +1110,115 @@ impl VoiceTab {
             self.notice = Some(crate::i18n::tr!("Click a word in the timeline first.", "Önce zaman çizelgesinde bir sözcüğe tıklayın.").into());
             return;
         };
-        self.start_autofix(engine, settings, store, force_cpu, vec![target]);
+        self.burst_walk = None;
+        self.burst_merge = false;
+        self.start_autofix(engine, settings, store, force_cpu, vec![target], true, autofix::CANDIDATE_SEEDS);
+    }
+
+    /// The automatic mode: fix every flagged word that passes the strong rule.
+    pub fn auto_fix_bursts(
+        &mut self,
+        engine: &mut EngineService,
+        settings: &Settings,
+        store: Arc<dyn TokenStore>,
+        force_cpu: bool,
+    ) {
+        let Some(project) = self.project.clone() else { return };
+        let targets = Target::for_flags(&project, &self.bursts);
+        if targets.is_empty() {
+            return;
+        }
+        self.burst_walk = None;
+        self.burst_merge = false;
+        self.start_autofix(engine, settings, store, force_cpu, targets, false, autofix::CANDIDATE_SEEDS);
+    }
+
+    /// The burst picker: the word in focus.
+    pub fn burst_current(&self) -> Option<&crate::voice::autofix::BurstPick> {
+        self.burst_walk.as_ref().and_then(|w| w.current())
+    }
+
+    /// Put the picker on its current word and pick the best take.
+    fn show_burst_step(&mut self) {
+        let Some((step, count, pick)) = self
+            .burst_walk
+            .as_ref()
+            .and_then(|w| w.current().map(|p| (w.step, w.picks.len(), p.clone())))
+        else {
+            self.burst_walk = None;
+            return;
+        };
+        self.active_para = Some(pick.para);
+        self.picked_take = pick.best();
+        self.full_take = Some(pick.para);
+        self.status = VoiceStatus::Ready;
+        let (n, word) = (step + 1, pick.word.clone());
+        self.notice = Some(crate::i18n::trf!(
+            "Burst {n} of {count}: {word}. The takes are scored; listen and pick one.",
+            "Patlama {n}/{count}: {word}. Çekimler puanlandı; dinleyip birini seçin."
+        ));
+    }
+
+    /// Apply the picked take of the current burst word, then move to the next word.
+    pub fn burst_use(&mut self) {
+        if self.picked_take.is_none() {
+            self.notice = Some(crate::i18n::tr!("Pick a take first.", "Önce bir çekim seçin.").into());
+            return;
+        }
+        self.use_take();
+    }
+
+    /// Leave the current burst word as it is and move to the next one.
+    pub fn burst_skip(&mut self) {
+        self.burst_advance();
+    }
+
+    /// Leave the picker. The takes stay in the project.
+    pub fn burst_close(&mut self) {
+        self.burst_walk = None;
+        self.full_take = None;
+        self.picked_take = None;
+        self.refresh_bursts();
+    }
+
+    fn burst_advance(&mut self) {
+        let Some(walk) = self.burst_walk.as_mut() else { return };
+        walk.step += 1;
+        if walk.step >= walk.picks.len() {
+            self.burst_walk = None;
+            self.full_take = None;
+            self.picked_take = None;
+            self.refresh_bursts();
+            self.notice = Some(crate::i18n::tr!("The burst words are done.", "Patlama sözcükleri bitti.").into());
+        } else {
+            self.show_burst_step();
+        }
+    }
+
+    /// Three more takes for the word in focus.
+    pub fn burst_try_more(
+        &mut self,
+        engine: &mut EngineService,
+        settings: &Settings,
+        store: Arc<dyn TokenStore>,
+        force_cpu: bool,
+    ) {
+        let Some((pick, group)) = self.burst_walk.as_ref().and_then(|w| {
+            w.current().map(|p| (p.clone(), w.picks.get(w.step).map(|p| p.scores.len() / 3).unwrap_or(0)))
+        }) else {
+            return;
+        };
+        let Some(project) = self.project.clone() else { return };
+        let index = timeline_index(&project, pick.para, pick.local);
+        let Some(target) = index.and_then(|i| Target::for_timeline(&project, i)) else { return };
+        self.burst_merge = true;
+        self.start_autofix(engine, settings, store, force_cpu, vec![target], true, autofix::more_seeds(group));
+    }
+
+    /// The current word in focus, for the panel.
+    pub fn burst_heading(&self) -> Option<(usize, usize, crate::voice::autofix::BurstPick)> {
+        let walk = self.burst_walk.as_ref()?;
+        walk.current().map(|p| (walk.step + 1, walk.picks.len(), p.clone()))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1040,6 +1229,8 @@ impl VoiceTab {
         store: Arc<dyn TokenStore>,
         force_cpu: bool,
         targets: Vec<Target>,
+        pick: bool,
+        seeds: [u64; 3],
     ) {
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
             self.notice = Some(crate::i18n::tr!(
@@ -1077,15 +1268,24 @@ impl VoiceTab {
         self.autofix_stats = None;
         self.autofixing = true;
         self.fix_word = None;
+        self.picked_take = None;
+        self.full_take = None;
         self.active_para = targets.first().map(|t| t.para);
-        self.status = VoiceStatus::Working(crate::i18n::tr!("Fixing the bursts…", "Patlamalar düzeltiliyor…").into());
+        self.status = VoiceStatus::Working(
+            if pick {
+                crate::i18n::tr!("Rendering three burst takes…", "Üç patlama çekimi üretiliyor…")
+            } else {
+                crate::i18n::tr!("Fixing the bursts…", "Patlamalar düzeltiliyor…")
+            }
+            .into(),
+        );
         let (events_tx, wake) = (self.events_tx.clone(), self.waker.clone());
         let say = move |e: AutofixEvent| {
             let event = match e {
                 AutofixEvent::Progress(m) => VoiceEvent::Progress(m),
                 AutofixEvent::Job(job) => VoiceEvent::Job(job),
-                AutofixEvent::Done { project, changes, stats, stopped } => {
-                    VoiceEvent::AutofixDone { project, changes, stats, stopped }
+                AutofixEvent::Done { project, changes, picks, stats, stopped } => {
+                    VoiceEvent::AutofixDone { project, changes, picks, stats, stopped }
                 }
                 AutofixEvent::Failed(e) => VoiceEvent::Failed(e),
             };
@@ -1106,6 +1306,8 @@ impl VoiceTab {
                 language,
                 use_gpu,
                 targets,
+                seeds,
+                pick,
                 cancel,
                 say,
             );
@@ -1237,6 +1439,10 @@ impl VoiceTab {
                 && let Some(pick) = pick_span(&part_words, clicked, known.len, PAD_S)
             {
                 let part = &parts.parts[at];
+                let window = context_window(&part_words, pick.frames.clone(), known.len, PAD_S, CONTEXT_S);
+                let span_part = &parts.parts[at];
+                let a = span_part.offset.min(audio.samples.len());
+                let b = (span_part.offset + span_part.samples).min(audio.samples.len());
                 return Ok(InpaintPlan {
                     para: para_no,
                     take: path,
@@ -1250,6 +1456,8 @@ impl VoiceTab {
                     tokens: Some(tokens),
                     parts: Some((parts, at)),
                     pause,
+                    window: Some((window.start, window.end)),
+                    part_samples: audio.samples[a..b].to_vec(),
                 });
             }
         }
@@ -1287,6 +1495,8 @@ impl VoiceTab {
             tokens: None,
             parts: None,
             pause,
+            window: None,
+            part_samples: Vec::new(),
         })
     }
 
@@ -1785,7 +1995,7 @@ impl VoiceTab {
                         self.autofix_job = Some(job);
                     }
                 }
-                VoiceEvent::AutofixDone { project, changes, stats, stopped } => {
+                VoiceEvent::AutofixDone { project, changes, picks, stats, stopped } => {
                     self.project = Some(project);
                     self.rebuild_timeline();
                     self.autofix_changes.extend(changes);
@@ -1797,20 +2007,51 @@ impl VoiceTab {
                     self.autofix_job = None;
                     self.autofix_cancel = Arc::new(AtomicBool::new(false));
                     self.status = VoiceStatus::Ready;
-                    self.notice = Some(if stopped {
-                        crate::i18n::tr!(
-                            "The burst fix stopped. The words fixed before the stop stay.",
-                            "Patlama düzeltmesi durdu. Durmadan önce düzeltilen sözcükler korundu."
-                        )
-                        .into()
-                    } else if kept == 0 {
-                        crate::i18n::tr!("No burst fix was better. The take stays as it was.", "Hiçbir patlama düzeltmesi daha iyi değildi. Çekim olduğu gibi kaldı.").into()
+                    if !picks.is_empty() {
+                        // The picker: show the first word, the extra takes add to its scores.
+                        if self.burst_merge
+                            && let Some(walk) = self.burst_walk.as_mut()
+                            && let Some(first) = picks.first()
+                            && let Some(cur) = walk.current().cloned()
+                            && cur.para == first.para
+                            && cur.word == first.word
+                        {
+                            if let Some(step) = walk.picks.get_mut(walk.step) {
+                                step.scores.extend(first.scores.iter().copied());
+                                step.old_p = cur.old_p;
+                            }
+                        } else {
+                            self.burst_walk = Some(BurstWalk { picks: picks.clone(), step: 0 });
+                        }
+                        self.burst_merge = false;
+                        self.show_burst_step();
+                        self.notice = Some(if stopped {
+                            crate::i18n::tr!("The burst takes stopped. The finished takes stay.", "Patlama çekimleri durdu. Tamamlanan çekimler korundu.").into()
+                        } else {
+                            let n = self.burst_walk.as_ref().map(|w| w.picks.len()).unwrap_or(picks.len());
+                            crate::i18n::trf!("{n} burst words have takes. Listen and pick one.", "{n} patlamalı sözcük için çekim var. Dinleyip birini seçin.")
+                        });
                     } else {
-                        crate::i18n::trf!(
-                            "Fixed {kept} of {words} words in {seconds:.1} s.",
-                            "{words} sözcüğün {kept} tanesi {seconds:.1} sn'de düzeltildi."
-                        )
-                    });
+                        self.notice = Some(if stopped {
+                            crate::i18n::tr!(
+                                "The burst fix stopped. The words fixed before the stop stay.",
+                                "Patlama düzeltmesi durdu. Durmadan önce düzeltilen sözcükler korundu."
+                            )
+                            .into()
+                        } else if kept == 0 {
+                            crate::i18n::tr!(
+                                "No burst fix passed the strong rule. The words stay flagged.",
+                                "Hiçbir patlama düzeltmesi güçlü kuralı geçmedi. Sözcükler işaretli kalır."
+                            )
+                            .into()
+                        } else {
+                            crate::i18n::trf!(
+                                "Fixed {kept} of {words} words in {seconds:.1} s.",
+                                "{words} sözcüğün {kept} tanesi {seconds:.1} sn'de düzeltildi."
+                            )
+                        });
+                        self.refresh_bursts();
+                    }
                     self.save_project_async();
                 }
             }
@@ -1879,6 +2120,18 @@ fn script_word_at(project: &Project, mut i: usize) -> Option<String> {
 }
 
 /// The paragraph and the word inside it for timeline word `i`, like [`script_word_at`].
+/// The timeline index of word `local` of paragraph `para`.
+fn timeline_index(project: &Project, para: usize, local: usize) -> Option<usize> {
+    let mut i = 0;
+    for p in &project.paragraphs {
+        if p.index == para {
+            return (local < p.words.len()).then_some(i + local);
+        }
+        i += p.words.len();
+    }
+    None
+}
+
 fn para_word_at(project: &Project, mut i: usize) -> Option<(usize, usize)> {
     for para in &project.paragraphs {
         if i < para.words.len() {
@@ -2374,6 +2627,8 @@ fn run_inpaint_takes(
             text: plan.text.clone(),
             language: plan.language.clone(),
             part_index: Some(plan.part_index),
+            window: plan.window,
+            part_samples: plan.part_samples.clone(),
         };
         say(VoiceEvent::Progress(crate::i18n::trf!("Take {take_id}…", "Çekim {take_id}…")));
         let job = match api.inpaint(&req, &spec) {

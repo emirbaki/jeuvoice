@@ -233,6 +233,22 @@ fn takes_list(s: &App) -> El {
     if takes.is_empty() {
         return list.child(text(tr!("No takes yet.", "Henüz çekim yok.")).font(type_::LABEL).color(t.text_secondary));
     }
+    // The burst picker lists the candidate takes of the word in focus, lowest score first.
+    let burst = s
+        .voice
+        .burst_walk
+        .as_ref()
+        .and_then(|w| w.current())
+        .filter(|p| takes.first().is_some_and(|&(para, _)| p.para == para))
+        .cloned();
+    if let Some(p) = &burst {
+        takes.sort_by(|a, b| match (p.score(a.1), p.score(b.1)) {
+            (Some(x), Some(y)) => x.total_cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+    }
     // A stretch session puts the shortest word first. A take without a score keeps its place.
     let session = s
         .voice
@@ -278,6 +294,17 @@ fn takes_list(s: &App) -> El {
                 voice.play_take(transcribe.player_mut(), para, id)
             })
             .child(text(trf!("▶ Take {id}", "▶ Çekim {id}")).font(type_::BODY).color(t.text).grow(1.0).min_w(0.0));
+        if let Some(p) = burst.as_ref().and_then(|p| p.score(id).map(|s| (p, s))) {
+            let score = p.1;
+            let best = p.0.best() == Some(id);
+            let value = trf!("burst {score:.2}", "patlama {score:.2}");
+            row = row.child(
+                text(if best { format!("★ {value}") } else { value })
+                    .key(format!("take-score-{id}"))
+                    .font(type_::LABEL)
+                    .color(if best { crate::style::green() } else { t.text_secondary }),
+            );
+        }
         if let Some(score) = session.and_then(|st| st.score(id)).flatten() {
             let value = tr!("{score:.2} s/syllable", "{score:.2} sn/hece", score = score);
             let warn = score > STRETCH_WARN;
@@ -332,6 +359,9 @@ fn main_column(s: &App) -> El {
         }
     }
     main = main.child(status_row(s));
+    if let Some((n, count, pick)) = v.burst_heading() {
+        main = main.child(burst_pick_panel(s, &pick, n, count));
+    }
     if let Some(stats) = &v.render_stats {
         main = main.child(
             text(crate::voice::state::render_time_text(stats)).key("voice-render-time").font(type_::BODY).color(t.text_secondary).wrap(),
@@ -739,6 +769,50 @@ fn wave_card(s: &App, tl: &VoiceTimeline) -> El {
         |s: &mut App, i| s.voice.fix_word(i),
         None,
     ))
+}
+
+/// The burst picker: the word in focus, its scored takes, and the actions.
+fn burst_pick_panel(s: &App, pick: &crate::voice::autofix::BurstPick, n: usize, count: usize) -> El {
+    let t = crate::style::theme();
+    let word = pick.word.clone();
+    let best = pick.best().and_then(|id| pick.score(id)).unwrap_or(pick.old_p);
+    let old = pick.old_p;
+    let heading = trf!(
+        "Burst {n} of {count}: {word} ({old:.2} → {best:.2}). Pick a take.",
+        "Patlama {n}/{count}: {word} ({old:.2} → {best:.2}). Bir çekim seçin."
+    );
+    let mut plays = row().w_full().gap(space::S2).flex_wrap();
+    for &(id, p) in &pick.scores {
+        let para = pick.para;
+        let label = trf!("▶ take {id} · {p:.2}", "▶ çekim {id} · {p:.2}");
+        plays = plays.child(button(&format!("voice-burst-play-{id}"), &label, true, move |s, _| {
+            let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+            voice.play_take(transcribe.player_mut(), para, id)
+        }));
+    }
+    col()
+        .key("voice-burst-pick")
+        .w_full()
+        .gap(space::S1)
+        .child(text(heading).key("voice-burst-heading").font(type_::BODY).color(t.text).wrap())
+        .child(plays)
+        .child(
+            row()
+                .gap(space::S2)
+                .flex_wrap()
+                .child(button("voice-burst-use", tr!("Use this take", "Bu çekimi kullan"), true, |s, _| {
+                    s.voice.burst_use()
+                }))
+                .child(button("voice-burst-more", tr!("Try 3 more", "3 tane daha dene"), !s.voices.is_busy(), |s, _| {
+                    let store = s.token_store();
+                    let settings = s.settings.clone();
+                    let cpu = false;
+                    let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+                    voice.burst_try_more(engine.engine_mut(), &settings, store, cpu)
+                }))
+                .child(button("voice-burst-skip", tr!("Skip", "Atla"), true, |s, _| s.voice.burst_skip()))
+                .child(button("voice-burst-close", tr!("Close", "Kapat"), true, |s, _| s.voice.burst_close())),
+        )
 }
 
 /// The status line, with the burst fix button and Cancel in the same row.

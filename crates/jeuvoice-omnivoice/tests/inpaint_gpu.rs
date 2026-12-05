@@ -219,6 +219,8 @@ fn render(voice: &Voice, prompt: &ClonePrompt, run: &Run, seeds: &[u64], tag: &s
             span: run.span.0..run.span.1,
             new_frames: run.new_frames,
             tail: run.tail,
+            take_samples: None,
+            window: None,
         };
         let audio = voice.render_inpaint(&req, &mut |_, _| {}, None).unwrap_or_else(|e| panic!("{tag} seed {seed}: {e}"));
         let file = out_dir().join(format!("{tag}_s{seed}.wav"));
@@ -293,6 +295,79 @@ fn the_inpaint_keeps_every_token_outside_the_span() {
         new_frames
     );
     eprintln!("identity: every token outside the span is unchanged; the result is {}", file.display());
+}
+
+/// The short-context path: the same "damara" span, decoded in a window and spliced into the
+/// part. The join must stay continuous. The test prints the seconds of the whole-part and the
+/// windowed decode, one seed each.
+#[test]
+#[ignore = "needs the GPU, the OmniVoice checkpoint, the adapter and the encoder"]
+fn the_windowed_inpaint_splices_without_a_click() {
+    let take = path_from("JEUVOICE_INPAINT_STRETCH", STRETCH_TAKE);
+    let tokens = encode_take(&take);
+    let prompt = reference_prompt();
+    jeuvoice_omnivoice::audio_encode::release_encoder().expect("the encoder frees the card");
+    let decoded = audio::decode(&take).expect("the fixture reads");
+    let part = audio::resample_sinc(&decoded, 24_000).samples;
+    let voice = load_voice();
+    // The span 95..108, 3.5 s of left context, and the rest of the take on the right.
+    let window = 20..150;
+    let mut timings = Vec::new();
+    for use_window in [false, true] {
+        let started = Instant::now();
+        let req = InpaintRequest {
+            text: &part_text(&take),
+            language: Some("tr"),
+            instruct: None,
+            prompt: Some(&prompt),
+            params: app_params(7),
+            known: &tokens,
+            span: DAMARA_SPAN.0..DAMARA_SPAN.1,
+            new_frames: DAMARA_NEW,
+            tail: false,
+            take_samples: use_window.then_some(part.as_slice()),
+            window: use_window.then_some(window.clone()),
+        };
+        let audio = voice.render_inpaint(&req, &mut |_, _| {}, None).unwrap_or_else(|e| panic!("{e}"));
+        let seconds = started.elapsed().as_secs_f64();
+        timings.push(seconds);
+        assert_eq!(audio.wave.len(), part.len(), "the window path returns the whole part");
+        let out_tokens = audio.tokens.expect("tokens");
+        assert_eq!(out_tokens.len, tokens.len - 13 + DAMARA_NEW, "the token row keeps the take");
+        let file = out_dir().join(format!("{}.wav", if use_window { "window_s7" } else { "whole_s7" }));
+        write_wave(&file, &audio.wave);
+        if use_window {
+            // The join at each side of the window: the RMS just outside and just inside.
+            let range = jeuvoice_omnivoice::inpaint::window_samples(window.clone(), 24_000);
+            let rms = |a: usize, b: usize| {
+                let seg = &audio.wave[a.min(audio.wave.len())..b.min(audio.wave.len())];
+                if seg.is_empty() {
+                    return 0.0;
+                }
+                let sum: f64 = seg.iter().map(|&v| f64::from(v) * f64::from(v)).sum();
+                (sum / seg.len() as f64).sqrt() as f32
+            };
+            for seam in [range.start, range.end] {
+                let before = rms(seam.saturating_sub(2400), seam);
+                let after = rms(seam, seam + 2400);
+                let ratio = (before / after.max(1e-6)).max(after / before.max(1e-6));
+                eprintln!("window seam {seam}: RMS {before:.4} before, {after:.4} after, ratio {ratio:.2}");
+                assert!(ratio < 3.0, "the level jumps at the seam {seam}: {before} and {after}");
+            }
+            let mut worst = 0.0f32;
+            for i in 1..audio.wave.len() {
+                worst = worst.max((audio.wave[i] - audio.wave[i - 1]).abs());
+            }
+            eprintln!("window: the biggest sample step is {worst:.4}");
+            assert!(worst < 0.9, "a click at a join: the biggest sample step is {worst}");
+        }
+    }
+    eprintln!(
+        "inpaint per candidate: whole part {:.2} s, window of {} frames {:.2} s",
+        timings[0],
+        window.end - window.start,
+        timings[1]
+    );
 }
 
 #[test]

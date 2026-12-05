@@ -378,7 +378,7 @@ impl App {
         let store = self.token_store();
         let settings = self.settings.clone();
         let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
-        voice.fix_all_bursts(transcribe.engine_mut(), &settings, store, cpu);
+        voice.auto_fix_bursts(transcribe.engine_mut(), &settings, store, cpu);
     }
 
     /// Save the "Fix bursts after render" switch.

@@ -96,6 +96,10 @@ pub struct InpaintJob {
     pub new_frames: usize,
     /// Add the silence tail at the end of the take, and cut its samples.
     pub tail: bool,
+    /// The frames of the part the decode reads. `None` reads the whole part.
+    pub window: Option<std::ops::Range<usize>>,
+    /// The part wave the windowed result is spliced into.
+    pub part_samples: Vec<f32>,
 }
 
 /// One loaded voice, as the worker sees it. `service::Voice` is the real one, and a test uses
@@ -754,6 +758,8 @@ fn inpaint_job(
         span: spec.span.0..spec.span.1,
         new_frames: spec.new_frames,
         tail: spec.tail,
+        window: spec.window.map(|(a, b)| a..b),
+        part_samples: spec.part_samples.clone(),
     };
     update(table, job, |s| {
         s.state = JobState::Running;
@@ -1111,6 +1117,8 @@ impl LocalVoice for RustVoice {
             span: job.span.clone(),
             new_frames: job.new_frames,
             tail: job.tail,
+            take_samples: (!job.part_samples.is_empty()).then_some(job.part_samples.as_slice()),
+            window: job.window.clone(),
         };
         voice
             .render_inpaint(&req, progress, Some(cancel))

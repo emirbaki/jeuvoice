@@ -20,6 +20,10 @@ pub const MODEL_JSON: &str = include_str!("../assets/burst_detector_mel_v1.json"
 /// A candidate must drop the probability by this much when it stays above the threshold.
 pub const KEEP_DROP: f32 = 0.15;
 
+/// The automatic burst fix keeps a candidate only with this drop and a score under the
+/// threshold. The user's 2026-12-06 report: two candidates and a 0.15 drop picked weak takes.
+pub const STRONG_DROP: f32 = 0.25;
+
 #[derive(Deserialize)]
 struct ModelJson {
     threshold: f32,
@@ -299,6 +303,12 @@ pub fn keep_candidate(old_p: f32, new_p: f32, threshold: f32, text_matches: bool
     text_matches && (new_p < threshold || old_p - new_p >= KEEP_DROP)
 }
 
+/// The stronger rule of the automatic burst fix: the score must be under the threshold and
+/// must have dropped by at least [`STRONG_DROP`]. A wrong word is never kept.
+pub fn keep_strong(old_p: f32, new_p: f32, threshold: f32, text_matches: bool) -> bool {
+    text_matches && new_p < threshold && old_p - new_p >= STRONG_DROP
+}
+
 fn hz_to_mel(f: f64) -> f64 {
     if f < 1000.0 { 3.0 * f / 200.0 } else { 15.0 + 27.0 * (f / 1000.0).ln() / 6.4f64.ln() }
 }
@@ -392,5 +402,13 @@ mod tests {
         assert!(!keep_candidate(0.9, 0.75, 0.7748, false), "a wrong word is never kept");
         assert!(!keep_candidate(0.95, 0.82, 0.7748, true), "a 0.13 drop stays over the threshold");
         assert!(keep_candidate(0.95, 0.78, 0.7748, true), "a 0.17 drop is enough");
+    }
+
+    #[test]
+    fn the_strong_rule_needs_both_a_low_score_and_a_drop() {
+        assert!(keep_strong(0.95, 0.60, 0.7748, true), "under the threshold and 0.35 down");
+        assert!(!keep_strong(0.95, 0.72, 0.7748, true), "under the threshold but only 0.23 down is not enough");
+        assert!(!keep_strong(0.95, 0.60, 0.7748, false), "a wrong word is never kept");
+        assert!(!keep_strong(0.99, 0.79, 0.7748, true), "a 0.2 drop stays over the threshold");
     }
 }

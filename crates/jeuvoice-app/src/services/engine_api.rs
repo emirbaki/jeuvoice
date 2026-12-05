@@ -159,6 +159,10 @@ pub struct InpaintSpec {
     pub language: String,
     /// The part index in the script, for the part file name. `None`: the planned part.
     pub part_index: Option<usize>,
+    /// The frames of the part the decode reads around the span. `None`: the whole part.
+    pub window: Option<(usize, usize)>,
+    /// The take part wave (24 kHz) the windowed result is spliced into. Empty: the whole part.
+    pub part_samples: Vec<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

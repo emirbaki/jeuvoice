@@ -75,6 +75,12 @@ pub struct InpaintRequest<'a> {
     pub new_frames: usize,
     /// Add the 0.3 s silence tail as fixed right context, and cut its samples from the wave.
     pub tail: bool,
+    /// The take part wave the window is spliced into. `None` or an empty wave takes the whole
+    /// part path below.
+    pub take_samples: Option<&'a [f32]>,
+    /// The frames of the take the decode reads around the span. `None` reads the whole part,
+    /// which is the old path: one decode, one post-process.
+    pub window: Option<Range<usize>>,
 }
 
 impl From<Vec<f32>> for PartAudio {
@@ -194,6 +200,17 @@ impl Voice {
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&AtomicBool>,
     ) -> Result<PartAudio> {
+        // A window that covers the whole part is the old path: one post-process on the whole
+        // wave keeps the sound the user already accepted.
+        let window = req.window.clone().filter(|w| {
+            w.start < req.known.len && w.end <= req.known.len && (w.start > 0 || w.end < req.known.len)
+        });
+        if let Some(window) = window
+            && let Some(part) = req.take_samples
+            && !part.is_empty()
+        {
+            return self.render_inpaint_window(req, window, part, progress, cancel);
+        }
         let target = crate::inpaint::build_target(req.known, req.span.clone(), req.new_frames, req.tail)?;
         let codebooks = self.cfg.num_audio_codebook;
         let (ref_text, prompt_ids, prompt_len) = match req.prompt {
@@ -235,6 +252,70 @@ impl Voice {
         let wave = post_process(&wave, req.prompt.map(|p| p.rms));
         // The tail frames described samples that are no longer in the wave: leave them out.
         let tokens = crate::inpaint::strip_tail(&tokens, target.tail_frames);
+        Ok(PartAudio { wave, tokens: Some(tokens) })
+    }
+
+    /// The short-context path: decode the window around the span and splice it into the part.
+    ///
+    /// The wave comes back as the whole part, so every caller keeps the old contract. The
+    /// level of the window is matched to the part before the splice, and each join gets a
+    /// 10 ms crossfade. The tokens come back as the whole take row.
+    fn render_inpaint_window(
+        &self,
+        req: &InpaintRequest,
+        window: Range<usize>,
+        part: &[f32],
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+    ) -> Result<PartAudio> {
+        let known = crate::inpaint::slice_tokens(req.known, window.clone())?;
+        let span = req.span.start - window.start..req.span.end - window.start;
+        let target = crate::inpaint::build_target(&known, span, req.new_frames, req.tail)?;
+        let codebooks = self.cfg.num_audio_codebook;
+        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
+            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
+            None => (None, &[][..], 0),
+        };
+        let layout = build_layout(
+            &self.bpe,
+            codebooks,
+            self.cfg.audio_mask_id as i32,
+            req.text,
+            ref_text,
+            req.language,
+            req.instruct,
+            prompt_ids,
+            prompt_len,
+            target.len,
+        )?;
+        let input = Inpaint { known: &target.known, span: target.span.clone() };
+        let tokens = decode_inpaint(
+            &self.weights,
+            &self.cfg,
+            &self.gpu,
+            &self.blas,
+            &layout,
+            prompt_len,
+            target.len,
+            &req.params,
+            Some(&input),
+            progress,
+            cancel,
+        )?;
+        let mut wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
+        if target.tail_frames > 0 {
+            let cut = crate::silence::silence_samples().min(wave.len());
+            wave.truncate(wave.len() - cut);
+        }
+        // The whole-part path normalises a part to one level. A window sits inside a part that
+        // already has that level, so match the level of the region it replaces instead.
+        let gain = crate::inpaint::level_gain(part, &wave, window.clone(), RATE);
+        for v in &mut wave {
+            *v *= gain;
+        }
+        let wave = crate::inpaint::splice_window(part, &wave, window.clone(), RATE);
+        let generated = crate::inpaint::strip_tail(&tokens, target.tail_frames);
+        let tokens = crate::inpaint::replace_window(req.known, window, &generated)?;
         Ok(PartAudio { wave, tokens: Some(tokens) })
     }
 

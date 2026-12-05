@@ -20,10 +20,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use jeuvoice_core::audio::{self, Audio};
-use jeuvoice_core::burst::{BurstDetector, TakeFeatures, WordScore, keep_candidate};
+use jeuvoice_core::burst::{BurstDetector, TakeFeatures, WordScore, keep_strong};
 use jeuvoice_core::project::{Project, Take, TakePart};
 use jeuvoice_core::transcript::Word;
-use jeuvoice_omnivoice::inpaint::{PAD_S, TimedWord, pick_span, take_frames};
+use jeuvoice_omnivoice::inpaint::{CONTEXT_S, PAD_S, TimedWord, context_window, pick_span, take_frames};
 use jeuvoice_omnivoice::join::join_parts;
 use jeuvoice_omnivoice::token_file;
 use jeuvoice_whisper::{TranscribeOptions, Transcriber};
@@ -33,10 +33,16 @@ use crate::voice::state::{JobEnd, read_part, resolved_adapter, wait_job, write_w
 use crate::voice::take_parts::{self, NewPart, TakeParts};
 
 const RATE: u32 = 24_000;
-/// Two inpaint seeds per word, as the approved prototype.
-const CANDIDATE_SEEDS: [u64; 2] = [101, 102];
+/// Three inpaint seeds per word: the picker shows three takes, and the automatic mode picks
+/// the best of three.
+pub const CANDIDATE_SEEDS: [u64; 3] = [101, 102, 103];
+/// The three seeds of "Try 3 more". Each click moves to the next group.
+pub fn more_seeds(group: usize) -> [u64; 3] {
+    let base = 201 + 100 * group as u64;
+    [base, base + 1, base + 2]
+}
 /// The guard window grows by this many seconds around the word.
-const GUARD_PAD_S: f64 = 0.6;
+const GUARD_PAD_S: f64 = 1.0;
 
 /// One word the detector marks on the timeline.
 #[derive(Clone, Debug, PartialEq)]
@@ -127,8 +133,46 @@ pub enum AutofixEvent {
     Progress(String),
     /// The engine job in hand, so the tab can cancel it.
     Job(JobId),
-    Done { project: Project, changes: Vec<BurstChange>, stats: AutofixStats, stopped: bool },
+    Done {
+        project: Project,
+        changes: Vec<BurstChange>,
+        /// The candidate takes of a picker run, one entry per word.
+        picks: Vec<BurstPick>,
+        stats: AutofixStats,
+        stopped: bool,
+    },
     Failed(String),
+}
+
+/// The candidate takes of one flagged word, for the burst picker.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BurstPick {
+    pub para: usize,
+    /// The word index in the paragraph.
+    pub local: usize,
+    pub word: String,
+    pub occurrence: usize,
+    pub old_p: f32,
+    /// The take id and its burst probability, in the order the takes are listed.
+    pub scores: Vec<(u32, f32)>,
+    /// The take that was in use before the run.
+    pub before_take: u32,
+    pub before_words: Vec<Word>,
+}
+
+impl BurstPick {
+    /// The take with the lowest burst probability.
+    pub fn best(&self) -> Option<u32> {
+        self.scores
+            .iter()
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|&(id, _)| id)
+    }
+
+    /// The score of `take`, or `None` when the take is not in this pick.
+    pub fn score(&self, take: u32) -> Option<f32> {
+        self.scores.iter().find(|&&(id, _)| id == take).map(|&(_, p)| p)
+    }
 }
 
 /// Detect the burst words of every paragraph of a project. The mel front end is cheap, so this
@@ -172,12 +216,23 @@ pub fn run(
     language: String,
     use_gpu: bool,
     targets: Vec<Target>,
+    // The seeds of the three candidates.
+    seeds: [u64; 3],
+    // True: keep every candidate as a take and score it, for the picker. False: the automatic
+    // mode picks the best candidate of each word and applies it.
+    pick: bool,
     cancel: Arc<AtomicBool>,
     say: impl Fn(AutofixEvent) + Send + 'static,
 ) {
     let fail = |e: String| say(AutofixEvent::Failed(e));
     if targets.is_empty() {
-        return say(AutofixEvent::Done { project, changes: Vec::new(), stats: AutofixStats::default(), stopped: false });
+        return say(AutofixEvent::Done {
+            project,
+            changes: Vec::new(),
+            picks: Vec::new(),
+            stats: AutofixStats::default(),
+            stopped: false,
+        });
     }
     say(AutofixEvent::Progress(crate::i18n::tr!("Preparing the voice model…", "Ses modeli hazırlanıyor…").into()));
     if let Err(e) = crate::services::clone_prompt::release() {
@@ -242,7 +297,7 @@ pub fn run(
         let old_p = work.features_score(local, &detector);
         let mut candidates = Vec::new();
         let mut cancelled = false;
-        for seed in CANDIDATE_SEEDS {
+        for seed in seeds {
             if cancel.load(Ordering::SeqCst) {
                 cancelled = true;
                 break;
@@ -258,6 +313,8 @@ pub fn run(
                 text: plan.text.clone(),
                 language: plan.language.clone(),
                 part_index: Some(plan.part_index),
+                window: plan.window,
+                part_samples: plan.part_samples.clone(),
             };
             let job = match api.inpaint(&req, &spec) {
                 Ok(job) => job,
@@ -319,8 +376,11 @@ pub fn run(
         planned.push(Planned { para: target.para, local, word: target.word.clone(), occurrence: target.occurrence, candidates });
     }
 
-    // Phase 2: free the voice, then guard and score with Whisper and the detector.
+    // Phase 2: free the voice. Whisper gives the word time in each candidate, the detector
+    // scores it, and the automatic mode keeps the best candidate that passes the strong rule.
+    // A picker run keeps every candidate as a take, scored, for the user.
     let mut chosen: Vec<Chosen> = Vec::new();
+    let mut picks: Vec<BurstPick> = Vec::new();
     if !stopped {
         let _ = api.unload();
         for (k, planned_word) in planned.iter().enumerate() {
@@ -336,13 +396,22 @@ pub fn run(
                 "{shown}/{total} denetleniyor: {word}…"
             )));
             let mut best: Option<Chosen> = None;
+            let mut scores: Vec<(u32, f32)> = Vec::new();
             for cand in &planned_word.candidates {
                 let opts = TranscribeOptions { language: language.clone(), use_gpu };
-                let heard = match transcriber.transcribe(&cand.guard16, &opts, &mut |_| {}) {
-                    Ok(t) => t,
-                    Err(_) => continue,
-                };
-                let Some((start, end)) = find_heard(&heard.words, &planned_word.word, cand.window_start) else { continue };
+                let heard = transcriber.transcribe(&cand.guard16, &opts, &mut |_| {}).ok();
+                let heard_word = heard.as_ref().and_then(|h| find_heard(&h.words, &planned_word.word, cand.window_start));
+                // The word time in the candidate: the heard one, or the old one moved by the
+                // length change of the part.
+                let (start, end) = heard_word.unwrap_or_else(|| {
+                    let old_part = match cand.at {
+                        Some(at) => work.part_waves.get(at).map(|w| w.len()).unwrap_or(work.total_samples),
+                        None => work.total_samples,
+                    };
+                    let delta = (cand.part_samples.len() as f64 - old_part as f64) / RATE as f64;
+                    let w = &work.words[planned_word.local.min(work.words.len().saturating_sub(1))];
+                    (w.start + delta, w.end + delta)
+                });
                 let score = WordScore {
                     text: planned_word.word.clone(),
                     start,
@@ -351,8 +420,19 @@ pub fn run(
                     total: work.words.len(),
                 };
                 let features = detector.prepare(&cand.candidate16);
-                let new_p = detector.probability(&features, &score);
-                if keep_candidate(cand.old_p, new_p, detector.threshold(), true) {
+                let mut new_p = detector.probability(&features, &score);
+                if heard_word.is_none() {
+                    // A word that Whisper did not hear in the candidate is the worst take.
+                    new_p = 1.0;
+                }
+                if pick {
+                    let words = candidate_words(work, cand, planned_word.local, (start, end), heard_word.is_some());
+                    if let Some(id) = save_pick_take(&mut project, &audio_dir, work, cand, words, pause) {
+                        scores.push((id, new_p));
+                    }
+                    continue;
+                }
+                if heard_word.is_some() && keep_strong(cand.old_p, new_p, detector.threshold(), true) {
                     let chosen_word = Chosen {
                         para: planned_word.para,
                         local: planned_word.local,
@@ -370,8 +450,19 @@ pub fn run(
                     if best.as_ref().is_none_or(|b| new_p < b.new_p) {
                         best = Some(chosen_word);
                     }
-                    break;
                 }
+            }
+            if pick && !scores.is_empty() {
+                picks.push(BurstPick {
+                    para: planned_word.para,
+                    local: planned_word.local,
+                    word: planned_word.word.clone(),
+                    occurrence: planned_word.occurrence,
+                    old_p: planned_word.candidates.first().map(|c| c.old_p).unwrap_or(1.0),
+                    scores,
+                    before_take: work.take_id,
+                    before_words: work.words.clone(),
+                });
             }
             if let Some(best) = best {
                 chosen.push(best);
@@ -401,11 +492,108 @@ pub fn run(
     }
     let _ = std::fs::remove_dir_all(&work_dir);
     stats.seconds = loop_started.elapsed().as_secs_f64();
-    say(AutofixEvent::Done { project, changes: all_changes, stats, stopped });
+    say(AutofixEvent::Done { project, changes: all_changes, picks, stats, stopped });
+}
+
+/// The words of a candidate take: the old words, the fixed word at its heard time, and the
+/// words after it moved by the length change of the part.
+fn candidate_words(work: &Work, cand: &Candidate, local: usize, heard: (f64, f64), heard_ok: bool) -> Vec<Word> {
+    let mut words = work.words.clone();
+    if words.is_empty() {
+        return words;
+    }
+    let old_part = match cand.at {
+        Some(at) => work.part_waves.get(at).map(|w| w.len()).unwrap_or(work.total_samples),
+        None => work.total_samples,
+    };
+    let delta = (cand.part_samples.len() as f64 - old_part as f64) / RATE as f64;
+    let local = local.min(words.len() - 1);
+    if heard_ok {
+        words[local].start = heard.0;
+        words[local].end = heard.1;
+    }
+    let after = work.words[local].end;
+    for w in words.iter_mut().skip(local + 1) {
+        if w.start >= after {
+            w.start += delta;
+            w.end += delta;
+        }
+    }
+    words
+}
+
+/// Keep one candidate take under a new id, scored or not. The paragraph's active take stays.
+fn save_pick_take(
+    project: &mut Project,
+    audio_dir: &Path,
+    work: &Work,
+    cand: &Candidate,
+    words: Vec<Word>,
+    pause: f64,
+) -> Option<u32> {
+    let para_no = project.paragraphs.iter().position(|p| p.index == work.para)?;
+    let take_id = project.paragraphs.iter().flat_map(|p| p.takes.iter().map(|t| t.id)).max().unwrap_or(0) + 1;
+    let (waves, tokens, texts) = match cand.at {
+        Some(at) if at < work.part_waves.len() => {
+            let mut waves = work.part_waves.clone();
+            let mut tokens = work.part_tokens.clone();
+            let mut texts: Vec<(usize, String, String)> = work
+                .parts
+                .as_ref()
+                .map(|p| p.parts.iter().map(|s| (s.index, s.text.clone(), s.language.clone())).collect())
+                .unwrap_or_else(|| vec![(1, String::new(), "tr".into())]);
+            waves[at] = cand.part_samples.clone();
+            tokens[at] = cand.tokens.clone();
+            if at < texts.len() {
+                texts[at] = (cand.part_index, cand.part_text.clone(), cand.part_language.clone());
+            }
+            (waves, tokens, texts)
+        }
+        _ => (
+            vec![cand.part_samples.clone()],
+            vec![cand.tokens.clone()],
+            vec![(cand.part_index, cand.part_text.clone(), cand.part_language.clone())],
+        ),
+    };
+    let file = format!("p{:02}_t{take_id}.wav", work.para);
+    let items: Vec<(usize, Vec<f32>)> = waves.iter().cloned().map(|w| (0, w)).collect();
+    let samples = join_parts(&items, pause as f32, pause as f32, RATE);
+    let path = audio_dir.join(&file);
+    write_wav_16(&path, &Audio { samples, rate: RATE }).ok()?;
+    let drafts: Vec<NewPart<'_>> = waves
+        .iter()
+        .enumerate()
+        .map(|(i, wave)| {
+            let (index, text, language) = texts.get(i).cloned().unwrap_or((i + 1, String::new(), "tr".into()));
+            NewPart { index, text, language, samples: wave, tokens: tokens.get(i).cloned().flatten() }
+        })
+        .collect();
+    let kept = take_parts::save_take(&path, &drafts, pause, RATE).ok()?;
+    let para = &mut project.paragraphs[para_no];
+    para.takes.push(Take {
+        id: take_id,
+        seed: project.render.base_seed,
+        guidance: project.render.guidance,
+        parts: kept
+            .parts
+            .iter()
+            .map(|span| TakePart {
+                index: span.index,
+                file: take_parts::tokens_path(&path, span).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+                language: span.language.clone(),
+                text: span.text.clone(),
+                audio_s: span.samples as f32 / RATE as f32,
+            })
+            .collect(),
+        file,
+        words,
+    });
+    Some(take_id)
 }
 
 /// One paragraph as the loop sees it: the take, its parts, and its words.
 struct Work {
+    para: usize,
     take: PathBuf,
     take_id: u32,
     features: TakeFeatures,
@@ -436,6 +624,10 @@ struct Plan {
     language: String,
     part_index: usize,
     tokens: Option<PathBuf>,
+    /// The short context around the span. `None` reads the whole part.
+    window: Option<(usize, usize)>,
+    /// The part wave the windowed result is spliced into.
+    part_samples: Vec<f32>,
 }
 
 struct Candidate {
@@ -503,6 +695,7 @@ fn load_work(project: &Project, audio_dir: &Path, para_index: usize, detector: &
     let samples16 = audio::to_whisper(&audio);
     let features = detector.prepare(&samples16);
     Ok(Work {
+        para: para_index,
         take: path,
         take_id: take.id,
         features,
@@ -541,6 +734,7 @@ fn plan_for(_detector: &BurstDetector, work: &Work, local: usize) -> Result<Plan
             && let Some(pick) = pick_span(&part_words, clicked, known.len, PAD_S)
         {
             let part = &parts.parts[at];
+            let window = context_window(&part_words, pick.frames.clone(), known.len, PAD_S, CONTEXT_S);
             return Ok(Plan {
                 at: Some(at),
                 span: (pick.frames.start, pick.frames.end),
@@ -550,6 +744,8 @@ fn plan_for(_detector: &BurstDetector, work: &Work, local: usize) -> Result<Plan
                 language: part.language.clone(),
                 part_index: part.index,
                 tokens: Some(tokens),
+                window: Some((window.start, window.end)),
+                part_samples: work.part_waves.get(at).cloned().unwrap_or_default(),
             });
         }
     }
@@ -572,6 +768,8 @@ fn plan_for(_detector: &BurstDetector, work: &Work, local: usize) -> Result<Plan
         language: "tr".into(),
         part_index: 1,
         tokens: None,
+        window: None,
+        part_samples: Vec::new(),
     })
 }
 
@@ -1023,6 +1221,8 @@ mod tests {
                 "tr".into(),
                 true,
                 targets,
+                CANDIDATE_SEEDS,
+                false,
                 Arc::new(AtomicBool::new(false)),
                 say,
             );
