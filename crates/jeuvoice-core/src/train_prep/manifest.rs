@@ -31,9 +31,7 @@ pub struct Row {
 
 /// Expand, shuffle and split, as the engine's `manifest_rows` does.
 pub fn manifest_rows(clips: &[ManifestClip], sources: &[(String, u32)], dev_ratio: f64) -> (Vec<Row>, Vec<Row>) {
-    let weight_of = |name: &str| -> u32 {
-        sources.iter().find(|(n, _)| n == name).map(|(_, w)| (*w).max(1)).unwrap_or(1)
-    };
+    let weight_of = |name: &str| -> u32 { sources.iter().find(|(n, _)| n == name).map(|(_, w)| (*w).max(1)).unwrap_or(1) };
     let mut rows: Vec<Row> = Vec::new();
     for clip in clips {
         if clip.excluded.as_deref().is_some_and(|r| !r.is_empty()) {
@@ -121,13 +119,7 @@ mod tests {
     use super::*;
 
     fn clip(id: &str, source: Option<&str>) -> ManifestClip {
-        ManifestClip {
-            id: id.into(),
-            audio: format!("{id}.wav"),
-            text: String::new(),
-            source: source.map(Into::into),
-            excluded: None,
-        }
+        ManifestClip { id: id.into(), audio: format!("{id}.wav"), text: String::new(), source: source.map(Into::into), excluded: None }
     }
 
     #[test]

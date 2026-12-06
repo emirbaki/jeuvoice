@@ -10,7 +10,19 @@ use crate::{Arena, DType, Gpu, GpuError, Tensor};
 ///
 /// `ids` is `[codebooks, t]` I32, `table` is `[codebooks·codes, dim]` F16, and `out` is
 /// `[codebooks·dim, t]` F16. The host checks the ids before this call.
-pub fn rvq_gather(gpu: &Gpu, ids_arena: &Arena, ids: &Tensor, table_arena: &Arena, table: &Tensor, out_arena: &Arena, out: &Tensor, t: usize, codebooks: usize, codes: usize, dim: usize) -> Result<(), GpuError> {
+pub fn rvq_gather(
+    gpu: &Gpu,
+    ids_arena: &Arena,
+    ids: &Tensor,
+    table_arena: &Arena,
+    table: &Tensor,
+    out_arena: &Arena,
+    out: &Tensor,
+    t: usize,
+    codebooks: usize,
+    codes: usize,
+    dim: usize,
+) -> Result<(), GpuError> {
     assert_eq!(ids.dtype, DType::I32, "rvq_gather: ids must be I32");
     assert_eq!(table.dtype, DType::F16, "rvq_gather: table must be F16");
     assert_eq!(out.dtype, DType::F16, "rvq_gather: out must be F16");
@@ -21,11 +33,7 @@ pub fn rvq_gather(gpu: &Gpu, ids_arena: &Arena, ids: &Tensor, table_arena: &Aren
     if n == 0 {
         return Ok(());
     }
-    let (ids, table, out) = (
-        ids_arena.slice::<i32>(ids),
-        table_arena.slice::<half::f16>(table),
-        out_arena.slice::<half::f16>(out),
-    );
+    let (ids, table, out) = (ids_arena.slice::<i32>(ids), table_arena.slice::<half::f16>(table), out_arena.slice::<half::f16>(out));
     // SAFETY: one thread per output value, the kernel stops at `n`, and no input overlaps `out`.
     unsafe {
         gpu.kernels()?.rvq_gather_f16(
@@ -74,9 +82,7 @@ pub fn conv1d_im2col(gpu: &Gpu, arena: &Arena, x: &Tensor, cols: &Tensor, t: usi
     let cfg = LaunchConfig { grid_dim: (grid_elems(cin), 7, grid_elems(t).div_ceil(256)), block_dim: (256, 1, 1), shared_mem_bytes: 0 };
     // SAFETY: every (channel, kernel offset, position) has one owner thread. The kernel guards
     // the tail position and reads only inside `x` when the source is in range.
-    unsafe {
-        gpu.kernels()?.conv1d_im2col_k7_f16(gpu.stream(), cfg, x.as_ptr().cast(), cols.as_mut_ptr().cast(), t, dilation)
-    }?;
+    unsafe { gpu.kernels()?.conv1d_im2col_k7_f16(gpu.stream(), cfg, x.as_ptr().cast(), cols.as_mut_ptr().cast(), t, dilation) }?;
     Ok(())
 }
 
@@ -110,16 +116,7 @@ pub fn conv_transpose_scatter(
     // SAFETY: every (channel, kernel offset, position) has one owner thread. The kernel guards
     // the tail and writes only when the output index is inside `lout`.
     unsafe {
-        gpu.kernels()?.conv_transpose_scatter_f16(
-            gpu.stream(),
-            cfg,
-            x.as_ptr().cast(),
-            up.as_mut_ptr().cast(),
-            t,
-            stride,
-            pad,
-            lout,
-        )
+        gpu.kernels()?.conv_transpose_scatter_f16(gpu.stream(), cfg, x.as_ptr().cast(), up.as_mut_ptr().cast(), t, stride, pad, lout)
     }?;
     Ok(())
 }
@@ -148,22 +145,24 @@ pub fn posconv_depthwise(
     assert_eq!(bias.dtype, DType::F16, "posconv_depthwise: bias must be F16");
     assert_eq!(bias.shape(), &[channels], "posconv_depthwise: bias shape");
     assert_eq!(out.shape(), &[channels, time], "posconv_depthwise: out shape");
-    let (x, w, bias, out) = (
-        arena.slice::<half::f16>(x),
-        arena.slice::<half::f16>(w),
-        arena.slice::<half::f16>(bias),
-        arena.slice::<half::f16>(out),
-    );
-    let cfg = LaunchConfig {
-        grid_dim: (grid_elems(channels), grid_elems(time).div_ceil(256), 1),
-        block_dim: (256, 1, 1),
-        shared_mem_bytes: 0,
-    };
+    let (x, w, bias, out) =
+        (arena.slice::<half::f16>(x), arena.slice::<half::f16>(w), arena.slice::<half::f16>(bias), arena.slice::<half::f16>(out));
+    let cfg =
+        LaunchConfig { grid_dim: (grid_elems(channels), grid_elems(time).div_ceil(256), 1), block_dim: (256, 1, 1), shared_mem_bytes: 0 };
     // SAFETY: one thread per (channel, output position), and the kernel guards the tail.
     unsafe {
         gpu.kernels()?.posconv_depthwise_f16(
-            gpu.stream(), cfg, x.as_ptr().cast(), w.as_ptr().cast(), bias.as_ptr().cast(), out.as_mut_ptr().cast(),
-            channels, time, per_group, kernel, pad,
+            gpu.stream(),
+            cfg,
+            x.as_ptr().cast(),
+            w.as_ptr().cast(),
+            bias.as_ptr().cast(),
+            out.as_mut_ptr().cast(),
+            channels,
+            time,
+            per_group,
+            kernel,
+            pad,
         )
     }?;
     Ok(())
@@ -201,7 +200,16 @@ pub fn conv1d_im2col_gen(
     // guards the tail and reads only inside `x` when the source is in range.
     unsafe {
         gpu.kernels()?.conv1d_im2col_gen_f16(
-            gpu.stream(), cfg, x.as_ptr().cast(), cols.as_mut_ptr().cast(), t, tout, k, stride, pad, dilation,
+            gpu.stream(),
+            cfg,
+            x.as_ptr().cast(),
+            cols.as_mut_ptr().cast(),
+            t,
+            tout,
+            k,
+            stride,
+            pad,
+            dilation,
         )
     }?;
     Ok(())
@@ -236,11 +244,7 @@ pub fn conv1d_im2col_gen_f32(
         shared_mem_bytes: 0,
     };
     // SAFETY: one owner thread per (channel, kernel offset, output position).
-    unsafe {
-        gpu.kernels()?.conv1d_im2col_gen_f32(
-            gpu.stream(), cfg, x.as_ptr(), cols.as_mut_ptr(), t, tout, k, stride, pad, dilation,
-        )
-    }?;
+    unsafe { gpu.kernels()?.conv1d_im2col_gen_f32(gpu.stream(), cfg, x.as_ptr(), cols.as_mut_ptr(), t, tout, k, stride, pad, dilation) }?;
     Ok(())
 }
 
@@ -264,24 +268,11 @@ pub fn groupnorm_gelu(
     if x.numel() == 0 {
         return Ok(());
     }
-    let (x, weight, bias) = (
-        arena.slice::<half::f16>(x),
-        arena.slice::<f32>(weight),
-        arena.slice::<f32>(bias),
-    );
+    let (x, weight, bias) = (arena.slice::<half::f16>(x), arena.slice::<f32>(weight), arena.slice::<f32>(bias));
     let cfg = LaunchConfig { grid_dim: (grid_elems(channels), 1, 1), block_dim: (256, 1, 1), shared_mem_bytes: 0 };
     // SAFETY: one block owns one channel. The affine tensors have one value per channel.
     unsafe {
-        gpu.kernels()?.groupnorm_gelu_f16(
-            gpu.stream(),
-            cfg,
-            x.as_mut_ptr().cast(),
-            weight.as_ptr(),
-            bias.as_ptr(),
-            channels,
-            time,
-            eps,
-        )
+        gpu.kernels()?.groupnorm_gelu_f16(gpu.stream(), cfg, x.as_mut_ptr().cast(), weight.as_ptr(), bias.as_ptr(), channels, time, eps)
     }?;
     Ok(())
 }
@@ -405,8 +396,15 @@ pub fn nearest_code(
     // SAFETY: one thread per frame, and the kernel stops at `t`.
     unsafe {
         gpu.kernels()?.nearest_code_f16(
-            gpu.stream(), LaunchConfig::for_num_elems(grid_elems(t)),
-            h.as_ptr().cast(), codes.as_ptr().cast(), norms.as_ptr(), out.as_mut_ptr(), t, dim, n_codes,
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(t)),
+            h.as_ptr().cast(),
+            codes.as_ptr().cast(),
+            norms.as_ptr(),
+            out.as_mut_ptr(),
+            t,
+            dim,
+            n_codes,
         )
     }?;
     Ok(())
@@ -421,9 +419,7 @@ pub fn gelu(gpu: &Gpu, arena: &Arena, x: &Tensor) -> Result<(), GpuError> {
     }
     let x = arena.slice::<half::f16>(x);
     // SAFETY: one thread per value, and the kernel stops at `n`.
-    unsafe {
-        gpu.kernels()?.gelu_f16(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), x.as_mut_ptr().cast(), n)
-    }?;
+    unsafe { gpu.kernels()?.gelu_f16(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), x.as_mut_ptr().cast(), n) }?;
     Ok(())
 }
 
@@ -436,9 +432,7 @@ pub fn elu(gpu: &Gpu, arena: &Arena, x: &Tensor) -> Result<(), GpuError> {
     }
     let x = arena.slice::<half::f16>(x);
     // SAFETY: one thread per value, and the kernel stops at `n`.
-    unsafe {
-        gpu.kernels()?.elu_f16(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), x.as_mut_ptr().cast(), n)
-    }?;
+    unsafe { gpu.kernels()?.elu_f16(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), x.as_mut_ptr().cast(), n) }?;
     Ok(())
 }
 

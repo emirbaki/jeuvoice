@@ -96,10 +96,7 @@ pub fn waveform<S: 'static>(
             zoom(lens(s), f64::from(e.x / width), f64::from(e.dy), duration);
             true
         });
-    col()
-        .w_full()
-        .child(wave)
-        .child(editor.unwrap_or_else(|| word_row(v, words, marks, width, on_word, on_word_double)))
+    col().w_full().child(wave).child(editor.unwrap_or_else(|| word_row(v, words, marks, width, on_word, on_word_double)))
 }
 
 /// Seconds at local point `x` of a wave `w` points wide, inside the clip.
@@ -261,13 +258,7 @@ fn word_row<S: 'static>(
             }
         }
     };
-    let mut row = el()
-        .key("wave-words")
-        .w_full()
-        .h(WORDS_H)
-        .clip_rounded(0.0)
-        .cursor(Cursor::Text)
-        .on_drag(on_row_click);
+    let mut row = el().key("wave-words").w_full().h(WORDS_H).clip_rounded(0.0).cursor(Cursor::Text).on_drag(on_row_click);
     let mut free_x = f32::NEG_INFINITY;
     // Words are in time order, so the first visible word is the first that ends after `start`.
     let first = words.partition_point(|w| w.end <= v.start);
@@ -304,8 +295,7 @@ fn word_row<S: 'static>(
             .label(w.text.as_str());
         if active == Some(i) {
             word = word.child(
-                el()
-                    .key("wave-active")
+                el().key("wave-active")
                     .matched("wave-active")
                     .absolute(0.0, 0.0)
                     .w_full()
@@ -354,10 +344,10 @@ fn missing_bar(key: String, x: f32) -> El {
 
 #[cfg(test)]
 mod tests {
-    use rune::Color;
     use super::{Mark, WaveView, waveform};
     use jeuvoice_core::peaks::{PEAKS_PER_SECOND, Peaks};
     use jeuvoice_core::transcript::Word;
+    use rune::Color;
     use rune::{Cx, El, Env, Runtime, WheelEvent, col};
 
     const DURATION: f64 = 10.0;
@@ -405,7 +395,14 @@ mod tests {
                 word("anlatacağım.", 5.0, 6.1, 0.9),
                 word("Dinleyin.", 7.2, 7.9, 0.3),
             ],
-            marks: vec![(1, Mark::Changed), (2, Mark::LowProb), (4, Mark::Added), (6, Mark::Missing), (7, Mark::LowProb), (7, Mark::Changed)],
+            marks: vec![
+                (1, Mark::Changed),
+                (2, Mark::LowProb),
+                (4, Mark::Added),
+                (6, Mark::Missing),
+                (7, Mark::LowProb),
+                (7, Mark::Changed),
+            ],
             picked: None,
             doubled: None,
         }

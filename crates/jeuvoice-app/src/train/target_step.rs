@@ -6,8 +6,8 @@
 use rune::tok::{space, type_};
 use rune::{El, col, row, text, text_input};
 
-use crate::services::engine::EngineState;
 use crate::i18n::{tr, trf};
+use crate::services::engine::EngineState;
 use crate::state::App;
 use crate::train::state::{TrainData, TrainTarget};
 use crate::transcribe_tab::{button, section};
@@ -34,9 +34,16 @@ pub fn this_pc(engine: &EngineState) -> PcOffer {
     if h.device == "cuda" && gb >= 12.0 {
         PcOffer::Ready { name }
     } else if h.device == "cuda" {
-        PcOffer::TooSmall { reason: trf!("Your graphics card has {gb:.0} GB. Training needs at least 12 GB.", "Ekran kartınızda {gb:.0} GB var. Eğitim en az 12 GB gerektirir.") }
+        PcOffer::TooSmall {
+            reason: trf!(
+                "Your graphics card has {gb:.0} GB. Training needs at least 12 GB.",
+                "Ekran kartınızda {gb:.0} GB var. Eğitim en az 12 GB gerektirir."
+            ),
+        }
     } else {
-        PcOffer::TooSmall { reason: tr!("Training needs a CUDA card with at least 12 GB.", "Eğitim en az 12 GB'lık bir CUDA kartı gerektirir.").into() }
+        PcOffer::TooSmall {
+            reason: tr!("Training needs a CUDA card with at least 12 GB.", "Eğitim en az 12 GB'lık bir CUDA kartı gerektirir.").into(),
+        }
     }
 }
 
@@ -68,7 +75,13 @@ fn comma_steps(steps: u32) -> String {
 }
 
 pub fn view(s: &TrainData, engine: &EngineState) -> El {
-    col().w_full().gap(space::S2).child(section(tr!("Where to train", "Eğitim yeri"))).child(pc_card(s, engine)).child(kaggle_card(s)).child(runpod_card())
+    col()
+        .w_full()
+        .gap(space::S2)
+        .child(section(tr!("Where to train", "Eğitim yeri")))
+        .child(pc_card(s, engine))
+        .child(kaggle_card(s))
+        .child(runpod_card())
 }
 
 fn pc_card(s: &TrainData, engine: &EngineState) -> El {
@@ -76,18 +89,16 @@ fn pc_card(s: &TrainData, engine: &EngineState) -> El {
     let (sub, enabled) = match this_pc(engine) {
         PcOffer::Ready { name } => (name, true),
         PcOffer::TooSmall { reason } => (reason.clone(), false),
-        PcOffer::Unknown => (tr!("The voice engine is off. Open the Voice tab once to start it.", "Ses motoru kapalı. Başlatmak için Ses sekmesini bir kez açın.").into(), false),
+        PcOffer::Unknown => (
+            tr!(
+                "The voice engine is off. Open the Voice tab once to start it.",
+                "Ses motoru kapalı. Başlatmak için Ses sekmesini bir kez açın."
+            )
+            .into(),
+            false,
+        ),
     };
-    card(
-        tr!("This PC", "Bu bilgisayar"),
-        &sub,
-        "train-pc",
-        "train-pc-status",
-        "train-target-pc",
-        on,
-        enabled,
-        TrainTarget::ThisPc,
-    )
+    card(tr!("This PC", "Bu bilgisayar"), &sub, "train-pc", "train-pc-status", "train-target-pc", on, enabled, TrainTarget::ThisPc)
 }
 
 fn kaggle_card(s: &TrainData) -> El {
@@ -99,17 +110,19 @@ fn kaggle_card(s: &TrainData) -> El {
     inner = inner.child(text(sub.as_str()).key("train-kaggle-est").font(type_::LABEL).color(t.text_secondary).wrap());
     match &s.kaggle_user {
         Some(user) => {
+            inner = inner
+                .child(text(format!("Signed in as {user}").as_str()).key("train-kaggle-user").font(type_::LABEL).color(t.text_secondary));
             inner = inner.child(
-                text(format!("Signed in as {user}").as_str()).key("train-kaggle-user").font(type_::LABEL).color(t.text_secondary),
-            );
-            inner = inner.child(
-                row().gap(space::S2)
+                row()
+                    .gap(space::S2)
                     .child(button("train-kaggle-change", tr!("Change", "Değiştir"), true, |s, _| s.train.show_kaggle_form = true))
                     .child(button("train-kaggle-forget", tr!("Forget", "Unut"), true, |s, _| s.train.forget_kaggle_key())),
             );
         }
         None => {
-            inner = inner.child(button("train-kaggle-add", tr!("Add Kaggle key", "Kaggle anahtarı ekle"), true, |s, _| s.train.show_kaggle_form = true));
+            inner = inner.child(button("train-kaggle-add", tr!("Add Kaggle key", "Kaggle anahtarı ekle"), true, |s, _| {
+                s.train.show_kaggle_form = true
+            }));
         }
     }
     if s.show_kaggle_form {
@@ -125,10 +138,13 @@ fn kaggle_form(s: &TrainData) -> El {
     let t = crate::style::theme();
     let mut form = col().w_full().gap(space::S2).padding(space::S2).radius(10.0).fill(t.control_track);
     form = form.child(
-        text(tr!("Find the key under your Kaggle account avatar → Settings → API → Create New Token.", "Anahtar, Kaggle hesap simgeniz → Settings → API → Create New Token altında bulunur."))
-            .font(type_::LABEL)
-            .color(t.text_secondary)
-            .wrap(),
+        text(tr!(
+            "Find the key under your Kaggle account avatar → Settings → API → Create New Token.",
+            "Anahtar, Kaggle hesap simgeniz → Settings → API → Create New Token altında bulunur."
+        ))
+        .font(type_::LABEL)
+        .color(t.text_secondary)
+        .wrap(),
     );
     form = form.child(
         text_input(&s.kaggle_user_field, type_::BODY)
@@ -158,7 +174,9 @@ fn kaggle_form(s: &TrainData) -> El {
         row()
             .gap(space::S2)
             .child(button("train-kaggle-save", tr!("Save key", "Anahtarı kaydet"), true, |s, _| s.train.save_kaggle_key()))
-            .child(button("train-kaggle-import", tr!("Import kaggle.json", "kaggle.json içe aktar"), true, |s, tx| s.train.open_kaggle_import(tx)))
+            .child(button("train-kaggle-import", tr!("Import kaggle.json", "kaggle.json içe aktar"), true, |s, tx| {
+                s.train.open_kaggle_import(tx)
+            }))
             .child(button("train-kaggle-cancel", tr!("Cancel", "İptal"), true, |s, _| s.train.show_kaggle_form = false)),
     );
     form
@@ -166,7 +184,9 @@ fn kaggle_form(s: &TrainData) -> El {
 
 fn runpod_card() -> El {
     card_wrap(
-        col().w_full().gap(space::S1)
+        col()
+            .w_full()
+            .gap(space::S1)
             .child(text("RunPod").font(type_::BODY).color(crate::style::theme().text))
             .child(text(tr!("Coming later", "Yakında")).font(type_::LABEL).color(crate::style::theme().text_secondary)),
         "train-runpod",
@@ -176,16 +196,7 @@ fn runpod_card() -> El {
 }
 
 /// A target card: text on the left, the Use button on the right.
-fn card(
-    title: &str,
-    sub: &str,
-    key: &str,
-    status_key: &str,
-    button_key: &str,
-    on: bool,
-    enabled: bool,
-    target: TrainTarget,
-) -> El {
+fn card(title: &str, sub: &str, key: &str, status_key: &str, button_key: &str, on: bool, enabled: bool, target: TrainTarget) -> El {
     let t = crate::style::theme();
     row()
         .key(key)
@@ -203,9 +214,12 @@ fn card(
                 .child(text(title).font(type_::BODY).color(t.text))
                 .child(text(sub).key(status_key).font(type_::LABEL).color(t.text_secondary).wrap()),
         )
-        .child(button(button_key, if on { tr!("Selected", "Seçili") } else { tr!("Use", "Kullan") }, enabled && !on, move |s: &mut App, _| {
-            s.train.set_target(target)
-        }))
+        .child(button(
+            button_key,
+            if on { tr!("Selected", "Seçili") } else { tr!("Use", "Kullan") },
+            enabled && !on,
+            move |s: &mut App, _| s.train.set_target(target),
+        ))
 }
 
 /// The card box for cards with their own buttons (Kaggle, RunPod).

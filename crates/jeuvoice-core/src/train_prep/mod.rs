@@ -18,8 +18,8 @@ mod sos;
 use std::path::{Path, PathBuf};
 
 pub use adapter::{
-    DOWNLOAD_FAILED, FetchError, FileBody, HF_TOKEN_MESSAGE, Hub, HttpHub, RepoFile, Snapshot,
-    adapter_dir, fetch_adapter, fetch_adapter_with,
+    DOWNLOAD_FAILED, FetchError, FileBody, HF_TOKEN_MESSAGE, HttpHub, Hub, RepoFile, Snapshot, adapter_dir, fetch_adapter,
+    fetch_adapter_with,
 };
 pub use hf_viewer::{HfQuery, HttpViewer, PAGE, VIEWER_ENDPOINT, Viewer, ViewerError, read_rows};
 pub use manifest::{ManifestClip, Row, manifest_rows, prep_manifest, write_manifests};
@@ -75,9 +75,18 @@ pub struct HfRow {
 #[derive(Debug)]
 pub enum PrepError {
     /// A file could not be read as audio. The clean path turns this into an exclusion.
-    Read { path: PathBuf, detail: String },
-    Folder { path: PathBuf, detail: String },
-    Write { path: PathBuf, detail: String },
+    Read {
+        path: PathBuf,
+        detail: String,
+    },
+    Folder {
+        path: PathBuf,
+        detail: String,
+    },
+    Write {
+        path: PathBuf,
+        detail: String,
+    },
 }
 
 impl std::fmt::Display for PrepError {
@@ -103,11 +112,7 @@ fn write_error(path: &Path, detail: String) -> PrepError {
 /// Read a clip as mono `f32` at [`TARGET_SR`]: the mean of the channels, then a resample.
 pub fn load_mono(path: &Path) -> Result<Vec<f32>, PrepError> {
     let audio = crate::audio::decode(path).map_err(|e| PrepError::Read { path: path.to_path_buf(), detail: e.to_string() })?;
-    if audio.rate == TARGET_SR {
-        Ok(audio.samples)
-    } else {
-        Ok(crate::audio::resample(&audio, TARGET_SR).samples)
-    }
+    if audio.rate == TARGET_SR { Ok(audio.samples) } else { Ok(crate::audio::resample(&audio, TARGET_SR).samples) }
 }
 
 /// The engine's clip test: more than [`MAX_CLIPPED`] of the samples sit over 0.99.
@@ -145,15 +150,10 @@ pub fn steps(y: &[f32], rate: u32) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
 
     // The ceiling: the onset value for the first 0.6 s, then a line to the limit.
     let ceiling = ceiling(rate, y.len());
-    let gain: Vec<f64> = (0..y.len())
-        .map(|i| f64::min(1.0, ceiling[i] * level / rms.get(i).copied().unwrap_or(0.0).max(1e-12)))
-        .collect();
+    let gain: Vec<f64> = (0..y.len()).map(|i| f64::min(1.0, ceiling[i] * level / rms.get(i).copied().unwrap_or(0.0).max(1e-12))).collect();
     // Smooth the gain, as the engine does: a 30 ms maximum, then a 20 ms mean.
     let max_window = (0.03 * rate as f64) as usize;
-    let smooth: Vec<f64> = sliding_max(&gain.iter().map(|g| 1.0 - g).collect::<Vec<f64>>(), max_window)
-        .iter()
-        .map(|v| 1.0 - v)
-        .collect();
+    let smooth: Vec<f64> = sliding_max(&gain.iter().map(|g| 1.0 - g).collect::<Vec<f64>>(), max_window).iter().map(|v| 1.0 - v).collect();
     let gain = box_mean(&smooth, (0.02 * rate as f64) as usize);
     (hp, rms, gain)
 }

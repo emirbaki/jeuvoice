@@ -2,12 +2,7 @@ use jeuvoice_core::audio::{AudioError, decode, to_whisper};
 use std::path::Path;
 
 fn write_wav(path: &Path, rate: u32, channels: u16, frames: usize, f: impl Fn(usize, u16) -> f32) {
-    let spec = hound::WavSpec {
-        channels,
-        sample_rate: rate,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
-    };
+    let spec = hound::WavSpec { channels, sample_rate: rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float };
     let mut w = hound::WavWriter::create(path, spec).unwrap();
     for i in 0..frames {
         for c in 0..channels {
@@ -32,9 +27,7 @@ fn decodes_stereo_wav_to_mono() {
 fn resamples_to_16k() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path().join("a.wav");
-    write_wav(&p, 48000, 1, 48000, |i, _| {
-        (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48000.0).sin() * 0.5
-    });
+    write_wav(&p, 48000, 1, 48000, |i, _| (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 48000.0).sin() * 0.5);
     let a = decode(&p).unwrap();
     let out = to_whisper(&a);
     assert!((out.len() as i64 - 16000).abs() <= 16, "got {}", out.len());
@@ -113,10 +106,7 @@ fn garbage_bytes_give_the_file_type_text() {
     std::fs::write(&p, b"this is not audio at all, just garbage bytes 0123456789").unwrap();
     let err = decode(&p).unwrap_err();
     assert!(matches!(err, AudioError::UnknownFormat { .. }), "{err:?}");
-    assert_eq!(
-        err.to_string(),
-        "JeuVoice cannot read this file type: bozuk.mp4. Try a supported audio or video file and drop it again."
-    );
+    assert_eq!(err.to_string(), "JeuVoice cannot read this file type: bozuk.mp4. Try a supported audio or video file and drop it again.");
 }
 
 #[test]

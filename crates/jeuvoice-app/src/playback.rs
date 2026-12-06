@@ -93,11 +93,7 @@ impl Playback {
         let format = config.sample_format();
         let config: cpal::StreamConfig = config.into();
 
-        let state = Arc::new(Mutex::new(State {
-            samples: Arc::new(Vec::new()),
-            cursor: Cursor::new(0, rate),
-            gain: 1.0,
-        }));
+        let state = Arc::new(Mutex::new(State { samples: Arc::new(Vec::new()), cursor: Cursor::new(0, rate), gain: 1.0 }));
         let mirror = Arc::new(Mirror { pos: AtomicU64::new(0), playing: AtomicBool::new(false) });
 
         let (st, mi) = (state.clone(), mirror.clone());
@@ -131,9 +127,7 @@ impl Playback {
             _ => return Err(crate::i18n::tr!("This sound output is not supported.", "Bu ses çıkışı desteklenmiyor.").to_string()),
         }
         .map_err(|e| crate::i18n::trf!("Could not open the sound output: {e}", "Ses çıkışı açılamadı: {e}"))?;
-        stream
-            .play()
-            .map_err(|e| crate::i18n::trf!("Could not start the sound output: {e}", "Ses çıkışı başlatılamadı: {e}"))?;
+        stream.play().map_err(|e| crate::i18n::trf!("Could not start the sound output: {e}", "Ses çıkışı başlatılamadı: {e}"))?;
 
         Ok(Self { _stream: stream, rate, state, mirror })
     }

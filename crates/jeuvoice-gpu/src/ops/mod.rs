@@ -18,21 +18,26 @@ mod llm;
 mod mel;
 mod rmsnorm;
 mod rope;
-mod swiglu;
 mod softmax;
-pub use attention::{ATTN_SCALE, AttnKind, BidirScratch, attention, attention_bidir, attention_bidir_grouped, attention_flash128, merge_heads, split_heads};
-pub use audio::{bias_add_cols, bias_add_rows, bias_add_rows_f32, conv1d_im2col, conv1d_im2col_gen, conv1d_im2col_gen_f32, conv_transpose_scatter, copy_f16, elu, gelu, groupnorm_gelu, nearest_code, posconv_depthwise, rvq_gather, snake, snake_f32};
+mod swiglu;
+pub use attention::{
+    ATTN_SCALE, AttnKind, BidirScratch, attention, attention_bidir, attention_bidir_grouped, attention_flash128, merge_heads, split_heads,
+};
 pub use attention_decode::{DecodeAttnKind, ProbsOut, attention_decode, attention_decode_with, decode_split_scratch};
+pub use audio::{
+    bias_add_cols, bias_add_rows, bias_add_rows_f32, conv_transpose_scatter, conv1d_im2col, conv1d_im2col_gen, conv1d_im2col_gen_f32,
+    copy_f16, elu, gelu, groupnorm_gelu, nearest_code, posconv_depthwise, rvq_gather, snake, snake_f32,
+};
 pub use conv1d::{ConvKind, Layout, conv1d, conv1d_with_layout};
-pub use elementwise::{Width, add_into, add_into_f32, add_rows, bias_add, bias_gelu, bias_gelu_with, add_into_f32_f32, f16_to_f32};
+pub use elementwise::{Width, add_into, add_into_f32, add_into_f32_f32, add_rows, bias_add, bias_gelu, bias_gelu_with, f16_to_f32};
 pub use embed::{embed, embed_audio_sum, embed_f32, embed_one, embed_one_f32, embed_with};
 pub use fastdiv::{FastDiv, fast_div, fast_div_test};
 pub use gemm_lesson::{GemmKind, gemm_lesson, mma_probe};
-pub use mel::{log10_max, log10_max_partials, mel_frames, mel_window, power_spectrum};
-pub use layernorm::{LayerNormKind, layernorm, layernorm_to_f16, layernorm_with};
 pub use guide::{guide_peak, product_topk};
 pub use heads::{from_heads, to_heads, to_heads_at};
+pub use layernorm::{LayerNormKind, layernorm, layernorm_to_f16, layernorm_with};
 pub use llm::{embed_mixed, repeat_heads, rmsnorm_to_f16};
+pub use mel::{log10_max, log10_max_partials, mel_frames, mel_window, power_spectrum};
 pub use rmsnorm::{rmsnorm, rmsnorm_naive};
 pub use rope::{RopeKind, rmsnorm_rows, rmsnorm_rows_naive, rmsnorm_rows_warp, rope, rope_inv_freq, rope_rows, rope_with};
 pub use softmax::{SoftmaxKind, softmax_rows, softmax_rows_with};

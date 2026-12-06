@@ -33,9 +33,8 @@ impl RuntimePaths {
 /// Sniff the layout of this process.
 pub fn detect() -> RuntimePaths {
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("."));
-    let data = directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
-        .map(|d| d.data_dir().to_path_buf())
-        .unwrap_or_else(std::env::temp_dir);
+    let data =
+        directories::ProjectDirs::from("com", "Jeu", "JeuVoice").map(|d| d.data_dir().to_path_buf()).unwrap_or_else(std::env::temp_dir);
     detect_from(&exe, &data)
 }
 

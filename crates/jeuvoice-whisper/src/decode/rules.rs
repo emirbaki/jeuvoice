@@ -10,7 +10,7 @@
 //! `suppress_nst = false`, no `suppress_regex`, no grammar and no logits callback.
 
 use super::sample::TokenData;
-use super::vocab::{Vocab, N_LANGUAGES};
+use super::vocab::{N_LANGUAGES, Vocab};
 
 /// `max_initial_ts` of whisper.cpp: the first timestamp is at most 1.0 s.
 const MAX_INITIAL_TS: f32 = 1.0;

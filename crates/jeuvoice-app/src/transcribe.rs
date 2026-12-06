@@ -459,7 +459,9 @@ impl TranscribeTab {
         tx.save_file(options, move |s: &mut crate::state::App, result, _tx| match result {
             Ok(Some(to)) => s.transcribe.write_export(to, format),
             Ok(None) => {}
-            Err(e) => s.transcribe.notice = Some(crate::i18n::trf!("The Save window could not open: {e}", "Kaydet penceresi açılamadı: {e}")),
+            Err(e) => {
+                s.transcribe.notice = Some(crate::i18n::trf!("The Save window could not open: {e}", "Kaydet penceresi açılamadı: {e}"))
+            }
         });
     }
 
@@ -477,12 +479,15 @@ impl TranscribeTab {
 
     /// Ask for a `.txt` or `.md` script and read it off the UI thread.
     pub fn open_script(&mut self, tx: &mut Tx) {
-        let options = FileDialogOptions { title: crate::i18n::tr!("Open script", "Metni aç").into(), ..Default::default() }.filter(crate::i18n::tr!("Script", "Metin"), &["txt", "md"]);
+        let options = FileDialogOptions { title: crate::i18n::tr!("Open script", "Metni aç").into(), ..Default::default() }
+            .filter(crate::i18n::tr!("Script", "Metin"), &["txt", "md"]);
         tx.open_file(options, |s: &mut crate::state::App, result, _tx| match result {
             Ok(Some(path)) => s.transcribe.in_background(move || {
                 Some(match std::fs::read_to_string(&path) {
                     Ok(text) => Event::Script(text),
-                    Err(e) => Event::Notice(crate::i18n::tr!("The script {} could not be read: {e}", "{} metni okunamadı: {e}", path.display())),
+                    Err(e) => {
+                        Event::Notice(crate::i18n::tr!("The script {} could not be read: {e}", "{} metni okunamadı: {e}", path.display()))
+                    }
                 })
             }),
             Ok(None) => {}

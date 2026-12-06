@@ -39,15 +39,8 @@ pub struct Flag {
 }
 
 /// The seven homophone pairs of `sapka.py`. The first form is the plain one.
-pub const HOMOPHONES: &[(&str, &str)] = &[
-    ("hala", "hâlâ"),
-    ("kar", "kâr"),
-    ("kanun", "kânun"),
-    ("ala", "âlâ"),
-    ("hal", "hâl"),
-    ("adet", "âdet"),
-    ("alem", "âlem"),
-];
+pub const HOMOPHONES: &[(&str, &str)] =
+    &[("hala", "hâlâ"), ("kar", "kâr"), ("kanun", "kânun"), ("ala", "âlâ"), ("hal", "hâl"), ("adet", "âdet"), ("alem", "âlem")];
 
 /// The user-approved foreign names. The file keeps the licence note of the source.
 const BUILTIN_TSV: &str = include_str!("../data/pron_builtin.tsv");
@@ -159,22 +152,18 @@ fn suffix_chain(rest: &str) -> bool {
         return false;
     }
     const PIECES: &[&str] = &[
-        "leri", "ları", "ler", "lar", "sinde", "sında", "nde", "nda", "nden", "ndan", "nin", "nın", "nun",
-        "nün", "yle", "yla", "yken", "ken", "dir", "dır", "dur", "dür", "tir", "tır", "tur", "tür", "lik",
-        "lık", "luk", "lük", "luğ", "lığ", "liğ", "leğ", "siz", "sız", "suz", "süz", "cik", "cık", "cuk",
-        "cük", "ceğ", "cağ", "mek", "mak", "arak", "erek", "acak", "ecek", "mez", "maz", "yor", "dan", "den",
-        "tan", "ten", "de", "da", "te", "ta", "ye", "ya", "le", "la", "si", "sı", "su", "sü", "in", "ın",
-        "un", "ün", "im", "ım", "um", "üm", "iz", "ız", "uz", "üz", "ci", "cı", "cu", "cü", "çi", "çı",
-        "çu", "çü", "ce", "ca", "li", "lı", "lu", "lü", "ki", "ip", "ıp", "up", "üp", "er", "ar", "en",
-        "an", "ır", "ir", "ur", "ür", "ğun", "ğın", "ğun", "ğün", "i", "ı", "u", "ü", "m", "n", "y", "s",
-        "k",
+        "leri", "ları", "ler", "lar", "sinde", "sında", "nde", "nda", "nden", "ndan", "nin", "nın", "nun", "nün", "yle", "yla", "yken",
+        "ken", "dir", "dır", "dur", "dür", "tir", "tır", "tur", "tür", "lik", "lık", "luk", "lük", "luğ", "lığ", "liğ", "leğ", "siz",
+        "sız", "suz", "süz", "cik", "cık", "cuk", "cük", "ceğ", "cağ", "mek", "mak", "arak", "erek", "acak", "ecek", "mez", "maz", "yor",
+        "dan", "den", "tan", "ten", "de", "da", "te", "ta", "ye", "ya", "le", "la", "si", "sı", "su", "sü", "in", "ın", "un", "ün", "im",
+        "ım", "um", "üm", "iz", "ız", "uz", "üz", "ci", "cı", "cu", "cü", "çi", "çı", "çu", "çü", "ce", "ca", "li", "lı", "lu", "lü", "ki",
+        "ip", "ıp", "up", "üp", "er", "ar", "en", "an", "ır", "ir", "ur", "ür", "ğun", "ğın", "ğun", "ğün", "i", "ı", "u", "ü", "m", "n",
+        "y", "s", "k",
     ];
     if PIECES.contains(&rest) {
         return true;
     }
-    PIECES.iter().any(|piece| {
-        rest.strip_prefix(piece).is_some_and(|tail| !tail.is_empty() && suffix_chain(tail))
-    })
+    PIECES.iter().any(|piece| rest.strip_prefix(piece).is_some_and(|tail| !tail.is_empty() && suffix_chain(tail)))
 }
 
 /// The case shape of `written` on `spoken`: a capitalized word stays capitalized.
@@ -207,10 +196,7 @@ fn builtin_word(word: &str) -> Option<String> {
 fn table_word(word: &str, table: &[(String, String)]) -> Option<String> {
     let low = tr_lower(word);
     let plain = word.to_lowercase();
-    table
-        .iter()
-        .find(|(written, _)| tr_lower(written) == low || written.to_lowercase() == plain)
-        .map(|(_, spoken)| spoken.clone())
+    table.iter().find(|(written, _)| tr_lower(written) == low || written.to_lowercase() == plain).map(|(_, spoken)| spoken.clone())
 }
 
 /// The open-list spoken form of a word, if it is there. A suggestion, not an approval.
@@ -251,23 +237,10 @@ pub fn suggestion_for_word(word: &str) -> Option<(String, bool)> {
 /// The English letter rules: a suggestion only, the user confirms it.
 pub fn rule_spoken(word: &str) -> String {
     let mut s = tr_lower(word);
-    for (from, to) in [
-        ("sh", "ş"),
-        ("ch", "ç"),
-        ("ph", "f"),
-        ("th", "t"),
-        ("ee", "i"),
-        ("oo", "u"),
-        ("ck", "k"),
-        ("gh", "g"),
-    ] {
+    for (from, to) in [("sh", "ş"), ("ch", "ç"), ("ph", "f"), ("th", "t"), ("ee", "i"), ("oo", "u"), ("ck", "k"), ("gh", "g")] {
         s = s.replace(from, to);
     }
-    s = s
-        .replace('j', "c")
-        .replace('w', "v")
-        .replace('x', "ks")
-        .replace('q', "k");
+    s = s.replace('j', "c").replace('w', "v").replace('x', "ks").replace('q', "k");
     // An English final e after a consonant is usually silent.
     if s.len() > 3 && s.ends_with('e') {
         let before = s.chars().rev().nth(1);
@@ -343,18 +316,13 @@ fn table_phrase(text: &str, tokens: &[Tok], i: usize, table: &[(String, String)]
             continue;
         }
         let span = &tokens[i..i + len];
-        let joined = span
-            .windows(2)
-            .all(|w| w[1].start >= w[0].end && text[w[0].end..w[1].start].chars().all(char::is_whitespace));
+        let joined = span.windows(2).all(|w| w[1].start >= w[0].end && text[w[0].end..w[1].start].chars().all(char::is_whitespace));
         if !joined {
             continue;
         }
         let written = span.iter().map(|t| split_suffix(&t.text).0).collect::<Vec<_>>().join(" ");
         let low = tr_lower(&written);
-        if let Some((_, spoken)) = table
-            .iter()
-            .find(|(key, _)| tr_lower(key) == low || key.to_lowercase() == written.to_lowercase())
-        {
+        if let Some((_, spoken)) = table.iter().find(|(key, _)| tr_lower(key) == low || key.to_lowercase() == written.to_lowercase()) {
             return Some((spoken.clone(), len));
         }
     }
@@ -461,11 +429,7 @@ pub fn apply_protected(text: &str, user: &[(String, String)], protected: &[(usiz
             Some((spoken.to_string(), 1usize))
         } else if let Some((spoken, len)) = builtin_phrase(text, &toks, i)
             .or_else(|| open_approved_phrase(text, &toks, i))
-            .filter(|(_, len)| {
-                (0..*len).all(|k| {
-                    !inside(&toks[i + k]) && user_spoken(&map, split_suffix(&toks[i + k].text).0).is_none()
-                })
-            })
+            .filter(|(_, len)| (0..*len).all(|k| !inside(&toks[i + k]) && user_spoken(&map, split_suffix(&toks[i + k].text).0).is_none()))
         {
             let last_tok = &toks[i + len - 1];
             let (_, last_suffix) = split_suffix(&last_tok.text);
@@ -577,21 +541,13 @@ pub fn analyze(text: &str, user: &[(String, String)]) -> Vec<Flag> {
         }
         // An automatic circumflex word: the panel shows it, but the user has no choice.
         if let Some(hat) = circumflex_form(stem) {
-            push(
-                Flag { word: stem.to_string(), kind: FlagKind::Circumflex, suggestion: Some(hat), confirmed: true },
-                &mut out,
-            );
+            push(Flag { word: stem.to_string(), kind: FlagKind::Circumflex, suggestion: Some(hat), confirmed: true }, &mut out);
             i += 1;
             continue;
         }
         if let Some(hat) = homophone(stem) {
             push(
-                Flag {
-                    word: stem.to_string(),
-                    kind: FlagKind::Homophone,
-                    suggestion: Some(match_case(stem, hat)),
-                    confirmed: true,
-                },
+                Flag { word: stem.to_string(), kind: FlagKind::Homophone, suggestion: Some(match_case(stem, hat)), confirmed: true },
                 &mut out,
             );
             i += 1;
@@ -606,10 +562,7 @@ pub fn analyze(text: &str, user: &[(String, String)]) -> Vec<Flag> {
             .filter(|(_, len, _)| (0..*len).all(|k| user_spoken(&map, split_suffix(&toks[i + k].text).0).is_none()));
         if let Some((spoken, len, confirmed)) = phrase {
             let word = toks[i..i + len].iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
-            push(
-                Flag { word, kind: FlagKind::Foreign, suggestion: Some(spoken), confirmed },
-                &mut out,
-            );
+            push(Flag { word, kind: FlagKind::Foreign, suggestion: Some(spoken), confirmed }, &mut out);
             i += len;
             continue;
         }

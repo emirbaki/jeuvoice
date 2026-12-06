@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::services::engine_api::{EngineApi, InpaintSpec, JobId};
 use jeuvoice_core::audio::{self, Audio};
 use jeuvoice_core::peaks::{PEAKS_PER_SECOND, Peaks, peaks};
 use jeuvoice_core::preset::{AdapterRef, Preset, list_presets};
@@ -28,7 +29,6 @@ use jeuvoice_core::subtitles::to_srt;
 use jeuvoice_core::transcript::{Transcript, Word, word_stretch};
 use jeuvoice_omnivoice::inpaint::{CONTEXT_S, PAD_S, TimedWord, context_window, pick_span, take_frames};
 use jeuvoice_omnivoice::token_file;
-use crate::services::engine_api::{EngineApi, InpaintSpec, JobId};
 use jeuvoice_whisper::Transcriber;
 use rune::{FileDialogOptions, TextEdit, Tx, Waker};
 
@@ -37,9 +37,9 @@ use crate::services::jobs::{JobEnd, wait_job};
 use crate::services::models::{ResolveCtx, resolve_adapter};
 use crate::services::player::{PlayerOwner, SharedPlayer};
 use crate::settings::{Settings, TokenStore, default_terms};
-use crate::voice::take_parts::{self, NewPart, TakeParts};
 use crate::voice::autofix::{self, AutofixEvent, AutofixStats, BurstChange, BurstFlag, Target};
 use crate::voice::pipeline::{self, Source, Stop, TakeBuilder};
+use crate::voice::take_parts::{self, NewPart, TakeParts};
 use crate::waveform::WaveView;
 
 /// The voice engine runs on this OS (flipped by the Mac spike result; default on).
@@ -103,11 +103,7 @@ fn recent_projects(root: &Path) -> Vec<RecentProject> {
     found
         .into_iter()
         .take(RECENT_MAX)
-        .map(|(modified, dir, name)| RecentProject {
-            name,
-            dir,
-            age_secs: now.duration_since(modified).map(|d| d.as_secs()).unwrap_or(0),
-        })
+        .map(|(modified, dir, name)| RecentProject { name, dir, age_secs: now.duration_since(modified).map(|d| d.as_secs()).unwrap_or(0) })
         .collect()
 }
 
@@ -204,7 +200,11 @@ enum VoiceEvent {
     Done(Box<VoiceDone>),
     /// `full` says the takes are full paragraphs from the inpaint path: "Use this take" then
     /// replaces the paragraph's take, with no splice.
-    TakesDone { takes: Vec<(usize, Take)>, stretch: Option<String>, full: bool },
+    TakesDone {
+        takes: Vec<(usize, Take)>,
+        stretch: Option<String>,
+        full: bool,
+    },
     Failed(String),
     /// The user stopped the render. The parts finished before the stop stay on disk.
     Stopped,
@@ -251,11 +251,7 @@ pub struct StretchSession {
 impl StretchSession {
     /// The take with the lowest score, or `None` when no take has the word.
     pub fn best(&self) -> Option<u32> {
-        self.scores
-            .iter()
-            .filter_map(|&(id, score)| score.map(|s| (id, s)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(id, _)| id)
+        self.scores.iter().filter_map(|&(id, score)| score.map(|s| (id, s))).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| id)
     }
 
     /// The score of `take`, or `None` when the take is not in this session.
@@ -328,21 +324,9 @@ pub struct InpaintPlan {
 #[derive(Debug)]
 pub enum PendingAction {
     Generate,
-    Retakes {
-        regions: Vec<(usize, (f64, f64))>,
-        count: usize,
-        stretch: Option<String>,
-    },
-    Inpaint {
-        plan: InpaintPlan,
-        word: String,
-        count: usize,
-    },
-    Autofix {
-        targets: Vec<Target>,
-        pick: bool,
-        seeds: [u64; 3],
-    },
+    Retakes { regions: Vec<(usize, (f64, f64))>, count: usize, stretch: Option<String> },
+    Inpaint { plan: InpaintPlan, word: String, count: usize },
+    Autofix { targets: Vec<Target>, pick: bool, seeds: [u64; 3] },
 }
 
 /// What the Voice tab runs on.
@@ -356,9 +340,7 @@ pub struct VoiceDeps {
 
 /// `Documents/JeuVoice`, or a temp folder when the system has no Documents folder.
 pub fn projects_root() -> PathBuf {
-    directories::UserDirs::new()
-        .and_then(|d| d.document_dir().map(|p| p.join("JeuVoice")))
-        .unwrap_or_else(std::env::temp_dir)
+    directories::UserDirs::new().and_then(|d| d.document_dir().map(|p| p.join("JeuVoice"))).unwrap_or_else(std::env::temp_dir)
 }
 
 /// A word in Latin letters with inner capitals (`iPhone`, `NATO`) is likely a foreign
@@ -585,20 +567,14 @@ impl VoiceTab {
 
     /// Start the voice model in the background, after setup and the card check. The first
     /// render then finds the model in place. The UI never waits for this call.
-    pub fn start_preload(
-        &mut self,
-        engine: &mut EngineService,
-        settings: &Settings,
-        store: Arc<dyn TokenStore>,
-    ) {
+    pub fn start_preload(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>) {
         if self.preload_started || !VOICE_SUPPORTED {
             return;
         }
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else { return };
         // The preset list may still be empty at the first poll. Wait for it instead of giving
         // up on the background load.
-        let Some(preset) =
-            self.presets.iter().find(|p| p.name == self.preset_name).cloned().or_else(|| self.presets.first().cloned())
+        let Some(preset) = self.presets.iter().find(|p| p.name == self.preset_name).cloned().or_else(|| self.presets.first().cloned())
         else {
             return;
         };
@@ -610,9 +586,7 @@ impl VoiceTab {
             let started = Instant::now();
             let result = (|| -> Result<(), String> {
                 let adapter = resolved_adapter(&api, &preset, &settings, store.as_ref())?;
-                let job = api
-                    .load(&preset.model.base, adapter.as_deref(), preset.adapter_strength(), "auto")
-                    .map_err(|e| e.to_string())?;
+                let job = api.load(&preset.model.base, adapter.as_deref(), preset.adapter_strength(), "auto").map_err(|e| e.to_string())?;
                 if wait_job(&api, &job, Duration::from_secs(900)) != JobEnd::Done {
                     return Err(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
                 }
@@ -769,12 +743,7 @@ pub(crate) fn read_part(path: &str) -> Option<Vec<f32>> {
 }
 
 pub(crate) fn write_wav_16(path: &Path, audio: &Audio) -> std::io::Result<()> {
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: audio.rate,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
+    let spec = hound::WavSpec { channels: 1, sample_rate: audio.rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut w = hound::WavWriter::create(path, spec).map_err(std::io::Error::other)?;
     for s in &audio.samples {
         w.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).map_err(std::io::Error::other)?;

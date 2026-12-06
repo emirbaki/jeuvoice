@@ -191,10 +191,14 @@ impl GgmlModel {
 
     /// Checks that the GPU encoder can run this model: the large-v3-turbo encoder shapes
     /// (128 mel bands with 201 filter bins, 1500 positions, heads of 64, at least one layer).
-    pub fn check_gpu_encoder(&self) -> Result<(), WhisperError> {        let h = &self.hparams;
+    pub fn check_gpu_encoder(&self) -> Result<(), WhisperError> {
+        let h = &self.hparams;
         let fail = |what: String| Err(bad(format!("the GPU path supports Whisper large-v3 models only: {what}")));
         if h.n_mels != 128 || self.mel_filters.0 != 128 || self.mel_filters.1 != 201 {
-            return fail(format!("{} mel bands with {}x{} filters, not 128 with 128x201", h.n_mels, self.mel_filters.0, self.mel_filters.1));
+            return fail(format!(
+                "{} mel bands with {}x{} filters, not 128 with 128x201",
+                h.n_mels, self.mel_filters.0, self.mel_filters.1
+            ));
         }
         if h.n_audio_ctx != 1500 {
             return fail(format!("{} audio positions, not 1500", h.n_audio_ctx));

@@ -14,8 +14,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::services::engine_api::{
+    EngineApi, EngineError, Health, HfPrep, InpaintSpec, JobId, JobState, JobStatus, PrepClip, RenderRequest,
+};
 use jeuvoice_core::train_prep::{self as prep, HfQuery, HttpViewer, Viewer};
-use crate::services::engine_api::{EngineApi, EngineError, Health, HfPrep, InpaintSpec, JobId, JobState, JobStatus, PrepClip, RenderRequest};
 
 /// The id prefix of a prep job. A voice job never starts with it.
 const PREFIX: &str = "prep-";
@@ -143,8 +145,11 @@ impl PrepJobs {
         std::thread::Builder::new()
             .name("jeuvoice-prep".into())
             .spawn(move || {
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&ctx)))
-                    .unwrap_or_else(|_| Err(Stop::Failed(crate::i18n::tr!("Preparing the data failed. Try again.", "Veri hazırlanamadı. Tekrar deneyin.").into())));
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&ctx))).unwrap_or_else(|_| {
+                    Err(Stop::Failed(
+                        crate::i18n::tr!("Preparing the data failed. Try again.", "Veri hazırlanamadı. Tekrar deneyin.").into(),
+                    ))
+                });
                 ctx.finish(outcome);
             })
             .expect("the prep thread starts");
@@ -268,8 +273,8 @@ impl EngineApi for WithPrep {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jeuvoice_core::train_prep::ViewerError;
     use crate::services::engine_api::{FakeEngineApi, parse_prep_clips, parse_prep_manifest};
+    use jeuvoice_core::train_prep::ViewerError;
 
     fn wait(api: &dyn EngineApi, id: &JobId) -> JobStatus {
         let started = std::time::Instant::now();
@@ -309,9 +314,8 @@ mod tests {
             if path.starts_with("/splits") {
                 return Ok((200, br#"{"splits":[{"config":"default","split":"train"}]}"#.to_vec()));
             }
-            let rows: Vec<String> = (0..self.0)
-                .map(|i| format!(r#"{{"row":{{"audio":[{{"src":"a{i}","type":"audio/wav"}}],"text":"satır {i}"}}}}"#))
-                .collect();
+            let rows: Vec<String> =
+                (0..self.0).map(|i| format!(r#"{{"row":{{"audio":[{{"src":"a{i}","type":"audio/wav"}}],"text":"satır {i}"}}}}"#)).collect();
             Ok((200, format!(r#"{{"rows":[{}],"num_rows_total":{}}}"#, rows.join(","), self.0).into_bytes()))
         }
         fn asset(&self, _url: &str) -> Result<Vec<u8>, ViewerError> {

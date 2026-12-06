@@ -55,8 +55,8 @@ fn the_layout_matches_the_engine() {
         let prompt_len = script["prompt_len"].as_u64().expect("the prompt length") as usize;
         let target_len = script["target_len"].as_u64().expect("the target length") as usize;
         let prompt = ints_2d(&script["prompt_ids"]);
-        let layout = build_layout(&bpe, 8, 1024, text, Some(ref_text), Some(lang), None, &prompt, prompt_len, target_len)
-            .expect("the layout");
+        let layout =
+            build_layout(&bpe, 8, 1024, text, Some(ref_text), Some(lang), None, &prompt, prompt_len, target_len).expect("the layout");
         if let Some(want) = script.get("ids0") {
             assert_eq!(layout.ids, ints_2d(want), "{}: the ids of the step-0 sequence", script["id"]);
             assert_eq!(layout.audio_mask, ints(&script["mask0"]), "{}: the audio mask", script["id"]);

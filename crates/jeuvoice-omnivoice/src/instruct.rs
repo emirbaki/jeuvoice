@@ -38,20 +38,8 @@ const ACCENTS: &[&str] = &[
 ];
 
 /// The Chinese dialects. They have no English word.
-const DIALECTS: &[&str] = &[
-    "河南话",
-    "陕西话",
-    "四川话",
-    "贵州话",
-    "云南话",
-    "桂林话",
-    "济南话",
-    "石家庄话",
-    "甘肃话",
-    "宁夏话",
-    "青岛话",
-    "东北话",
-];
+const DIALECTS: &[&str] =
+    &["河南话", "陕西话", "四川话", "贵州话", "云南话", "桂林话", "济南话", "石家庄话", "甘肃话", "宁夏话", "青岛话", "东北话"];
 
 const GENDER: &[&str] = &["male", "female", "男", "女"];
 const AGE: &[&str] = &["child", "teenager", "young adult", "middle-aged", "elderly", "儿童", "少年", "青年", "中年", "老年"];
@@ -167,10 +155,7 @@ mod tests {
     #[test]
     fn a_dialect_or_an_accent_decides_the_language() {
         assert_eq!(resolve_instruct(Some("男，河南话"), "hello").unwrap().as_deref(), Some("男，河南话"));
-        assert_eq!(
-            resolve_instruct(Some("female, british accent"), "你好").unwrap().as_deref(),
-            Some("female, british accent")
-        );
+        assert_eq!(resolve_instruct(Some("female, british accent"), "你好").unwrap().as_deref(), Some("female, british accent"));
     }
 
     #[test]

@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use crate::services::engine_api::{
     EngineApi, EngineError, Health, InpaintSpec, JobId, JobState, JobStatus, PartResult, RenderRequest, RenderResult,
 };
-use jeuvoice_core::train_prep::{FetchError, Hub, HttpHub, fetch_adapter_with};
+use jeuvoice_core::train_prep::{FetchError, HttpHub, Hub, fetch_adapter_with};
 use jeuvoice_omnivoice::decode::{Mode, Params, Tokens};
 use jeuvoice_omnivoice::duration::TrLength;
 use jeuvoice_omnivoice::parts::{Part, plan_parts_pron, seed_for};
@@ -153,9 +153,7 @@ pub trait LocalVoice {
         _progress: &mut dyn FnMut(usize, usize),
         _cancel: &AtomicBool,
     ) -> Result<(Vec<f32>, Option<Tokens>), RenderStop> {
-        Err(RenderStop::Failed(
-            crate::i18n::tr!("This engine cannot redo one word.", "Bu motor tek sözcüğü yeniden üretemez.").into(),
-        ))
+        Err(RenderStop::Failed(crate::i18n::tr!("This engine cannot redo one word.", "Bu motor tek sözcüğü yeniden üretemez.").into()))
     }
     /// Free the video memory.
     fn unload(&mut self);
@@ -189,10 +187,7 @@ impl Table {
         self.next += 1;
         let id = format!("local-{}", self.next);
         let flag = Arc::new(AtomicBool::new(false));
-        self.jobs.insert(
-            id.clone(),
-            JobStatus { state, progress: 0.0, message: String::new(), result: None, error: None },
-        );
+        self.jobs.insert(id.clone(), JobStatus { state, progress: 0.0, message: String::new(), result: None, error: None });
         self.cancel.insert(id.clone(), flag.clone());
         (id, flag)
     }
@@ -246,9 +241,7 @@ pub fn app_data_dir() -> PathBuf {
     if let Some(dir) = std::env::var("JEUVOICE_DATA_DIR").ok().map(PathBuf::from).filter(|d| !d.as_os_str().is_empty()) {
         return dir;
     }
-    directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
-        .map(|d| d.data_dir().to_path_buf())
-        .unwrap_or_else(std::env::temp_dir)
+    directories::ProjectDirs::from("com", "Jeu", "JeuVoice").map(|d| d.data_dir().to_path_buf()).unwrap_or_else(std::env::temp_dir)
 }
 
 /// The Rust voice engine: the app sees [`EngineApi`], the model lives on one worker thread.
@@ -351,12 +344,7 @@ impl LocalEngine {
 
     fn queue_load(&self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<JobId, EngineError> {
         let (job, _) = self.table.lock().unwrap_or_else(|e| e.into_inner()).add(JobState::Waiting);
-        self.send(Command::Load {
-            model: model.to_string(),
-            adapter: adapter.map(Path::to_path_buf),
-            adapter_scale,
-            job: job.clone(),
-        })?;
+        self.send(Command::Load { model: model.to_string(), adapter: adapter.map(Path::to_path_buf), adapter_scale, job: job.clone() })?;
         Ok(job)
     }
 
@@ -396,23 +384,12 @@ impl EngineApi for LocalEngine {
 
     fn inpaint(&self, req: &RenderRequest, spec: &InpaintSpec) -> Result<JobId, EngineError> {
         let (job, flag) = self.table.lock().unwrap_or_else(|e| e.into_inner()).add(JobState::Waiting);
-        self.send(Command::Inpaint {
-            req: Box::new(req.clone()),
-            spec: Box::new(spec.clone()),
-            job: job.clone(),
-            cancel: flag,
-        })?;
+        self.send(Command::Inpaint { req: Box::new(req.clone()), spec: Box::new(spec.clone()), job: job.clone(), cancel: flag })?;
         Ok(job)
     }
 
     fn job(&self, id: &JobId) -> Result<JobStatus, EngineError> {
-        self.table
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .jobs
-            .get(id)
-            .cloned()
-            .ok_or_else(|| EngineError::Failed("No such job.".into()))
+        self.table.lock().unwrap_or_else(|e| e.into_inner()).jobs.get(id).cloned().ok_or_else(|| EngineError::Failed("No such job.".into()))
     }
 
     fn cancel(&self, id: &JobId) -> Result<(), EngineError> {
@@ -468,9 +445,7 @@ fn worker_loop(
         match command {
             Command::Stop => break,
             Command::Load { model, adapter, adapter_scale, job } => {
-                let same = loaded_with
-                    .as_ref()
-                    .is_some_and(|(m, a, s)| m == &model && a == &adapter && *s == adapter_scale);
+                let same = loaded_with.as_ref().is_some_and(|(m, a, s)| m == &model && a == &adapter && *s == adapter_scale);
                 let other_family = matches!(card.holder(), Some(f) if f != Family::Voice);
                 if same && holds.load(Ordering::SeqCst) && !other_family {
                     // The same model, adapter and strength are on the card: nothing to do.
@@ -494,29 +469,25 @@ fn worker_loop(
                         if family == Family::Whisper {
                             update(&table, &job, |s| {
                                 s.state = JobState::Running;
-                                s.message = crate::i18n::tr!(
-                                    "Waiting for the transcription to finish…",
-                                    "Yazıya çevirmenin bitmesi bekleniyor…"
-                                )
-                                .into();
+                                s.message =
+                                    crate::i18n::tr!("Waiting for the transcription to finish…", "Yazıya çevirmenin bitmesi bekleniyor…")
+                                        .into();
                             });
                         }
                     };
                     card.acquire_waiting(Family::Voice, &mut on_wait)
                         .map_err(|e| e.to_string())
                         .and_then(|()| {
-                            voice
-                                .as_mut()
-                                .ok_or_else(|| "The Rust voice engine did not start.".to_string())?
-                                .load(&model, adapter.as_deref(), adapter_scale)
+                            voice.as_mut().ok_or_else(|| "The Rust voice engine did not start.".to_string())?.load(
+                                &model,
+                                adapter.as_deref(),
+                                adapter_scale,
+                            )
                         })
                         .and_then(|()| {
                             if warm_up.load(Ordering::SeqCst) {
                                 let started = std::time::Instant::now();
-                                let result = voice
-                                    .as_mut()
-                                    .ok_or_else(|| "The Rust voice engine did not start.".to_string())?
-                                    .warm_up();
+                                let result = voice.as_mut().ok_or_else(|| "The Rust voice engine did not start.".to_string())?.warm_up();
                                 eprintln!("the voice warms up in {:.1} s", started.elapsed().as_secs_f64());
                                 result
                             } else {
@@ -581,11 +552,7 @@ fn worker_loop(
                 };
                 match outcome {
                     Ok(parts) => {
-                        let result = RenderResult {
-                            parts,
-                            pause: req.preset.pause,
-                            para_pause: req.preset.para_pause,
-                        };
+                        let result = RenderResult { parts, pause: req.preset.pause, para_pause: req.preset.para_pause };
                         update(&table, &job, |s| {
                             s.state = if stopped { JobState::Cancelled } else { JobState::Done };
                             s.progress = if stopped { s.progress } else { 1.0 };
@@ -609,9 +576,7 @@ fn worker_loop(
                         Ok(v) => {
                             let mut swap = Swap { card: &card, holds: &holds, loaded_with: &loaded_with };
                             take_tokens(v.as_mut(), &spec, &mut swap)
-                                .and_then(|known| {
-                                    resolve_prompt(v.as_mut(), &req, &mut swap).map(|prompt| (known, prompt))
-                                })
+                                .and_then(|known| resolve_prompt(v.as_mut(), &req, &mut swap).map(|prompt| (known, prompt)))
                                 .and_then(|(known, prompt)| inpaint_job(v.as_mut(), &req, &spec, &known, prompt, &job, &cancel, &table))
                         }
                         Err(e) => Err(e),
@@ -688,13 +653,7 @@ fn worker_panic_message() -> String {
 /// After a panic in a command: drop the model, fail the job and free the card.
 ///
 /// The worker stays alive. The next load starts the model again from a clean state.
-fn panic_cleanup(
-    table: &Mutex<Table>,
-    job: &JobId,
-    card: &CardOwner,
-    holds: &AtomicBool,
-    voice: &mut Option<Box<dyn LocalVoice>>,
-) {
+fn panic_cleanup(table: &Mutex<Table>, job: &JobId, card: &CardOwner, holds: &AtomicBool, voice: &mut Option<Box<dyn LocalVoice>>) {
     if let Some(v) = voice.as_mut() {
         v.unload();
     }
@@ -725,9 +684,8 @@ struct Swap<'a> {
 fn resolve_prompt(voice: &mut dyn LocalVoice, req: &RenderRequest, swap: &mut Swap) -> Result<Option<ClonePrompt>, String> {
     match (&req.preset.ref_prompt, &req.preset.ref_audio) {
         (Some(file), _) => {
-            let mut prompt = ClonePrompt::read(Path::new(file)).map_err(|e| {
-                crate::i18n::trf!("The voice prompt file could not be read: {e}", "Ses istemi dosyası okunamadı: {e}")
-            })?;
+            let mut prompt = ClonePrompt::read(Path::new(file))
+                .map_err(|e| crate::i18n::trf!("The voice prompt file could not be read: {e}", "Ses istemi dosyası okunamadı: {e}"))?;
             // The file keeps the text of the clip check. A text in the request is newer: the
             // user can change it after the check. The Python engine also used it.
             if let Some(text) = req.preset.ref_text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
@@ -817,15 +775,13 @@ fn inpaint_job(
     // text means the whole paragraph: the engine then uses the planned part, as before.
     let planned = parts.iter().find(|p| p.paragraph == para);
     let text = if spec.text.trim().is_empty() {
-        planned
-            .map(|p| p.text.clone())
-            .ok_or_else(|| {
-                crate::i18n::tr!(
-                    "The paragraph of the word is not in the script. Generate again.",
-                    "Sözcüğün paragrafı metinde yok. Yeniden üretin."
-                )
-                .to_string()
-            })?
+        planned.map(|p| p.text.clone()).ok_or_else(|| {
+            crate::i18n::tr!(
+                "The paragraph of the word is not in the script. Generate again.",
+                "Sözcüğün paragrafı metinde yok. Yeniden üretin."
+            )
+            .to_string()
+        })?
     } else {
         spec.text.clone()
     };
@@ -876,9 +832,7 @@ fn inpaint_job(
     let tokens_path = token_file::part_path(&req.out_dir, index);
     let tokens_file = match &tokens {
         Some(tokens) => {
-            token_file::write(&tokens_path, tokens).map_err(|e| {
-                crate::i18n::trf!("{e}", "{e}")
-            })?;
+            token_file::write(&tokens_path, tokens).map_err(|e| crate::i18n::trf!("{e}", "{e}"))?;
             Some(tokens_path.to_string_lossy().into_owned())
         }
         None => {
@@ -1047,9 +1001,7 @@ fn write_wav(path: &Path, wave: &[f32]) -> Result<(), String> {
             .write_sample((v.clamp(-1.0, 1.0) * 32767.0) as i16)
             .map_err(|e| crate::i18n::trf!("{name} could not be written: {e}", "{name} yazılamadı: {e}"))?;
     }
-    writer
-        .finalize()
-        .map_err(|e| crate::i18n::trf!("{name} could not be written: {e}", "{name} yazılamadı: {e}"))
+    writer.finalize().map_err(|e| crate::i18n::trf!("{name} could not be written: {e}", "{name} yazılamadı: {e}"))
 }
 
 /// The real voice: `service::Voice` on the worker thread.
@@ -1107,14 +1059,9 @@ impl LocalVoice for RustVoice {
         let force_host = std::env::var("JEUVOICE_WEIGHT_HOST").map(|v| v == "1").unwrap_or(false);
         let keep_host = cache_on && (force_host || crate::services::mem::free_ram_gb().is_some_and(|gb| gb >= 6.0));
         let cache = app_data_dir().join("weights-cache");
-        let (voice, host) = jeuvoice_omnivoice::service::Voice::load_cached(
-            &dir,
-            adapter,
-            adapter_scale,
-            cache_on.then_some(cache.as_path()),
-            keep_host,
-        )
-        .map_err(|e| e.to_string())?;
+        let (voice, host) =
+            jeuvoice_omnivoice::service::Voice::load_cached(&dir, adapter, adapter_scale, cache_on.then_some(cache.as_path()), keep_host)
+                .map_err(|e| e.to_string())?;
         if !keep_host {
             eprintln!("the host weight copy is skipped: free RAM is under 6 GB");
         }
@@ -1172,8 +1119,8 @@ impl LocalVoice for RustVoice {
         progress: &mut dyn FnMut(usize, usize),
         cancel: &AtomicBool,
     ) -> Result<(Vec<f32>, Option<Tokens>), RenderStop> {
-        use jeuvoice_omnivoice::service::PartRequest;
         use jeuvoice_omnivoice::TtsError;
+        use jeuvoice_omnivoice::service::PartRequest;
 
         let Some(voice) = self.voice.as_ref() else {
             return Err(RenderStop::Failed("The voice model is not loaded. Try again.".into()));
@@ -1187,13 +1134,10 @@ impl LocalVoice for RustVoice {
             speed: part.speed,
             tr: part.tr,
         };
-        voice
-            .render_with_tokens(&req, progress, Some(cancel))
-            .map(|audio| (audio.wave, audio.tokens))
-            .map_err(|e| match e {
-                TtsError::Cancelled => RenderStop::Cancelled,
-                other => RenderStop::Failed(other.to_string()),
-            })
+        voice.render_with_tokens(&req, progress, Some(cancel)).map(|audio| (audio.wave, audio.tokens)).map_err(|e| match e {
+            TtsError::Cancelled => RenderStop::Cancelled,
+            other => RenderStop::Failed(other.to_string()),
+        })
     }
 
     /// Encode the take WAV to audio tokens, as `omni_inpaint.py` does: cut the 0.1 s pad on each
@@ -1208,25 +1152,16 @@ impl LocalVoice for RustVoice {
         let wav24 = audio::resample_sinc(&decoded, RATE);
         let pad = (PAD_S * f64::from(RATE)) as usize;
         if wav24.samples.len() <= 2 * pad {
-            return Err(crate::i18n::tr!(
-                "The take is too short to fix one word.",
-                "Çekim tek sözcüğü düzeltmek için çok kısa."
-            )
-            .into());
+            return Err(crate::i18n::tr!("The take is too short to fix one word.", "Çekim tek sözcüğü düzeltmek için çok kısa.").into());
         }
         let mut samples = wav24.samples[pad..wav24.samples.len() - pad].to_vec();
         samples.truncate(samples.len() / HOP * HOP);
         if samples.is_empty() {
-            return Err(crate::i18n::tr!(
-                "The take has no speech to fix a word in.",
-                "Çekimde düzeltilecek bir konuşma yok."
-            )
-            .into());
+            return Err(crate::i18n::tr!("The take has no speech to fix a word in.", "Çekimde düzeltilecek bir konuşma yok.").into());
         }
         let wav16 = audio::resample_sinc(&audio::Audio { samples: samples.clone(), rate: RATE }, 16_000);
-        let ids = jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples).map_err(|e| {
-            crate::i18n::trf!("The take could not be encoded: {e}", "Çekim kodlanamadı: {e}")
-        })?;
+        let ids = jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples)
+            .map_err(|e| crate::i18n::trf!("The take could not be encoded: {e}", "Çekim kodlanamadı: {e}"))?;
         tokens_from_ids(8, ids).map_err(|e| e.to_string())
     }
 
@@ -1237,8 +1172,8 @@ impl LocalVoice for RustVoice {
         progress: &mut dyn FnMut(usize, usize),
         cancel: &AtomicBool,
     ) -> Result<(Vec<f32>, Option<Tokens>), RenderStop> {
-        use jeuvoice_omnivoice::service::InpaintRequest;
         use jeuvoice_omnivoice::TtsError;
+        use jeuvoice_omnivoice::service::InpaintRequest;
 
         let Some(voice) = self.voice.as_ref() else {
             return Err(RenderStop::Failed("The voice model is not loaded. Try again.".into()));
@@ -1256,13 +1191,10 @@ impl LocalVoice for RustVoice {
             take_samples: (!job.part_samples.is_empty()).then_some(job.part_samples.as_slice()),
             window: job.window.clone(),
         };
-        voice
-            .render_inpaint(&req, progress, Some(cancel))
-            .map(|audio| (audio.wave, audio.tokens))
-            .map_err(|e| match e {
-                TtsError::Cancelled => RenderStop::Cancelled,
-                other => RenderStop::Failed(other.to_string()),
-            })
+        voice.render_inpaint(&req, progress, Some(cancel)).map(|audio| (audio.wave, audio.tokens)).map_err(|e| match e {
+            TtsError::Cancelled => RenderStop::Cancelled,
+            other => RenderStop::Failed(other.to_string()),
+        })
     }
 
     fn unload(&mut self) {
@@ -1630,7 +1562,14 @@ mod tests {
             Err(FetchError::Download)
         }
 
-        fn open_file(&self, _repo: &str, _revision: &str, _file: &str, _token: Option<&str>, _offset: u64) -> Result<jeuvoice_core::train_prep::FileBody, FetchError> {
+        fn open_file(
+            &self,
+            _repo: &str,
+            _revision: &str,
+            _file: &str,
+            _token: Option<&str>,
+            _offset: u64,
+        ) -> Result<jeuvoice_core::train_prep::FileBody, FetchError> {
             Err(FetchError::Download)
         }
     }
@@ -1643,10 +1582,7 @@ mod tests {
     #[test]
     fn the_local_engine_downloads_an_adapter_with_no_python() {
         let tmp = tempfile::tempdir().unwrap();
-        let hub = FakeHub {
-            files: vec!["lora/adapter_config.json".into(), "lora/adapter_model.safetensors".into()],
-            fail: None,
-        };
+        let hub = FakeHub { files: vec!["lora/adapter_config.json".into(), "lora/adapter_model.safetensors".into()], fail: None };
         let api = engine_with_hub(hub, tmp.path());
         let dir = api.fetch_adapter("org/repo", Some("lora"), Some("tok")).expect("the download");
         assert_eq!(dir, tmp.path().join("models/org__repo/lora"));
@@ -1997,8 +1933,8 @@ mod tests {
             }
         }
 
-        let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())
-            .expect("the main model folder");
+        let dir =
+            model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()).expect("the main model folder");
         let adapter = std::env::var("JEUVOICE_LOAD_ADAPTER").ok().map(PathBuf::from).filter(|p| p.is_dir());
         let cache = app_data_dir().join("weights-cache");
         let data = app_data_dir();
@@ -2066,15 +2002,16 @@ mod tests {
     fn the_real_voice_renders_s1() {
         use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 
-        let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())
-            .expect("the main model folder");
+        let dir =
+            model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()).expect("the main model folder");
         let api = LocalEngine::start(|| Ok(Box::new(RustVoice::new()) as Box<dyn LocalVoice>));
         let started = std::time::Instant::now();
         api.load_now(dir.to_string_lossy().as_ref(), None, 1.0).expect("the model loads");
         eprintln!("the model loads in {:.1} s", started.elapsed().as_secs_f64());
 
         let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../jeuvoice-omnivoice/tests/data/text_vectors.json");
-        let data: serde_json::Value = serde_json::from_slice(&std::fs::read(&vectors).expect("the text vectors")).expect("the vectors parse");
+        let data: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&vectors).expect("the text vectors")).expect("the vectors parse");
         let script = data["scripts"].as_array().expect("scripts").iter().find(|s| s["id"] == "s1").expect("s1");
         let text = script["text"].as_str().expect("the s1 text");
         let ref_text = data["ref_text"].as_str().unwrap_or("");
@@ -2134,12 +2071,13 @@ mod tests {
         use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 
         crate::services::clone_prompt::register_card_family();
-        let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())
-            .expect("the main model folder");
+        let dir =
+            model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()).expect("the main model folder");
         let clip = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/reference/omnivoice/prompt8.wav");
         assert!(clip.is_file(), "{} is missing", clip.display());
         let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../jeuvoice-omnivoice/tests/data/text_vectors.json");
-        let data: serde_json::Value = serde_json::from_slice(&std::fs::read(&vectors).expect("the text vectors")).expect("the vectors parse");
+        let data: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&vectors).expect("the text vectors")).expect("the vectors parse");
         let script = data["scripts"].as_array().expect("scripts").iter().find(|s| s["id"] == "s1").expect("s1");
         let text = script["text"].as_str().expect("the s1 text");
         let ref_text = data["ref_text"].as_str().unwrap_or("");

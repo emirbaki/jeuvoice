@@ -46,9 +46,7 @@ pub fn band_khz(y: &[f32], rate: u32) -> f32 {
 
 /// `np.hanning(n)`: `0.5 - 0.5 cos(2 pi i / (n - 1))`.
 fn hann(n: usize) -> Vec<f64> {
-    (0..n)
-        .map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / (n - 1) as f64).cos())
-        .collect()
+    (0..n).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / (n - 1) as f64).cos()).collect()
 }
 
 /// An in-place complex FFT (radix 2, decimation in time). `re` and `im` hold one array each.

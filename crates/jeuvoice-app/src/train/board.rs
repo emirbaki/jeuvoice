@@ -51,18 +51,24 @@ pub enum RunSummary {
     /// No clips yet.
     NotReady,
     /// Clips are in; a Kaggle run takes about `hours`.
-    Ready { hours: f32 },
-    Running { step: u32, total: u32 },
-    Done { checkpoints: usize },
+    Ready {
+        hours: f32,
+    },
+    Running {
+        step: u32,
+        total: u32,
+    },
+    Done {
+        checkpoints: usize,
+    },
     Failed,
 }
 
 pub fn run_summary(s: &TrainData) -> RunSummary {
     match s.run.as_ref().map(|r| r.state) {
-        Some(RunState::Queued | RunState::Running) => RunSummary::Running {
-            step: s.losses.last().map_or(0, |(step, _)| *step),
-            total: s.project.settings.steps,
-        },
+        Some(RunState::Queued | RunState::Running) => {
+            RunSummary::Running { step: s.losses.last().map_or(0, |(step, _)| *step), total: s.project.settings.steps }
+        }
         Some(RunState::Complete) => RunSummary::Done { checkpoints: s.checkpoints.len() },
         Some(RunState::Error | RunState::Cancelled) => RunSummary::Failed,
         None if s.included_clips().is_empty() => RunSummary::NotReady,
@@ -206,12 +212,7 @@ fn run_board(s: &TrainData) -> El {
 pub fn progress(f: f32) -> El {
     let p = style::palette();
     let f = f.clamp(0.0, 1.0);
-    row()
-        .w_full()
-        .h(6.0)
-        .radius(3.0)
-        .fill(style::white_fill(0.08))
-        .child(el().h_full().w_frac(f).radius(3.0).fill(p.accent))
+    row().w_full().h(6.0).radius(3.0).fill(style::white_fill(0.08)).child(el().h_full().w_frac(f).radius(3.0).fill(p.accent))
 }
 
 /// The board: Data on the left at full height, Setup and Run on the right.
@@ -223,15 +224,7 @@ pub fn board(s: &TrainData) -> El {
         .min_h(0.0)
         .gap(space::S3)
         .child(col().grow(1.4).min_w(0.0).h_full().child(data_board(s).grow(1.0)))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .h_full()
-                .gap(space::S3)
-                .child(setup_board(s).grow(1.0))
-                .child(run_board(s).grow(1.0)),
-        )
+        .child(col().grow(1.0).min_w(0.0).h_full().gap(space::S3).child(setup_board(s).grow(1.0)).child(run_board(s).grow(1.0)))
 }
 
 /// A narrow column tile: title and one line of state.
@@ -244,11 +237,8 @@ fn column_tile(s: &TrainData, t: TrainTile) -> El {
         TrainTile::Setup => (tr!("Model and where", "Model ve yer"), model_line(s)),
         TrainTile::Run => (tr!("Run", "Çalıştırma"), run_line(s, &run_summary(s))),
     };
-    let body = col()
-        .gap(space::S1)
-        .padding(space::S2)
-        .child(text(name).font(type_::LABEL).color(style::palette().text))
-        .child(secondary(&line));
+    let body =
+        col().gap(space::S1).padding(space::S2).child(text(name).font(type_::LABEL).color(style::palette().text)).child(secondary(&line));
     tile(t, style::glass(body))
 }
 
@@ -269,12 +259,13 @@ pub fn open_layout(s: &App, open: TrainTile, adapters: &[AdapterChoice]) -> El {
             .child(crate::train::target_step::view(t, &s.transcribe.engine_state())),
         TrainTile::Run => crate::train::run_step::view(t),
     };
-    let header = row()
-        .w_full()
-        .center_y()
-        .gap(space::S2)
-        .child(title(name).grow(1.0).min_w(0.0))
-        .child(style::button_kind("train-tile-close", tr!("Close", "Kapat"), ButtonKind::Quiet, true, |s, _| s.train.close_tile()));
+    let header = row().w_full().center_y().gap(space::S2).child(title(name).grow(1.0).min_w(0.0)).child(style::button_kind(
+        "train-tile-close",
+        tr!("Close", "Kapat"),
+        ButtonKind::Quiet,
+        true,
+        |s, _| s.train.close_tile(),
+    ));
     let panel = col()
         .w_full()
         .h_full()
@@ -282,12 +273,7 @@ pub fn open_layout(s: &App, open: TrainTile, adapters: &[AdapterChoice]) -> El {
         .padding(space::S3)
         .child(header)
         .child(col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(content));
-    let open_el = col()
-        .matched(tile_key(open))
-        .grow(1.0)
-        .min_w(0.0)
-        .h_full()
-        .child(style::glass_blur("glass-train-open", panel));
+    let open_el = col().matched(tile_key(open)).grow(1.0).min_w(0.0).h_full().child(style::glass_blur("glass-train-open", panel));
     let mut column = col().w(COLUMN_W).h_full().gap(space::S3);
     for other in [TrainTile::Data, TrainTile::Setup, TrainTile::Run] {
         if other != open {

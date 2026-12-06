@@ -79,7 +79,9 @@ pub fn add_into(gpu: &Gpu, arena: &Arena, acc: &Tensor, x: &Tensor) -> Result<()
     let k = gpu.kernels()?;
     if n % 2 == 0 {
         // SAFETY: n/2 pairs, 4-byte aligned (arena alignment), different tensors.
-        unsafe { k.add_f16x2(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n / 2)), a.as_mut_ptr().cast(), b.as_ptr().cast(), n / 2) }?;
+        unsafe {
+            k.add_f16x2(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n / 2)), a.as_mut_ptr().cast(), b.as_ptr().cast(), n / 2)
+        }?;
     } else {
         // SAFETY: n elements, different tensors.
         unsafe { k.add_f16(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), a.as_mut_ptr().cast(), b.as_ptr().cast(), n) }?;
@@ -107,7 +109,9 @@ pub fn add_into_f32(gpu: &Gpu, arena: &Arena, acc: &Tensor, x: &Tensor) -> Resul
     }
     let (a, b) = (arena.slice::<f32>(acc), arena.slice::<f16>(x));
     // SAFETY: n elements in each tensor, one thread per element, and the tensors differ.
-    unsafe { gpu.kernels()?.add_f16_into_f32(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), a.as_mut_ptr(), b.as_ptr().cast(), n) }?;
+    unsafe {
+        gpu.kernels()?.add_f16_into_f32(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), a.as_mut_ptr(), b.as_ptr().cast(), n)
+    }?;
     Ok(())
 }
 

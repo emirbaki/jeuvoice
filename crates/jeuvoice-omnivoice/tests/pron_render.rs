@@ -17,7 +17,7 @@ use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 use jeuvoice_omnivoice::decode::Params;
 use jeuvoice_omnivoice::duration::TrLength;
 use jeuvoice_omnivoice::parts::plan_parts_pron;
-use jeuvoice_omnivoice::service::{Voice, write_wav, PartRequest};
+use jeuvoice_omnivoice::service::{PartRequest, Voice, write_wav};
 
 /// The combined adapter of the burst1 default preset, when the local copy exists.
 const LOCAL_ADAPTER: &str = r"D:\MLProjelerim\tts_lab\outputs\omnivoice_tr3_burst1";

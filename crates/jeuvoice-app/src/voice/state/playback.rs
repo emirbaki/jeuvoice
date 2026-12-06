@@ -41,11 +41,7 @@ impl VoiceTab {
         }
         // From a stopped bar or the end, Play starts over; Resume keeps the place.
         let duration = self.duration();
-        let at = if self.transport == VoiceTransport::Stopped || self.view.playhead >= duration - 0.01 {
-            0.0
-        } else {
-            self.view.playhead
-        };
+        let at = if self.transport == VoiceTransport::Stopped || self.view.playhead >= duration - 0.01 { 0.0 } else { self.view.playhead };
         self.view.playhead = at;
         if let Some(pb) = player.player(PlayerOwner::Voice) {
             pb.seek(at);

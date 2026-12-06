@@ -10,8 +10,8 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use jeuvoice_gpu::blas::Blas;
 use jeuvoice_gpu::Gpu;
+use jeuvoice_gpu::blas::Blas;
 use jeuvoice_omnivoice::audio_decode::{decode_wave, post_process};
 use jeuvoice_omnivoice::audio_weights::AudioWeights;
 use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
@@ -20,10 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tokens_path = PathBuf::from(std::env::args().nth(1).ok_or("usage: render_wav <tokens.bin> <out.wav>")?);
     let out = PathBuf::from(std::env::args().nth(2).ok_or("usage: render_wav <tokens.bin> <out.wav>")?);
     let bytes = std::fs::read(&tokens_path)?;
-    let tokens: Vec<i32> = bytes
-        .chunks_exact(4)
-        .map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect();
+    let tokens: Vec<i32> = bytes.chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
     let frames = tokens.len() / 8;
     if frames == 0 || tokens.len() != frames * 8 {
         return Err(format!("{} does not hold whole codebook rows", tokens_path.display()).into());
@@ -43,12 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let wave = jeuvoice_omnivoice::pitch::shift(&wave, 24_000, semitones);
 
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 24_000,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
+    let spec = hound::WavSpec { channels: 1, sample_rate: 24_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut writer = hound::WavWriter::create(&out, spec)?;
     for v in &wave {
         let clipped = v.clamp(-1.0, 1.0);

@@ -121,8 +121,7 @@ impl TensorIndex {
 
     /// The tensor named `name`, or a `ModelLoad` error that names it.
     pub fn entry(&self, name: &str) -> Result<&TensorEntry> {
-        self.get(name)
-            .ok_or_else(|| TtsError::ModelLoad(format!("{} has no tensor {name}", self.path.display())))
+        self.get(name).ok_or_else(|| TtsError::ModelLoad(format!("{} has no tensor {name}", self.path.display())))
     }
 
     pub fn names(&self) -> impl Iterator<Item = &str> {
@@ -152,14 +151,8 @@ impl TensorIndex {
         let want = e.numel();
         let got: Vec<f32> = match e.dtype {
             SafeDtype::F32 => raw.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
-            SafeDtype::F16 => raw
-                .chunks_exact(2)
-                .map(|c| half::f16::from_bits(u16::from_le_bytes([c[0], c[1]])).to_f32())
-                .collect(),
-            SafeDtype::BF16 => raw
-                .chunks_exact(2)
-                .map(|c| f32::from_bits((u16::from_le_bytes([c[0], c[1]]) as u32) << 16))
-                .collect(),
+            SafeDtype::F16 => raw.chunks_exact(2).map(|c| half::f16::from_bits(u16::from_le_bytes([c[0], c[1]])).to_f32()).collect(),
+            SafeDtype::BF16 => raw.chunks_exact(2).map(|c| f32::from_bits((u16::from_le_bytes([c[0], c[1]]) as u32) << 16)).collect(),
             other => return Err(TtsError::ModelLoad(format!("{name} is {other:?}, not a float tensor"))),
         };
         if got.len() != want {

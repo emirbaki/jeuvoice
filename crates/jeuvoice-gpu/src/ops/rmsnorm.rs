@@ -32,9 +32,7 @@ pub fn rmsnorm(gpu: &Gpu, arena: &Arena, x: &Tensor, w: &Tensor, y: &Tensor, eps
         }
         DType::F16 => {
             let (xs, ws, ys) = (arena.slice::<half::f16>(x), arena.slice::<half::f16>(w), arena.slice::<half::f16>(y));
-            unsafe {
-                k.rmsnorm_f16(gpu.stream(), cfg, xs.as_ptr().cast(), ws.as_ptr().cast(), ys.as_mut_ptr().cast(), d, eps)
-            }?;
+            unsafe { k.rmsnorm_f16(gpu.stream(), cfg, xs.as_ptr().cast(), ws.as_ptr().cast(), ys.as_mut_ptr().cast(), d, eps) }?;
         }
         DType::I32 => panic!("rmsnorm takes F32 or F16"),
     }

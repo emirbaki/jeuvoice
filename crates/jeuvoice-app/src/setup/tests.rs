@@ -3,16 +3,16 @@
 
 use std::io::Cursor;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
 
 use jeuvoice_core::train_prep::{FetchError, FileBody, Hub, RepoFile, Snapshot};
 
 use crate::runtime_paths::detect_from;
+use crate::setup::SetupStep;
 use crate::setup::state::{CommandRunner, ModelSetup, RunResult, SetupDriver, SetupRequest, SetupState, needs_setup};
 use crate::setup::steps::run;
-use crate::setup::SetupStep;
 
 /// Records each command the steps run.
 struct FakeRunner {
@@ -56,19 +56,9 @@ fn run_with_voice(paths: crate::runtime_paths::RuntimePaths, runner: &FakeRunner
     run_model(paths, runner, model, voice_available)
 }
 
-fn run_model(
-    paths: crate::runtime_paths::RuntimePaths,
-    runner: &FakeRunner,
-    model: ModelSetup,
-    voice_available: bool,
-) -> Vec<SetupState> {
+fn run_model(paths: crate::runtime_paths::RuntimePaths, runner: &FakeRunner, model: ModelSetup, voice_available: bool) -> Vec<SetupState> {
     let states = Mutex::new(Vec::new());
-    run(
-        SetupRequest { paths, voice_available, model },
-        runner,
-        |s| states.lock().unwrap().push(s),
-        |s| states.lock().unwrap().push(s),
-    );
+    run(SetupRequest { paths, voice_available, model }, runner, |s| states.lock().unwrap().push(s), |s| states.lock().unwrap().push(s));
     collect(&states)
 }
 
@@ -245,7 +235,6 @@ fn the_driver_waits_only_for_an_installed_env_that_needs_it() {
     assert_eq!(SetupDriver::new(None).state(), &SetupState::NotNeeded);
 }
 
-
 /// A ready install: the marker with the current version.
 fn make_ready_env(paths: &crate::runtime_paths::RuntimePaths) {
     std::fs::create_dir_all(&paths.data).unwrap();
@@ -303,7 +292,11 @@ fn the_setup_card_is_centered() {
     };
     let mut app = App::new(deps);
     app.tab = Tab::Voice;
-    app.setup.set_state_for_tests(SetupState::Running { step: SetupStep::CheckGpu, progress: 0.5, detail: "Checking the graphics card…".into() });
+    app.setup.set_state_for_tests(SetupState::Running {
+        step: SetupStep::CheckGpu,
+        progress: 0.5,
+        detail: "Checking the graphics card…".into(),
+    });
     let mut rt = Runtime::new(app, crate::view::view, (1100.0, 720.0), Env { system_dark: true, scale: 2.0 });
     for _ in 0..3 {
         rt.frame(1.0 / 60.0);

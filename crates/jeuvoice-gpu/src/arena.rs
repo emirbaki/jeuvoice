@@ -7,8 +7,8 @@
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use cuda_core::{DeviceBuffer, Stream};
 use cuda_core::sys;
+use cuda_core::{DeviceBuffer, Stream};
 
 use crate::tensor::{DevSlice, Element, Tensor};
 use crate::{DType, Gpu, GpuError};
@@ -128,9 +128,7 @@ impl Arena {
         let bytes = std::mem::size_of_val(data);
         // SAFETY: `dst` has room for `bytes` (checked in `slice`), `data` is valid for
         // `bytes`, and the stream sync below finishes the copy before `data` can go away.
-        check(unsafe {
-            sys::cuMemcpyHtoDAsync_v2(dst.ptr, data.as_ptr().cast(), bytes, stream.cu_stream())
-        })?;
+        check(unsafe { sys::cuMemcpyHtoDAsync_v2(dst.ptr, data.as_ptr().cast(), bytes, stream.cu_stream()) })?;
         stream.synchronize()?;
         Ok(())
     }

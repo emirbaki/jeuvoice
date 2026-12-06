@@ -63,13 +63,8 @@ pub fn attention(
     match kind {
         AttnKind::Naive => {
             let scratch = scratch.expect("attention: AttnKind::Naive needs the scratch tensor");
-            let (qs, ks, vs, os, ss) = (
-                arena.slice::<f16>(q),
-                arena.slice::<f16>(k),
-                arena.slice::<f16>(v),
-                arena.slice::<f16>(out),
-                arena.slice::<f16>(scratch),
-            );
+            let (qs, ks, vs, os, ss) =
+                (arena.slice::<f16>(q), arena.slice::<f16>(k), arena.slice::<f16>(v), arena.slice::<f16>(out), arena.slice::<f16>(scratch));
             let stride = seq * FLASH_D;
             // scores[h] = scale · q[h] · k[h]ᵀ. The scale goes into the GEMM: cuBLAS applies it
             // in f32 before it rounds to f16. An unscaled score can pass the f16 limit (65504)
@@ -89,8 +84,16 @@ pub fn attention(
             };
             // SAFETY: one block per 64 query rows and head, FTC_THREADS threads, shapes checked above.
             unsafe {
-                gpu.kernels()?
-                    .flash_attn_tc_f16(gpu.stream(), cfg, qs.as_ptr().cast(), ks.as_ptr().cast(), vs.as_ptr().cast(), os.as_mut_ptr().cast(), seq, ATTN_SCALE)
+                gpu.kernels()?.flash_attn_tc_f16(
+                    gpu.stream(),
+                    cfg,
+                    qs.as_ptr().cast(),
+                    ks.as_ptr().cast(),
+                    vs.as_ptr().cast(),
+                    os.as_mut_ptr().cast(),
+                    seq,
+                    ATTN_SCALE,
+                )
             }?;
         }
         AttnKind::Flash => {
@@ -102,8 +105,16 @@ pub fn attention(
             };
             // SAFETY: one block per (row, head), 64 threads, and the shapes are checked above.
             unsafe {
-                gpu.kernels()?
-                    .flash_attn_f16(gpu.stream(), cfg, qs.as_ptr().cast(), ks.as_ptr().cast(), vs.as_ptr().cast(), os.as_mut_ptr().cast(), seq, ATTN_SCALE)
+                gpu.kernels()?.flash_attn_f16(
+                    gpu.stream(),
+                    cfg,
+                    qs.as_ptr().cast(),
+                    ks.as_ptr().cast(),
+                    vs.as_ptr().cast(),
+                    os.as_mut_ptr().cast(),
+                    seq,
+                    ATTN_SCALE,
+                )
             }?;
         }
     }
@@ -237,13 +248,8 @@ pub fn attention_bidir_grouped(
         return Ok(());
     }
     // 1. The query heads of one key head are adjacent, so one GEMM can process the whole group.
-    let (qs, ks, vs, ss, os) = (
-        arena.slice::<f16>(q),
-        arena.slice::<f16>(k),
-        arena.slice::<f16>(v),
-        scratch_arena.slice::<f16>(scores),
-        arena.slice::<f16>(out),
-    );
+    let (qs, ks, vs, ss, os) =
+        (arena.slice::<f16>(q), arena.slice::<f16>(k), arena.slice::<f16>(v), scratch_arena.slice::<f16>(scores), arena.slice::<f16>(out));
     let kv_batch = b * h_kv;
     let score_batch = b * hq;
     let group = hq / h_kv;
@@ -281,8 +287,15 @@ pub fn split_heads(gpu: &Gpu, arena: &Arena, x: &Tensor, y: &Tensor) -> Result<(
     let (xs, ys) = (arena.slice::<f16>(x), arena.slice::<f16>(y));
     // SAFETY: one thread per element, the grid covers `n`, and y has `n` elements.
     unsafe {
-        gpu.kernels()?
-            .split_heads_f16(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), xs.as_ptr().cast(), ys.as_mut_ptr().cast(), seq, heads, n)
+        gpu.kernels()?.split_heads_f16(
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(n)),
+            xs.as_ptr().cast(),
+            ys.as_mut_ptr().cast(),
+            seq,
+            heads,
+            n,
+        )
     }?;
     Ok(())
 }
@@ -301,8 +314,15 @@ pub fn merge_heads(gpu: &Gpu, arena: &Arena, h: &Tensor, y: &Tensor) -> Result<(
     let (hs, ys) = (arena.slice::<f16>(h), arena.slice::<f16>(y));
     // SAFETY: one thread per element, the grid covers `n`, and h has `n` elements.
     unsafe {
-        gpu.kernels()?
-            .merge_heads_f16(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n)), hs.as_ptr().cast(), ys.as_mut_ptr().cast(), seq, heads, n)
+        gpu.kernels()?.merge_heads_f16(
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(n)),
+            hs.as_ptr().cast(),
+            ys.as_mut_ptr().cast(),
+            seq,
+            heads,
+            n,
+        )
     }?;
     Ok(())
 }

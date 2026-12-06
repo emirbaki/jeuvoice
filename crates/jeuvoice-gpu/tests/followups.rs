@@ -38,8 +38,7 @@ fn blas_outlives_gpu_value() {
     let arena = Arena::new(&gpu2, &plan).unwrap();
     arena.upload(&gpu2, &a, &vec![f16::from_f32(1.0); m * k]).unwrap();
     arena.upload(&gpu2, &b, &vec![f16::from_f32(2.0); k * n]).unwrap();
-    blas.gemm_f16(&gpu2, &arena.slice(&a), Op::N, &arena.slice(&b), Op::N, &arena.slice(&c), m, n, k, 1.0, 0.0)
-        .unwrap();
+    blas.gemm_f16(&gpu2, &arena.slice(&a), Op::N, &arena.slice(&b), Op::N, &arena.slice(&c), m, n, k, 1.0, 0.0).unwrap();
     let got = arena.download::<f16>(&gpu2, &c).unwrap();
     assert!(got.iter().all(|v| v.to_f32() == 16.0));
 }

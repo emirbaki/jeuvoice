@@ -42,8 +42,7 @@ fn recipe_json(name: &str) -> Option<&'static str> {
 
 /// Copy the recipe JSON of `name` to the OS clipboard.
 pub fn copy_recipe(name: &str) -> Result<(), String> {
-    let text = recipe_json(name)
-        .ok_or_else(|| tr!("This recipe is not in the app.", "Bu tarif uygulamada yok.").to_string())?;
+    let text = recipe_json(name).ok_or_else(|| tr!("This recipe is not in the app.", "Bu tarif uygulamada yok.").to_string())?;
     arboard::Clipboard::new()
         .and_then(|mut cb| cb.set_text(text))
         .map_err(|_| tr!("The clipboard could not be written.", "Pano yazılamadı.").to_string())
@@ -57,12 +56,16 @@ pub fn view(recipe: &Recipe) -> El {
         row()
             .w_full()
             .gap(space::S2)
-            .child(text(tr!("How {} was made", "{} nasıl yapıldı", recipe.name).as_str()).font(type_::TITLE).color(t.text).grow(1.0).min_w(0.0))
+            .child(
+                text(tr!("How {} was made", "{} nasıl yapıldı", recipe.name).as_str())
+                    .font(type_::TITLE)
+                    .color(t.text)
+                    .grow(1.0)
+                    .min_w(0.0),
+            )
             .child(button("train-recipe-close", tr!("Close", "Kapat"), true, |s, _| s.train.show_recipe = None)),
     );
-    page = page.child(
-        text(recipe.notes.as_str()).key("train-recipe-notes").font(type_::BODY).color(t.text).wrap(),
-    );
+    page = page.child(text(recipe.notes.as_str()).key("train-recipe-notes").font(type_::BODY).color(t.text).wrap());
     page = page.child(
         text(tr!("Base model: {}", "Temel model: {}", recipe.base_model).as_str())
             .key("train-recipe-base")
@@ -76,7 +79,12 @@ pub fn view(recipe: &Recipe) -> El {
             tr!(
                 "Steps {} · LoRA r {} alpha {} · batch {} · save every {} · lr {}",
                 "Adım {} · LoRA r {} alpha {} · toplu {} · her {} adımda kayıt · lr {}",
-                st.steps, st.lora_r, st.lora_alpha, st.batch_tokens, st.save_steps, st.learning_rate
+                st.steps,
+                st.lora_r,
+                st.lora_alpha,
+                st.batch_tokens,
+                st.save_steps,
+                st.learning_rate
             )
             .as_str(),
         )
@@ -114,21 +122,13 @@ pub fn view(recipe: &Recipe) -> El {
     page = page.child(
         row()
             .gap(space::S2)
-            .child(button("train-recipe-copy", tr!("Copy recipe", "Tarifi kopyala"), true, move |s, _| {
-                match copy_recipe(&copy_name) {
-                    Ok(()) => s.train.notice = Some(tr!("Copied the recipe.", "Tarif kopyalandı.").into()),
-                    Err(e) => s.train.notice = Some(e),
-                }
+            .child(button("train-recipe-copy", tr!("Copy recipe", "Tarifi kopyala"), true, move |s, _| match copy_recipe(&copy_name) {
+                Ok(()) => s.train.notice = Some(tr!("Copied the recipe.", "Tarif kopyalandı.").into()),
+                Err(e) => s.train.notice = Some(e),
             }))
             .child(button("train-like-recipe", train_label.as_str(), true, move |s, _| s.train.train_like(&train_name))),
     );
-    col()
-        .w_full()
-        .gap(space::S2)
-        .padding(space::S2)
-        .radius(10.0)
-        .fill(t.card)
-        .child(page)
+    col().w_full().gap(space::S2).padding(space::S2).radius(10.0).fill(t.card).child(page)
 }
 
 /// The source rows of unpointed local recipe sources say this.

@@ -164,4 +164,3 @@ fn a_model_that_is_not_large_v3_turbo_is_rejected() {
         other => panic!("a model that is not large-v3-turbo must be ModelLoad, got {:?}", other),
     }
 }
-

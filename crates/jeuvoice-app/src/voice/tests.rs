@@ -5,14 +5,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::services::engine_api::{EngineApi, FakeEngineApi, JobId, JobState, JobStatus, RenderRequest};
 use jeuvoice_core::preset::{AdapterRef, DEFAULT_ADAPTER_SCALE, ModelRef, Preset, PresetKind, save_preset};
 use jeuvoice_core::transcript::{Transcript, Word};
-use crate::services::engine_api::{EngineApi, FakeEngineApi, JobId, JobState, JobStatus, RenderRequest};
 use jeuvoice_whisper::{FakeTranscriber, TranscribeOptions, Transcriber, WhisperError};
 use rune::{Env, FileDialogKind, Runtime};
 
-use crate::settings::MemStore;
 use crate::services::player::PlayerOwner;
+use crate::settings::MemStore;
 use crate::state::{App, Deps};
 use crate::view::view;
 use crate::voice::autofix::BurstFlag;
@@ -22,19 +22,12 @@ use crate::voice::state::{PendingAction, VoiceState, projects_root};
 struct Spanning;
 
 impl Transcriber for Spanning {
-    fn transcribe(
-        &self,
-        samples: &[f32],
-        opts: &TranscribeOptions,
-        _: &mut dyn FnMut(f32),
-    ) -> Result<Transcript, WhisperError> {
+    fn transcribe(&self, samples: &[f32], opts: &TranscribeOptions, _: &mut dyn FnMut(f32)) -> Result<Transcript, WhisperError> {
         let secs = samples.len() as f64 / 16_000.0;
         let n = (secs / 0.25).ceil().max(1.0) as usize;
         Ok(Transcript {
             language: opts.language.clone(),
-            words: (0..n)
-                .map(|i| Word { text: format!("w{i}"), start: i as f64 * 0.25, end: (i + 1) as f64 * 0.25, prob: 1.0 })
-                .collect(),
+            words: (0..n).map(|i| Word { text: format!("w{i}"), start: i as f64 * 0.25, end: (i + 1) as f64 * 0.25, prob: 1.0 }).collect(),
         })
     }
 }
@@ -53,12 +46,7 @@ impl StretchEar {
 }
 
 impl Transcriber for StretchEar {
-    fn transcribe(
-        &self,
-        _samples: &[f32],
-        opts: &TranscribeOptions,
-        _: &mut dyn FnMut(f32),
-    ) -> Result<Transcript, WhisperError> {
+    fn transcribe(&self, _samples: &[f32], opts: &TranscribeOptions, _: &mut dyn FnMut(f32)) -> Result<Transcript, WhisperError> {
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
         let plan = self.plan.lock().unwrap();
         let seconds = plan.get(call).copied().flatten();
@@ -231,17 +219,9 @@ struct OrderEar {
 }
 
 impl Transcriber for OrderEar {
-    fn transcribe(
-        &self,
-        _samples: &[f32],
-        opts: &TranscribeOptions,
-        _: &mut dyn FnMut(f32),
-    ) -> Result<Transcript, WhisperError> {
+    fn transcribe(&self, _samples: &[f32], opts: &TranscribeOptions, _: &mut dyn FnMut(f32)) -> Result<Transcript, WhisperError> {
         self.log.push("transcribe");
-        Ok(Transcript {
-            language: opts.language.clone(),
-            words: heard("Joel Ellie").words,
-        })
+        Ok(Transcript { language: opts.language.clone(), words: heard("Joel Ellie").words })
     }
 }
 
@@ -323,7 +303,8 @@ impl EngineApi for LoadSpy {
     }
 }
 
-fn test_preset(presets: &Path) -> Preset {    let preset = Preset {
+fn test_preset(presets: &Path) -> Preset {
+    let preset = Preset {
         name: "test".into(),
         kind: PresetKind::Seed,
         ref_audio: None,
@@ -402,13 +383,7 @@ impl EngineApi for Stopping {
     }
     fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
         if id == "stop-render" {
-            return Ok(JobStatus {
-                state: JobState::Cancelled,
-                progress: 0.5,
-                message: "Stopped.".into(),
-                result: None,
-                error: None,
-            });
+            return Ok(JobStatus { state: JobState::Cancelled, progress: 0.5, message: "Stopped.".into(), result: None, error: None });
         }
         self.inner.job(id)
     }
@@ -423,7 +398,8 @@ impl EngineApi for Stopping {
 struct Rig {
     rt: Runtime<App>,
     tmp: tempfile::TempDir,
-}impl Rig {
+}
+impl Rig {
     fn with_engine(engine: Arc<dyn EngineApi>) -> Self {
         Self::with_all(engine, Arc::new(FakeTranscriber(heard("Joel Ellie"))))
     }
@@ -475,7 +451,11 @@ struct Rig {
                     self.rt.state.voice.notice,
                     self.rt.state.voice.timeline.is_some(),
                     self.rt.state.voice.project.is_some(),
-                    self.rt.state.voice.project.as_ref().map(|p| p.paragraphs.iter().map(|q| (q.index, q.takes.len(), q.splices.len())).collect::<Vec<_>>()),
+                    self.rt.state.voice.project.as_ref().map(|p| p
+                        .paragraphs
+                        .iter()
+                        .map(|q| (q.index, q.takes.len(), q.splices.len()))
+                        .collect::<Vec<_>>()),
                     self.rt.state.voice.view.selection,
                     self.rt.state.voice.picked_take,
                     self.rt.state.voice.project.as_ref().map(|p| p.paragraphs.iter().map(|q| q.splices.clone()).collect::<Vec<_>>()),
@@ -550,10 +530,7 @@ fn the_pronunciation_dictionary_reaches_the_engine_request() {
     let seen = spy.seen.lock().unwrap().clone();
     let pair = ("Beethoven".to_string(), "Betovın".to_string());
     assert!(seen.iter().any(|r| r.pronounce.contains(&pair)), "the render request carries the dictionary: {seen:?}");
-    assert!(
-        rig.rt.state.voice.project.as_ref().unwrap().terms.pronounce.contains(&pair),
-        "the project saves the dictionary"
-    );
+    assert!(rig.rt.state.voice.project.as_ref().unwrap().terms.pronounce.contains(&pair), "the project saves the dictionary");
 }
 
 #[test]
@@ -568,18 +545,11 @@ fn the_pronunciation_panel_offers_both_homophones() {
 #[test]
 fn a_long_script_scrolls_inside_its_panel_instead_of_covering_the_status() {
     let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
-    let script = (1..=60)
-        .map(|i| format!("Paragraf {i} burada duruyor ve satır uzuyor."))
-        .collect::<Vec<_>>()
-        .join("\n\n");
+    let script = (1..=60).map(|i| format!("Paragraf {i} burada duruyor ve satır uzuyor.")).collect::<Vec<_>>().join("\n\n");
     rig.paste_script(&script);
     let elements = rig.rt.elements();
-    let find = |key: &str| {
-        elements
-            .iter()
-            .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-            .unwrap_or_else(|| panic!("{key} is on screen"))
-    };
+    let find =
+        |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is on screen"));
     let viewport = find("voice-script-viewport");
     let field = find("voice-script");
     let status = find("voice-status");
@@ -596,10 +566,7 @@ fn a_stopped_render_is_a_message_not_a_failure() {
     rig.tap("voice-generate");
     rig.until("the stop message", |s| s.voice.notice.is_some());
     assert!(matches!(rig.rt.state.voice.state, VoiceState::Ready), "a stop is not a failure");
-    assert_eq!(
-        rig.rt.state.voice.notice.as_deref(),
-        Some("The render stopped. The finished parts are kept.")
-    );
+    assert_eq!(rig.rt.state.voice.notice.as_deref(), Some("The render stopped. The finished parts are kept."));
 }
 
 #[test]
@@ -668,9 +635,7 @@ fn word_fixes_render_every_candidate_before_whisper_runs() {
     rig.rt.frame(1.0 / 60.0);
     rig.rt.frame(1.0 / 60.0);
     rig.tap("voice-redo-word");
-    rig.until("four word takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5) && !s.voice.is_busy()
-    });
+    rig.until("four word takes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5) && !s.voice.is_busy());
     let calls = log.calls();
     assert_eq!(calls.iter().filter(|c| **c == "inpaint").count(), 4, "{calls:?}");
     assert_eq!(calls.iter().filter(|c| **c == "transcribe").count(), 4, "{calls:?}");
@@ -705,10 +670,7 @@ fn the_render_time_line_reads_well_in_both_languages() {
     assert_eq!(render_time_text(&slow), "4.0 s of audio in 8.0 s (0.5× real time). The model load took 9.1 s.");
     crate::i18n::set_lang(crate::i18n::Lang::Tr);
     assert_eq!(render_time_text(&fast), "8,8 sn ses, 2,4 sn'de üretildi (gerçek zamanın 3,6 katı).");
-    assert_eq!(
-        render_time_text(&slow),
-        "4,0 sn ses, 8,0 sn'de üretildi (gerçek zamanın 0,5 katı). Model 9,1 sn'de yüklendi."
-    );
+    assert_eq!(render_time_text(&slow), "4,0 sn ses, 8,0 sn'de üretildi (gerçek zamanın 0,5 katı). Model 9,1 sn'de yüklendi.");
     crate::i18n::set_lang(crate::i18n::Lang::En);
 }
 
@@ -716,19 +678,16 @@ fn the_render_time_line_reads_well_in_both_languages() {
 fn the_play_button_takes_the_player_and_plays_the_timeline() {
     let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
     // Transcribe may own the shared player after an earlier file.
-    rig.rt.state.transcribe.player_mut().load(
-        PlayerOwner::Transcribe,
-        jeuvoice_core::audio::Audio { samples: vec![0.0; 100], rate: 16_000 },
-    );
+    rig.rt
+        .state
+        .transcribe
+        .player_mut()
+        .load(PlayerOwner::Transcribe, jeuvoice_core::audio::Audio { samples: vec![0.0; 100], rate: 16_000 });
     rig.paste_script("Birinci paragraf burada bitiyor.");
     rig.tap("voice-generate");
     rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
     rig.tap("voice-play");
-    assert_eq!(
-        rig.rt.state.transcribe.player().owner(),
-        Some(PlayerOwner::Voice),
-        "the Voice tab takes the player and loads the timeline"
-    );
+    assert_eq!(rig.rt.state.transcribe.player().owner(), Some(PlayerOwner::Voice), "the Voice tab takes the player and loads the timeline");
 }
 
 #[test]
@@ -858,12 +817,7 @@ fn snap_voice_to(name: &str, view: fn(&App, &mut rune::Cx<App>) -> rune::El) {
             Word { text: "giriyor.".into(), start: 0.7, end: 1.5, prob: 0.9 },
         ];
         let audio = Audio { samples: vec![0.1; 2 * 24_000], rate: 24_000 };
-        let peaks = Peaks {
-            per_second: PEAKS_PER_SECOND,
-            min: vec![-0.1; 20],
-            max: vec![0.1; 20],
-            zcr: vec![0.05; 20],
-        };
+        let peaks = Peaks { per_second: PEAKS_PER_SECOND, min: vec![-0.1; 20], max: vec![0.1; 20], zcr: vec![0.05; 20] };
         app.voice.project = Some(Project {
             version: 1,
             name: "ornek".into(),
@@ -934,9 +888,7 @@ fn a_queued_retake_runs_as_a_retake() {
         model_loaded: true,
         version: "test".into(),
     };
-    rig.rt.update(move |s, _| {
-        s.transcribe.engine_mut().set_state_for_tests(crate::services::engine::EngineState::Ready(health))
-    });
+    rig.rt.update(move |s, _| s.transcribe.engine_mut().set_state_for_tests(crate::services::engine::EngineState::Ready(health)));
     rig.until("the queued retake ends", |s| {
         s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 2) && !s.voice.is_busy()
     });
@@ -958,7 +910,9 @@ fn is_busy_matches_the_state_enum() {
     assert!(!rig.rt.state.voice.is_busy(), "a failure is not busy");
     rig.rt.update(|s, _| s.voice.state = VoiceState::Starting(PendingAction::Generate));
     assert!(rig.rt.state.voice.is_busy(), "a waiting action is busy");
-    rig.rt.update(|s, _| s.voice.state = VoiceState::Rendering { kind: crate::voice::state::JobKind::Retakes, progress: "Retaking…".into() });
+    rig.rt.update(|s, _| {
+        s.voice.state = VoiceState::Rendering { kind: crate::voice::state::JobKind::Retakes, progress: "Retaking…".into() }
+    });
     assert!(rig.rt.state.voice.is_busy(), "a render is busy");
     rig.rt.update(|s, _| s.voice.state = VoiceState::Autofixing { progress: "Fixing the bursts…".into() });
     assert!(rig.rt.state.voice.is_busy(), "the burst fix is busy");
@@ -975,15 +929,10 @@ fn undo_after_a_pronunciation_edit_keeps_the_edit_undone_on_retake() {
     assert_eq!(rig.rt.state.voice.pronounce.len(), 1, "the edit is in the list");
     rig.tap("voice-undo");
     assert!(rig.rt.state.voice.pronounce.is_empty(), "undo clears the list");
-    assert!(
-        rig.rt.state.voice.project.as_ref().is_some_and(|p| p.terms.pronounce.is_empty()),
-        "undo clears the project dictionary"
-    );
+    assert!(rig.rt.state.voice.project.as_ref().is_some_and(|p| p.terms.pronounce.is_empty()), "undo clears the project dictionary");
     let before = rig.rt.state.voice.project.as_ref().unwrap().paragraphs[0].takes.len();
     rig.tap("voice-retake");
-    rig.until("the retake lands", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() > before) && !s.voice.is_busy()
-    });
+    rig.until("the retake lands", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() > before) && !s.voice.is_busy());
     assert!(
         rig.rt.state.voice.project.as_ref().is_some_and(|p| p.terms.pronounce.is_empty()),
         "the undone edit does not come back on the next retake"
@@ -1061,10 +1010,7 @@ fn a_broken_project_file_opens_the_backup_and_says_so() {
     jeuvoice_core::project::save(&project, &dir).unwrap();
     std::fs::write(dir.join("project.json"), b"not json").unwrap();
     rig.rt.update(|s, _| s.voice.open_project(&dir));
-    assert_eq!(
-        rig.rt.state.voice.notice.as_deref(),
-        Some("The project file was damaged. JeuVoice opened the backup.")
-    );
+    assert_eq!(rig.rt.state.voice.notice.as_deref(), Some("The project file was damaged. JeuVoice opened the backup."));
     assert_eq!(rig.rt.state.voice.project.as_ref().map(|p| p.name.as_str()), Some("Bozuk"));
 }
 
@@ -1083,25 +1029,18 @@ fn retake_use_take_and_undo() {
     drag_wave(&mut rig, 2.0, 2.5);
     assert!(rig.rt.state.voice.view.selection.is_some(), "the drag selects");
     rig.tap("word-2");
-    assert!(
-        (rig.rt.state.voice.view.playhead - 0.5).abs() < 0.01,
-        "tapping a word seeks to it"
-    );
+    assert!((rig.rt.state.voice.view.playhead - 0.5).abs() < 0.01, "tapping a word seeks to it");
     // Re-select the region: seeking cleared nothing, but the drag claims it fresh.
     drag_wave(&mut rig, 2.0, 2.5);
     rig.tap("voice-retake");
-    rig.until("three takes appear", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[1].takes.len() == 4)
-    });
+    rig.until("three takes appear", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[1].takes.len() == 4));
     assert!(rig.on_screen("take-2") && rig.on_screen("take-3") && rig.on_screen("take-4"));
     assert_eq!(rig.rt.state.voice.project.as_ref().unwrap().paragraphs[0].takes.len(), 1);
 
     // Use take 2: the timeline shrinks by old span minus new span (1.5 s to 1.0 s).
     rig.tap("take-2");
     rig.tap("voice-use-take");
-    rig.until("the splice applies", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[1].splices.len() == 1)
-    });
+    rig.until("the splice applies", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[1].splices.len() == 1));
     let samples_after = rig.rt.state.voice.timeline.as_ref().unwrap().audio.samples.len();
     assert_eq!(samples_after, samples_before - 12_000, "0.5 s shorter");
     let p0 = &rig.rt.state.voice.project.as_ref().unwrap().paragraphs[0];
@@ -1110,13 +1049,9 @@ fn retake_use_take_and_undo() {
 
     // Undo restores the old timeline; redo changes it again.
     rig.tap("voice-undo");
-    rig.until("undo restores", |s| {
-        s.voice.timeline.as_ref().is_some_and(|t| t.audio.samples.len() == samples_before)
-    });
+    rig.until("undo restores", |s| s.voice.timeline.as_ref().is_some_and(|t| t.audio.samples.len() == samples_before));
     rig.tap("voice-redo");
-    rig.until("redo changes again", |s| {
-        s.voice.timeline.as_ref().is_some_and(|t| t.audio.samples.len() == samples_after)
-    });
+    rig.until("redo changes again", |s| s.voice.timeline.as_ref().is_some_and(|t| t.audio.samples.len() == samples_after));
 }
 
 /// A reopened project has takes but no region. "Try 3 more" then retakes the whole panel
@@ -1165,17 +1100,10 @@ fn fix_word_sends_a_respell() {
     rig.rt.paste("w1x");
     rig.rt.frame(1.0 / 60.0);
     rig.tap("voice-retake-word");
-    rig.until("retakes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 4)
-    });
+    rig.until("retakes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 4));
     let seen = spy.seen.lock().unwrap().clone();
-    assert!(
-        seen.iter().any(|r| r.respell.contains(&("w1".to_string(), "w1x".to_string()))),
-        "the retake render carries the respell"
-    );
-    assert!(
-        rig.rt.state.voice.project.as_ref().unwrap().terms.respell.contains(&("w1".to_string(), "w1x".to_string()))
-    );
+    assert!(seen.iter().any(|r| r.respell.contains(&("w1".to_string(), "w1x".to_string()))), "the retake render carries the respell");
+    assert!(rig.rt.state.voice.project.as_ref().unwrap().terms.respell.contains(&("w1".to_string(), "w1x".to_string())));
 }
 
 #[test]
@@ -1219,9 +1147,7 @@ fn advanced_guidance_reaches_the_next_render() {
     rig.rt.frame(1.0 / 60.0);
     drag_wave(&mut rig, 0.5, 1.0);
     rig.tap("voice-retake");
-    rig.until("retakes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 4)
-    });
+    rig.until("retakes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 4));
     let seen = spy.seen.lock().unwrap().clone();
     let retakes: Vec<_> = seen.into_iter().filter(|r| r.base_seed >= 2000).collect();
     assert_eq!(retakes.len(), 3, "one job per seed");
@@ -1255,9 +1181,7 @@ fn fix_stretch_uses_the_inpaint_path_and_picks_the_shortest() {
     rig.rt.frame(1.0 / 60.0);
     assert!(rig.on_screen("voice-fix-stretch"), "the stretch action sits next to Retake word");
     rig.tap("voice-fix-stretch");
-    rig.until("four inpaint takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
-    });
+    rig.until("four inpaint takes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5));
 
     let jobs = inpaint_jobs(&spy);
     assert_eq!(jobs.len(), 4, "a word fix renders four seeds in place");
@@ -1269,10 +1193,7 @@ fn fix_stretch_uses_the_inpaint_path_and_picks_the_shortest() {
     let shortest = st.best().expect("a best take");
     let score = st.score(shortest).flatten().expect("the best take has a score");
     assert!(score < jeuvoice_core::transcript::STRETCH_WARN, "the short take scores {score}");
-    assert!(
-        !rig.text(&format!("take-score-{shortest}")).starts_with('⚠'),
-        "the best take carries no warning"
-    );
+    assert!(!rig.text(&format!("take-score-{shortest}")).starts_with('⚠'), "the best take carries no warning");
     assert_eq!(rig.rt.state.voice.picked_take, Some(shortest), "the best take is picked for Use this take");
 
     // The list puts the shortest take first and marks a long one.
@@ -1286,17 +1207,12 @@ fn fix_stretch_uses_the_inpaint_path_and_picks_the_shortest() {
         .collect();
     assert_eq!(rows.first(), Some(&format!("take-{shortest}")));
     let long = st.scores.iter().find(|(_, s)| s.is_some_and(|v| v > jeuvoice_core::transcript::STRETCH_WARN)).expect("a long take").0;
-    assert!(
-        rig.text(&format!("take-score-{long}")).starts_with('⚠'),
-        "a take over the threshold carries the warning"
-    );
+    assert!(rig.text(&format!("take-score-{long}")).starts_with('⚠'), "a take over the threshold carries the warning");
 
     // Three more takes join the same session and re-sort it. "+ Try 3 more" keeps the old
     // paragraph retake path, so these are whole-paragraph takes.
     rig.tap("voice-try-more");
-    rig.until("three more stretch takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 8)
-    });
+    rig.until("three more stretch takes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 8));
     let st = rig.rt.state.voice.stretch.as_ref().expect("the session grows");
     assert_eq!(st.scores.len(), 7);
     assert!(st.best().is_some());
@@ -1304,15 +1220,7 @@ fn fix_stretch_uses_the_inpaint_path_and_picks_the_shortest() {
 
 #[test]
 fn fix_stretch_says_when_the_word_is_missing() {
-    let ear = Arc::new(StretchEar::new(vec![
-        Some(0.3),
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-    ]));
+    let ear = Arc::new(StretchEar::new(vec![Some(0.3), None, None, None, None, None, None]));
     let mut rig = Rig::with_all(Arc::new(FakeEngineApi::new()), ear);
     rig.paste_script("çenesiyle damara tutunur.");
     rig.tap("voice-generate");
@@ -1321,9 +1229,7 @@ fn fix_stretch_says_when_the_word_is_missing() {
     rig.rt.frame(1.0 / 60.0);
     rig.rt.frame(1.0 / 60.0);
     rig.tap("voice-fix-stretch");
-    rig.until("the takes land without the word", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
-    });
+    rig.until("the takes land without the word", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5));
     let st = rig.rt.state.voice.stretch.as_ref().expect("a stretch session");
     assert_eq!(st.best(), None, "no take has the word");
     assert_eq!(rig.rt.state.voice.picked_take, None);
@@ -1336,16 +1242,12 @@ fn fix_stretch_says_when_the_word_is_missing() {
         .filter_map(|e| e.key)
         .filter(|k| k.starts_with("take-") && !k.starts_with("take-score-"))
         .collect();
-    assert_eq!(rows.first().map(String::as_str), Some("take-1"), "the list keeps its order");}
+    assert_eq!(rows.first().map(String::as_str), Some("take-1"), "the list keeps its order");
+}
 
 /// The inpaint jobs of a spy, in the order the engine saw them.
 fn inpaint_jobs(spy: &Spy) -> Vec<(u64, (usize, usize, usize, bool))> {
-    spy.seen
-        .lock()
-        .unwrap()
-        .iter()
-        .filter_map(|r| r.inpaint.map(|shape| (r.base_seed, shape)))
-        .collect()
+    spy.seen.lock().unwrap().iter().filter_map(|r| r.inpaint.map(|shape| (r.base_seed, shape))).collect()
 }
 
 /// The take WAV of paragraph `para`'s base take.
@@ -1403,9 +1305,7 @@ fn redo_word_uses_the_part_tokens_of_the_take() {
     rig.rt.frame(1.0 / 60.0);
     rig.rt.frame(1.0 / 60.0);
     rig.tap("voice-redo-word");
-    rig.until("four inpaint takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
-    });
+    rig.until("four inpaint takes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5));
 
     let jobs = inpaint_jobs(&spy);
     assert_eq!(jobs.len(), 4);
@@ -1432,9 +1332,7 @@ fn redo_word_uses_the_part_tokens_of_the_take() {
     rig.rt.frame(1.0 / 60.0);
     rig.rt.frame(1.0 / 60.0);
     rig.tap("voice-redo-word");
-    rig.until("four more inpaint takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 9)
-    });
+    rig.until("four more inpaint takes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 9));
     let seen = spy.seen.lock().unwrap();
     let job = seen.iter().rev().find(|r| r.inpaint.is_some()).expect("a second inpaint job");
     let second = job.tokens.clone().expect("the second fix needs no encode");
@@ -1462,9 +1360,7 @@ fn an_old_take_without_part_tokens_encodes_its_wav() {
     rig.rt.frame(1.0 / 60.0);
     rig.rt.frame(1.0 / 60.0);
     rig.tap("voice-redo-word");
-    rig.until("four inpaint takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
-    });
+    rig.until("four inpaint takes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5));
 
     let seen = spy.seen.lock().unwrap();
     let job = seen.iter().rev().find(|r| r.inpaint.is_some()).expect("an inpaint job");
@@ -1501,7 +1397,13 @@ fn the_rebuilt_take_keeps_the_other_parts() {
     let a = write_tokens("a.tokens", 18);
     let b = write_tokens("b.tokens", 27);
     let drafts = [
-        crate::voice::take_parts::NewPart { index: 1, text: "çenesiyle damara".into(), language: "tr".into(), samples: &first, tokens: Some(a) },
+        crate::voice::take_parts::NewPart {
+            index: 1,
+            text: "çenesiyle damara".into(),
+            language: "tr".into(),
+            samples: &first,
+            tokens: Some(a),
+        },
         crate::voice::take_parts::NewPart { index: 2, text: "tutunur.".into(), language: "tr".into(), samples: &second, tokens: Some(b) },
     ];
     let parts = crate::voice::take_parts::save_take(&take, &drafts, 0.1, 24_000).expect("the parts save");
@@ -1512,9 +1414,7 @@ fn the_rebuilt_take_keeps_the_other_parts() {
     rig.rt.frame(1.0 / 60.0);
     rig.rt.frame(1.0 / 60.0);
     rig.tap("voice-redo-word");
-    rig.until("four rebuilt takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
-    });
+    rig.until("four rebuilt takes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5));
 
     let made = last_take_path(&rig, 0);
     let kept = crate::voice::take_parts::load(&made).expect("the new take keeps both parts");
@@ -1549,19 +1449,14 @@ fn redo_word_renders_four_inpaint_takes_and_picks_the_best() {
     rig.rt.frame(1.0 / 60.0);
     assert!(rig.on_screen("voice-redo-word"), "the redo action sits next to Fix stretch");
     rig.tap("voice-redo-word");
-    rig.until("four inpaint takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
-    });
+    rig.until("four inpaint takes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5));
 
     let jobs = inpaint_jobs(&spy);
     assert_eq!(jobs.len(), 4, "four seeds, four inpaint jobs");
     assert!(jobs.iter().all(|&(_, (start, end, _, _))| start < end && start == 0), "the span holds the click");
     let span_text = "çenesiyle damara tutunur";
     let want_frames = jeuvoice_omnivoice::duration::estimate_frames_tr_consonants(span_text);
-    assert!(
-        jobs.iter().all(|&(_, (_, _, frames, _))| frames == want_frames),
-        "the new span uses the consonant rule: {jobs:?}"
-    );
+    assert!(jobs.iter().all(|&(_, (_, _, frames, _))| frames == want_frames), "the new span uses the consonant rule: {jobs:?}");
     assert!(jobs.iter().all(|&(_, (_, _, _, tail))| !tail), "a middle word needs no tail");
     assert!(jobs.windows(2).all(|w| w[0].0 != w[1].0), "each take has its own seed");
 
@@ -1604,9 +1499,7 @@ fn redo_word_at_the_last_word_adds_the_tail() {
     rig.rt.frame(1.0 / 60.0);
     rig.rt.frame(1.0 / 60.0);
     rig.tap("voice-redo-word");
-    rig.until("four inpaint takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
-    });
+    rig.until("four inpaint takes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5));
     let jobs = inpaint_jobs(&spy);
     assert_eq!(jobs.len(), 4);
     assert!(jobs.iter().all(|&(_, (_, _, _, tail))| tail), "the last word takes the silence tail");
@@ -1627,9 +1520,7 @@ fn fix_stretch_falls_back_to_the_paragraph_retake_with_a_reason() {
     rig.rt.frame(1.0 / 60.0);
     rig.rt.frame(1.0 / 60.0);
     rig.tap("voice-fix-stretch");
-    rig.until("six paragraph retakes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 6)
-    });
+    rig.until("six paragraph retakes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 6));
     assert!(inpaint_jobs(&spy).is_empty(), "the fallback renders whole paragraphs");
     let jobs: Vec<_> = spy.seen.lock().unwrap().iter().filter(|r| r.inpaint.is_none() && r.base_seed >= 1000).cloned().collect();
     assert_eq!(jobs.len(), 6, "six takes, one seed each");
@@ -1657,9 +1548,7 @@ fn the_load_carries_the_adapter_strength_of_the_preset() {
     rig.rt.frame(1.0 / 60.0);
     rig.rt.frame(1.0 / 60.0);
     rig.tap("voice-redo-word");
-    rig.until("four inpaint takes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5)
-    });
+    rig.until("four inpaint takes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5));
     let scales = spy.scales();
     assert!(scales.len() > 1, "the inpaint path loads the model: {scales:?}");
     assert!(scales.iter().all(|&s| s == DEFAULT_ADAPTER_SCALE), "every load uses the preset strength: {scales:?}");
@@ -1681,7 +1570,8 @@ fn a_preset_without_adapter_scale_loads_at_one() {
 }
 
 #[test]
-fn the_advanced_switch_turns_the_turkish_rule_off() {    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+fn the_advanced_switch_turns_the_turkish_rule_off() {
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
     let mut rig = Rig::with_all(spy.clone(), Arc::new(Spanning));
     rig.paste_script("Birinci paragraf burada bitiyor.");
     rig.tap("voice-generate");
@@ -1693,9 +1583,7 @@ fn the_advanced_switch_turns_the_turkish_rule_off() {    let spy = Arc::new(Spy 
     assert!(!rig.rt.state.voice.adv_tr_rule);
     drag_wave(&mut rig, 0.5, 1.0);
     rig.tap("voice-retake");
-    rig.until("retakes land", |s| {
-        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 4)
-    });
+    rig.until("retakes land", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 4));
     let last = spy.seen.lock().unwrap().last().cloned().expect("a retake request");
     assert!(!last.tr_rule, "the switch reaches the render");
     assert!(!rig.rt.state.voice.project.as_ref().unwrap().render.tr_rule, "saved with the project");
@@ -1725,12 +1613,7 @@ fn word_fix_keeps_the_blur_budget() {
     rig.tap("voice-play");
     rig.tap("voice-play");
     assert!(rig.on_screen("voice-say-as"));
-    let blurred = rig
-        .rt
-        .elements()
-        .iter()
-        .filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("glass-")))
-        .count();
+    let blurred = rig.rt.elements().iter().filter(|e| !e.exiting && e.key.as_deref().is_some_and(|k| k.starts_with("glass-"))).count();
     assert!(blurred <= 4, "{blurred} blurred panels");
     assert!(rig.on_screen("glass-voice-editor"), "the editor is a blurred glass panel");
 }
@@ -1836,8 +1719,7 @@ fn a_recent_row_opens_that_project() {
 
 #[test]
 fn the_recent_list_shows_eight_rows_and_leaves_the_script_on_screen() {
-    let mut rig =
-        Rig::at_size(Arc::new(FakeEngineApi::new()), Arc::new(FakeTranscriber(heard("Joel Ellie"))), (900.0, 560.0));
+    let mut rig = Rig::at_size(Arc::new(FakeEngineApi::new()), Arc::new(FakeTranscriber(heard("Joel Ellie"))), (900.0, 560.0));
     let root = rig.dir().join("projects");
     for i in 0..10 {
         // Newer first after the sort: Proje0 is the newest.
@@ -1873,12 +1755,7 @@ impl CleanInpaint {
 }
 
 fn write_tone_part(path: &str) {
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 24_000,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
+    let spec = hound::WavSpec { channels: 1, sample_rate: 24_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut w = hound::WavWriter::create(path, spec).expect("the candidate part");
     let n = 24_000;
     for i in 0..n {
@@ -2139,10 +2016,7 @@ fn the_volume_slider_sets_the_player_gain() {
 
     click_at(&mut rig, "voice-volume", 0.5);
     assert_eq!(rig.rt.state.settings.volume, 50, "the middle of the slider is 50 %");
-    assert!(
-        (rig.rt.state.transcribe.player().gain() - 0.25).abs() < 1e-6,
-        "a square curve: 50 % is a quarter of the level"
-    );
+    assert!((rig.rt.state.transcribe.player().gain() - 0.25).abs() < 1e-6, "a square curve: 50 % is a quarter of the level");
 
     click_at(&mut rig, "voice-volume", 0.0);
     assert_eq!(rig.rt.state.settings.volume, 0, "the start of the slider mutes");
@@ -2190,4 +2064,3 @@ fn the_volume_survives_a_settings_reload() {
     assert_eq!(app.settings.volume, 60, "the saved volume loads at start");
     assert!((app.transcribe.player().gain() - 0.36).abs() < 1e-6, "and reaches the shared player");
 }
-

@@ -1360,7 +1360,6 @@ pub mod device {
         }
     }
 
-
     // ---- Lesson GEMM (lesson 4: docs/cuda-lessons/04-gemm.md) ----
     // Row-major C = A·B, f16 in and out, f32 accumulate. The product uses cuBLAS.
 
@@ -2121,7 +2120,16 @@ pub mod device {
     /// f16 values from the block's first column, `out` is valid for `rows · row_width`
     /// values, and the two ranges do not overlap. The grid has one thread per output value.
     #[kernel]
-    pub unsafe fn swiglu_strided_f16(gate: *const f16, up: *const f16, out: *mut f16, row_width: u32, row_stride: usize, magic: u32, shift: u32, n: usize) {
+    pub unsafe fn swiglu_strided_f16(
+        gate: *const f16,
+        up: *const f16,
+        out: *mut f16,
+        row_width: u32,
+        row_stride: usize,
+        magic: u32,
+        shift: u32,
+        n: usize,
+    ) {
         let i = thread::index_1d().get() as usize;
         if i >= n {
             return;
@@ -2146,7 +2154,15 @@ pub mod device {
     /// of `d` f16 values, and `out` for `rows * d` f16 values. An id is inside `0..vocab`.
     /// The grid has one thread per output value.
     #[kernel]
-    pub unsafe fn embed_audio_sum_f16(ids: *const i32, table: *const f16, out: *mut f16, rows: usize, d: usize, codebooks: usize, vocab: usize) {
+    pub unsafe fn embed_audio_sum_f16(
+        ids: *const i32,
+        table: *const f16,
+        out: *mut f16,
+        rows: usize,
+        d: usize,
+        codebooks: usize,
+        vocab: usize,
+    ) {
         let i = thread::index_1d().get() as usize;
         if i >= rows * d {
             return;
@@ -3125,7 +3141,16 @@ pub mod device {
     /// `[batches, kv_heads, seq, 128]`, `heads % kv_heads == 0`, and `out` overlaps none of the
     /// others. The grid is `(ceil(seq / FT8_ROWS), heads, batches)` with `FT8_THREADS` threads.
     #[kernel]
-    pub unsafe fn flash_attn_tc128_f16(q: *const f16, k: *const f16, v: *const f16, out: *mut f16, seq: usize, heads: usize, kv_heads: usize, scale: f32) {
+    pub unsafe fn flash_attn_tc128_f16(
+        q: *const f16,
+        k: *const f16,
+        v: *const f16,
+        out: *mut f16,
+        seq: usize,
+        heads: usize,
+        kv_heads: usize,
+        scale: f32,
+    ) {
         static mut SK8: SharedArray<f16, { FT8_KEYS * FT8_LD }, 16> = SharedArray::UNINIT;
         static mut SV8: SharedArray<f16, { FT8_KEYS * FT8_LD }, 16> = SharedArray::UNINIT;
         let tid = thread::threadIdx_x() as usize;
@@ -3342,11 +3367,7 @@ pub mod device {
         // SAFETY: the destination index is inside `cols`. The source is read only when its
         // index is inside row `ci` of `x`.
         unsafe {
-            *cols.add((ci * 7 + j) * t + pos) = if src >= 0 && src < t as isize {
-                *x.add(ci * t + src as usize)
-            } else {
-                0.0 as f16
-            };
+            *cols.add((ci * 7 + j) * t + pos) = if src >= 0 && src < t as isize { *x.add(ci * t + src as usize) } else { 0.0 as f16 };
         }
     }
 
@@ -3431,11 +3452,7 @@ pub mod device {
         // SAFETY: the destination is inside `cols`. The source is read only when its index is
         // inside row `ic` of `x`.
         unsafe {
-            *cols.add((ic * k + j) * tout + p) = if src >= pad && src - pad < t {
-                *x.add(ic * t + src - pad)
-            } else {
-                0.0 as f16
-            };
+            *cols.add((ic * k + j) * tout + p) = if src >= pad && src - pad < t { *x.add(ic * t + src - pad) } else { 0.0 as f16 };
         }
     }
 
@@ -3464,11 +3481,7 @@ pub mod device {
         // SAFETY: the destination is inside `cols`. The source is read only when its index is
         // inside row `ic` of `x`.
         unsafe {
-            *cols.add((ic * k + j) * tout + p) = if src >= pad && src - pad < t {
-                *x.add(ic * t + src - pad)
-            } else {
-                0.0f32
-            };
+            *cols.add((ic * k + j) * tout + p) = if src >= pad && src - pad < t { *x.add(ic * t + src - pad) } else { 0.0f32 };
         }
     }
 
@@ -3480,14 +3493,7 @@ pub mod device {
     /// # Safety
     /// `x` has `channels·time` values; `weight` and `bias` have `channels`. They do not overlap.
     #[kernel]
-    pub unsafe fn groupnorm_gelu_f16(
-        x: *mut f16,
-        weight: *const f32,
-        bias: *const f32,
-        channels: usize,
-        time: usize,
-        eps: f32,
-    ) {
+    pub unsafe fn groupnorm_gelu_f16(x: *mut f16, weight: *const f32, bias: *const f32, channels: usize, time: usize, eps: f32) {
         static mut SUMS: SharedArray<f32, 8> = SharedArray::UNINIT;
         static mut SQS: SharedArray<f32, 8> = SharedArray::UNINIT;
         let c = thread::blockIdx_x() as usize;
@@ -3551,14 +3557,7 @@ pub mod device {
     /// # Safety
     /// `x` has `cin·t` values and `up` has `cin·2·stride·lout`. They do not overlap.
     #[kernel]
-    pub unsafe fn conv_transpose_scatter_f16(
-        x: *const f16,
-        up: *mut f16,
-        t: usize,
-        stride: usize,
-        pad: usize,
-        lout: usize,
-    ) {
+    pub unsafe fn conv_transpose_scatter_f16(x: *const f16, up: *mut f16, t: usize, stride: usize, pad: usize, lout: usize) {
         let ci = thread::blockIdx_x() as usize;
         let k = thread::blockIdx_y() as usize;
         let pos = (thread::blockIdx_z() as usize) * 256 + thread::threadIdx_x() as usize;
@@ -3639,7 +3638,15 @@ pub mod device {
     /// # Safety
     /// `h` has `dim·t`, `codes` has `n_codes·dim`, `norms` has `n_codes`, `out` has `t`.
     #[kernel]
-    pub unsafe fn nearest_code_f16(h: *const f16, codes: *const f16, norms: *const f32, out: *mut i32, t: usize, dim: usize, n_codes: usize) {
+    pub unsafe fn nearest_code_f16(
+        h: *const f16,
+        codes: *const f16,
+        norms: *const f32,
+        out: *mut i32,
+        t: usize,
+        dim: usize,
+        n_codes: usize,
+    ) {
         let i = thread::index_1d().get() as usize;
         if i >= t {
             return;

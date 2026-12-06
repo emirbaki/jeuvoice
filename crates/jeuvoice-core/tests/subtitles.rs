@@ -8,12 +8,7 @@ fn w(text: &str, start: f64, end: f64) -> Word {
 fn two_sentences() -> Transcript {
     Transcript {
         language: "tr".into(),
-        words: vec![
-            w("Merhaba.", 0.0, 0.6),
-            w("Bugün", 1.5, 1.9),
-            w("oyun", 1.9, 2.2),
-            w("konuşuyoruz.", 2.2, 3.0),
-        ],
+        words: vec![w("Merhaba.", 0.0, 0.6), w("Bugün", 1.5, 1.9), w("oyun", 1.9, 2.2), w("konuşuyoruz.", 2.2, 3.0)],
     }
 }
 
@@ -45,9 +40,7 @@ fn secs(t: &str) -> f64 {
 
 #[test]
 fn long_text_wraps_at_42_and_splits_cues() {
-    let words = (0..30)
-        .map(|i| w("abcçde", i as f64 * 0.3, i as f64 * 0.3 + 0.3))
-        .collect();
+    let words = (0..30).map(|i| w("abcçde", i as f64 * 0.3, i as f64 * 0.3 + 0.3)).collect();
     let t = Transcript { language: "tr".into(), words };
     let srt = to_srt(&t);
     let mut cues = 0;
@@ -68,20 +61,24 @@ fn long_text_wraps_at_42_and_splits_cues() {
 #[test]
 fn gap_starts_new_cue_and_long_word_stands_alone() {
     let long = "a".repeat(50);
-    let t = Transcript {
-        language: "tr".into(),
-        words: vec![w("bir", 0.0, 0.2), w("iki", 0.9, 1.1), w(&long, 1.1, 1.5), w("x", 1.5, 1.6)],
-    };
+    let t = Transcript { language: "tr".into(), words: vec![w("bir", 0.0, 0.2), w("iki", 0.9, 1.1), w(&long, 1.1, 1.5), w("x", 1.5, 1.6)] };
     let txt = to_txt(&t);
-    assert_eq!(txt, format!("bir
+    assert_eq!(
+        txt,
+        format!(
+            "bir
 iki {long}
 x
-"));
+"
+        )
+    );
     let srt = to_srt(&t);
-    assert!(srt.contains(&format!("iki
+    assert!(srt.contains(&format!(
+        "iki
 {long}
 
-")));
+"
+    )));
 }
 
 #[test]

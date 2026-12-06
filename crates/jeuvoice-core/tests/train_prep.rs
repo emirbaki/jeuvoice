@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 
 use jeuvoice_core::train_prep::{
-    ClipSpec, HfRow, ManifestClip, clean_clip, fetch_adapter_with, limit_bursts, load_mono,
-    manifest_rows, prep_hf, prep_manifest, write_manifests,
+    ClipSpec, HfRow, ManifestClip, clean_clip, fetch_adapter_with, limit_bursts, load_mono, manifest_rows, prep_hf, prep_manifest,
+    write_manifests,
 };
 
 const RATE: u32 = 24_000;
@@ -48,13 +48,7 @@ fn read_f32(path: &Path) -> Vec<f32> {
 }
 
 fn clip(id: &str, source: Option<&str>) -> ManifestClip {
-    ManifestClip {
-        id: id.into(),
-        audio: format!("{id}.wav"),
-        text: format!("metin {id}"),
-        source: source.map(Into::into),
-        excluded: None,
-    }
+    ManifestClip { id: id.into(), audio: format!("{id}.wav"), text: format!("metin {id}"), source: source.map(Into::into), excluded: None }
 }
 
 #[test]
@@ -216,7 +210,9 @@ fn manifest_lines_look_like_pythons_json() {
     let eol = if cfg!(windows) { "\r\n" } else { "\n" };
     assert_eq!(
         text,
-        format!("{{\"id\": \"konusma\", \"audio_path\": \"konusma.wav\", \"text\": \"merhaba dünya, \\\"ışık\\\"\", \"language_id\": \"tr\"}}{eol}")
+        format!(
+            "{{\"id\": \"konusma\", \"audio_path\": \"konusma.wav\", \"text\": \"merhaba dünya, \\\"ışık\\\"\", \"language_id\": \"tr\"}}{eol}"
+        )
     );
     assert_eq!(std::fs::read_to_string(tmp.path().join("dev.jsonl")).unwrap(), "");
 }
@@ -281,7 +277,11 @@ impl jeuvoice_core::train_prep::Hub for FakeHub {
     }
 
     // This fake serves the adapter path only.
-    fn snapshot(&self, _repo: &str, _token: Option<&str>) -> Result<jeuvoice_core::train_prep::Snapshot, jeuvoice_core::train_prep::FetchError> {
+    fn snapshot(
+        &self,
+        _repo: &str,
+        _token: Option<&str>,
+    ) -> Result<jeuvoice_core::train_prep::Snapshot, jeuvoice_core::train_prep::FetchError> {
         Err(jeuvoice_core::train_prep::FetchError::Download)
     }
 
@@ -309,10 +309,7 @@ fn the_adapter_folder_uses_the_engine_layout() {
 #[test]
 fn the_adapter_download_tries_the_subfolder_then_the_root() {
     let tmp = tempfile::tempdir().unwrap();
-    let hub = FakeHub {
-        files: vec!["README.md".into(), "adapter_config.json".into(), "adapter_model.safetensors".into()],
-        fail: None,
-    };
+    let hub = FakeHub { files: vec!["README.md".into(), "adapter_config.json".into(), "adapter_model.safetensors".into()], fail: None };
     let dir = fetch_adapter_with(&hub, tmp.path(), "org/repo", Some("lora"), None).expect("fetch");
     assert_eq!(dir, tmp.path().join("models/org__repo"));
     assert!(dir.join("adapter_config.json").is_file());
@@ -326,10 +323,7 @@ fn a_bad_token_and_a_missing_repo_are_plain() {
     let err = fetch_adapter_with(&token, tmp.path(), "org/repo", None, Some("bad")).unwrap_err();
     assert_eq!(err.to_string(), "Add your Hugging Face token in Settings.");
 
-    let missing = FakeHub {
-        files: vec![],
-        fail: Some(jeuvoice_core::train_prep::FetchError::NotFound("org/repo".into())),
-    };
+    let missing = FakeHub { files: vec![], fail: Some(jeuvoice_core::train_prep::FetchError::NotFound("org/repo".into())) };
     let err = fetch_adapter_with(&missing, tmp.path(), "org/repo", None, None).unwrap_err();
     assert_eq!(err.to_string(), "The model repository org/repo was not found. Check the name.");
 }
@@ -370,11 +364,7 @@ fn local_hub(routes: Vec<(&'static str, u16, &'static str)>) -> String {
             }
             let text = String::from_utf8_lossy(&request);
             let path = text.split_whitespace().nth(1).unwrap_or("");
-            let (status, body) = routes
-                .iter()
-                .find(|(p, _, _)| *p == path)
-                .map(|(_, s, b)| (*s, *b))
-                .unwrap_or((404, "{}"));
+            let (status, body) = routes.iter().find(|(p, _, _)| *p == path).map(|(_, s, b)| (*s, *b)).unwrap_or((404, "{}"));
             let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
             let _ = sock.write_all(head.as_bytes());
             let _ = sock.write_all(body.as_bytes());

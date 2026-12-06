@@ -9,7 +9,15 @@ use jeuvoice_core::train::{StartFrom, TrainSettings};
 use serde_json::{Value, json};
 
 fn settings() -> TrainSettings {
-    TrainSettings { steps: 50, lora_r: 8, lora_alpha: 16, batch_tokens: 512, save_steps: 25, learning_rate: 0.0002, start_from: StartFrom::Base }
+    TrainSettings {
+        steps: 50,
+        lora_r: 8,
+        lora_alpha: 16,
+        batch_tokens: 512,
+        save_steps: 25,
+        learning_rate: 0.0002,
+        start_from: StartFrom::Base,
+    }
 }
 
 fn template() -> Value {
@@ -36,7 +44,8 @@ fn train_config_changes_only_the_settings_fields() {
     let out_keys: HashSet<&String> = out.as_object().unwrap().keys().collect();
     assert_eq!(keys, out_keys, "every template key survives");
     for (key, value) in template.as_object().unwrap() {
-        if !["steps", "lora_r", "lora_alpha", "batch_tokens", "save_steps", "learning_rate", "init_from_checkpoint"].contains(&key.as_str()) {
+        if !["steps", "lora_r", "lora_alpha", "batch_tokens", "save_steps", "learning_rate", "init_from_checkpoint"].contains(&key.as_str())
+        {
             assert_eq!(out[key], *value, "{key} untouched");
         }
     }
@@ -77,7 +86,12 @@ fn notebook_is_valid_nbformat_with_every_step() {
     let nb: Value = serde_json::from_str(&text).expect("notebook JSON parses");
     assert_eq!((nb["nbformat"].clone(), nb["nbformat_minor"].clone()), (json!(4), json!(5)));
     assert_eq!(nb["metadata"]["kernelspec"]["language"], json!("python"));
-    let sources: Vec<String> = nb["cells"].as_array().unwrap().iter().map(|c| c["source"].as_array().unwrap().iter().filter_map(|l| l.as_str()).collect()).collect();
+    let sources: Vec<String> = nb["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["source"].as_array().unwrap().iter().filter_map(|l| l.as_str()).collect())
+        .collect();
     assert!(sources.iter().any(|s| s.starts_with('#')), "a markdown title cell");
     let code = sources.join("\n");
     for pin in [
@@ -122,22 +136,17 @@ fn a_bundle_of_three_wavs_has_the_expected_entries() {
     };
     std::fs::write(manifests.join("train.jsonl"), row("a-0000", "bir") + "\n" + &row("a-0001", "iki") + "\n").unwrap();
     std::fs::write(manifests.join("dev.jsonl"), row("a-0002", "üç") + "\n").unwrap();
-    let out = jeuvoice_core::kaggle_bundle::build_bundle(
-        dir.path(),
-        "my-run",
-        &clips,
-        &manifests,
-        &json!({"steps": 50}),
-        &data_config("tokens"),
-    )
-    .unwrap();
+    let out =
+        jeuvoice_core::kaggle_bundle::build_bundle(dir.path(), "my-run", &clips, &manifests, &json!({"steps": 50}), &data_config("tokens"))
+            .unwrap();
     assert_eq!(out.file_name().unwrap(), "my-run.zip");
     let mut names = Vec::new();
     let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
     for i in 0..zip.len() {
         names.push(zip.by_index(i).unwrap().name().to_string());
     }
-    for want in ["bundle_my-run.txt", "config/train.json", "config/data.json", "manifests/train.jsonl", "manifests/dev.jsonl", "audio.pack"] {
+    for want in ["bundle_my-run.txt", "config/train.json", "config/data.json", "manifests/train.jsonl", "manifests/dev.jsonl", "audio.pack"]
+    {
         assert!(names.contains(&want.to_string()), "entry {want}: {names:?}");
     }
     assert!(!names.iter().any(|n| n.ends_with(".tar")), "Kaggle would unpack a .tar: {names:?}");

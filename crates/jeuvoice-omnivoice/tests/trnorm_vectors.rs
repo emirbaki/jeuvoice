@@ -40,12 +40,7 @@ fn check(category: &str) {
         }
     }
     assert!(checked > 0, "{category}: no cases in the vector file");
-    assert!(
-        failures.is_empty(),
-        "{category}: {} of {checked} cases differ from the engine:\n{}",
-        failures.len(),
-        failures.join("\n")
-    );
+    assert!(failures.is_empty(), "{category}: {} of {checked} cases differ from the engine:\n{}", failures.len(), failures.join("\n"));
     println!("{category}: {checked} cases match the engine");
 }
 

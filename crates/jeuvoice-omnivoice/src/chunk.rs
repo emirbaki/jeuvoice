@@ -36,11 +36,10 @@ const CLOSING: [char; 12] = ['"', '\'', '>', ']', '‘', '’', '“', '”', '�
 /// The engine compares the last word with this list without a change of case. The app cleans a
 /// part to lowercase first, so only the lowercase entries can match in practice.
 const ABBREVIATIONS: [&str; 53] = [
-    "Apr.", "Aug.", "Ave.", "Blvd.", "Capt.", "Cmdr.", "Co.", "Col.", "Corp.", "Cpl.", "Dec.",
-    "Dept.", "Dr.", "Est.", "Etc.", "Feb.", "Fr.", "Ft.", "Gen.", "Gov.", "Hon.", "Inc.", "Jan.",
-    "Jr.", "Lt.", "Ltd.", "Maj.", "Mar.", "Mr.", "Mrs.", "Ms.", "Mt.", "No.", "Nov.", "Oct.",
-    "Pres.", "Prof.", "Rd.", "Rep.", "Rev.", "Sen.", "Sep.", "Sept.", "Sgt.", "Sr.", "St.", "Vs.",
-    "approx.", "def.", "e.g.", "fig.", "i.e.", "vs.",
+    "Apr.", "Aug.", "Ave.", "Blvd.", "Capt.", "Cmdr.", "Co.", "Col.", "Corp.", "Cpl.", "Dec.", "Dept.", "Dr.", "Est.", "Etc.", "Feb.",
+    "Fr.", "Ft.", "Gen.", "Gov.", "Hon.", "Inc.", "Jan.", "Jr.", "Lt.", "Ltd.", "Maj.", "Mar.", "Mr.", "Mrs.", "Ms.", "Mt.", "No.", "Nov.",
+    "Oct.", "Pres.", "Prof.", "Rd.", "Rep.", "Rev.", "Sen.", "Sep.", "Sept.", "Sgt.", "Sr.", "St.", "Vs.", "approx.", "def.", "e.g.",
+    "fig.", "i.e.", "vs.",
 ];
 
 /// The frame count of the threshold: `int(audio_chunk_threshold · frame_rate)`.
@@ -89,12 +88,7 @@ fn sentences(text: &str) -> Vec<String> {
         if !is_split(c) {
             continue;
         }
-        let abbreviation = c == '.'
-            && current
-                .trim()
-                .split_whitespace()
-                .next_back()
-                .is_some_and(|word| ABBREVIATIONS.contains(&word));
+        let abbreviation = c == '.' && current.trim().split_whitespace().next_back().is_some_and(|word| ABBREVIATIONS.contains(&word));
         if !abbreviation {
             done.push(std::mem::take(&mut current));
         }
@@ -144,10 +138,7 @@ pub fn split_text(text: &str, chunk_len: usize) -> Vec<String> {
         }
     }
 
-    kept.into_iter()
-        .map(|chunk| chunk.trim().to_string())
-        .filter(|chunk| !chunk.is_empty())
-        .collect()
+    kept.into_iter().map(|chunk| chunk.trim().to_string()).filter(|chunk| !chunk.is_empty()).collect()
 }
 
 /// The chunks of one part, or `None` when the part takes the single-call path.
@@ -160,11 +151,7 @@ pub fn split_part(text: &str, frames: usize) -> Option<Vec<String>> {
         return None;
     }
     let chunks = split_text(text, text_chunk_len(text.chars().count(), frames));
-    if chunks.len() < 2 {
-        None
-    } else {
-        Some(chunks)
-    }
+    if chunks.len() < 2 { None } else { Some(chunks) }
 }
 
 /// `linspace(start, stop, n)` in f32, as numpy gives it for the engine's fade weights.
@@ -277,10 +264,7 @@ mod tests {
         let sentence = sentence.trim().to_string();
         assert!(sentence.chars().count() > 260);
         assert_eq!(split_text(&sentence, 100), vec![sentence.clone()], "the rule never cuts inside a sentence");
-        assert!(
-            split_part(&sentence, 9_000).is_none(),
-            "one chunk means no chunked path, even over the threshold"
-        );
+        assert!(split_part(&sentence, 9_000).is_none(), "one chunk means no chunked path, even over the threshold");
     }
 
     #[test]

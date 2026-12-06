@@ -1,6 +1,6 @@
 //! The engine's waveform preparation on synthetic clips.
 
-use jeuvoice_omnivoice::audio_prep::{prepare_wave, HOP};
+use jeuvoice_omnivoice::audio_prep::{HOP, prepare_wave};
 
 const RATE: u32 = 24_000;
 

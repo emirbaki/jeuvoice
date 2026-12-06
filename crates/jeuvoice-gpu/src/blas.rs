@@ -93,8 +93,7 @@ impl Blas {
     fn open<P: AsRef<std::ffi::OsStr>>(gpu: &Gpu, path: P) -> Result<Blas, GpuError> {
         let shown = path.as_ref().to_string_lossy().into_owned();
         // SAFETY: loading cuBLAS runs its DLL init code, which has no preconditions.
-        let lib = unsafe { Library::new(path.as_ref()) }
-            .map_err(|e| GpuError::Blas(format!("could not load {shown}: {e}")))?;
+        let lib = unsafe { Library::new(path.as_ref()) }.map_err(|e| GpuError::Blas(format!("could not load {shown}: {e}")))?;
         // SAFETY: each symbol is read with the exact signature from cublas_api.h.
         let (create, destroy, set_stream, gemm_ex, gemm_strided_batched_ex) = unsafe {
             (
@@ -145,14 +144,24 @@ impl Blas {
         status("cublasGemmEx", unsafe {
             (self.gemm_ex)(
                 self.handle,
-                cublas_op(op_b), cublas_op(op_a),
-                dim(n), dim(m), dim(k),
+                cublas_op(op_b),
+                cublas_op(op_a),
+                dim(n),
+                dim(m),
+                dim(k),
                 (&alpha as *const f32).cast(),
-                b.cu_deviceptr() as *const c_void, CUDA_R_16F, dim(ldb),
-                a.cu_deviceptr() as *const c_void, CUDA_R_16F, dim(lda),
+                b.cu_deviceptr() as *const c_void,
+                CUDA_R_16F,
+                dim(ldb),
+                a.cu_deviceptr() as *const c_void,
+                CUDA_R_16F,
+                dim(lda),
                 (&beta as *const f32).cast(),
-                c.cu_deviceptr() as *mut c_void, CUDA_R_16F, dim(n),
-                CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT,
+                c.cu_deviceptr() as *mut c_void,
+                CUDA_R_16F,
+                dim(n),
+                CUBLAS_COMPUTE_32F,
+                CUBLAS_GEMM_DEFAULT,
             )
         })
     }
@@ -183,14 +192,24 @@ impl Blas {
         status("cublasGemmEx", unsafe {
             (self.gemm_ex)(
                 self.handle,
-                cublas_op(op_b), cublas_op(op_a),
-                dim(n), dim(m), dim(k),
+                cublas_op(op_b),
+                cublas_op(op_a),
+                dim(n),
+                dim(m),
+                dim(k),
                 (&alpha as *const f32).cast(),
-                b.cu_deviceptr() as *const c_void, CUDA_R_16F, dim(ldb),
-                a.cu_deviceptr() as *const c_void, CUDA_R_16F, dim(lda),
+                b.cu_deviceptr() as *const c_void,
+                CUDA_R_16F,
+                dim(ldb),
+                a.cu_deviceptr() as *const c_void,
+                CUDA_R_16F,
+                dim(lda),
                 (&beta as *const f32).cast(),
-                c.cu_deviceptr() as *mut c_void, CUDA_R_32F, dim(n),
-                CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT,
+                c.cu_deviceptr() as *mut c_void,
+                CUDA_R_32F,
+                dim(n),
+                CUBLAS_COMPUTE_32F,
+                CUBLAS_GEMM_DEFAULT,
             )
         })
     }
@@ -220,14 +239,24 @@ impl Blas {
         status("cublasGemmEx", unsafe {
             (self.gemm_ex)(
                 self.handle,
-                cublas_op(op_b), cublas_op(op_a),
-                dim(n), dim(m), dim(k),
+                cublas_op(op_b),
+                cublas_op(op_a),
+                dim(n),
+                dim(m),
+                dim(k),
                 (&alpha as *const f32).cast(),
-                b.cu_deviceptr() as *const c_void, CUDA_R_32F, dim(ldb),
-                a.cu_deviceptr() as *const c_void, CUDA_R_32F, dim(lda),
+                b.cu_deviceptr() as *const c_void,
+                CUDA_R_32F,
+                dim(ldb),
+                a.cu_deviceptr() as *const c_void,
+                CUDA_R_32F,
+                dim(lda),
                 (&beta as *const f32).cast(),
-                c.cu_deviceptr() as *mut c_void, CUDA_R_32F, dim(n),
-                CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT,
+                c.cu_deviceptr() as *mut c_void,
+                CUDA_R_32F,
+                dim(n),
+                CUBLAS_COMPUTE_32F,
+                CUBLAS_GEMM_DEFAULT,
             )
         })
     }
@@ -258,9 +287,8 @@ impl Blas {
         }
         // Checked math: with wrapping, a huge stride could pass the size check and make
         // cuBLAS write outside C.
-        let extent = |stride: usize, rows: usize, cols: usize| {
-            (batch - 1).checked_mul(stride).and_then(|v| v.checked_add(rows.checked_mul(cols)?))
-        };
+        let extent =
+            |stride: usize, rows: usize, cols: usize| (batch - 1).checked_mul(stride).and_then(|v| v.checked_add(rows.checked_mul(cols)?));
         fn overflow<T>() -> T {
             panic!("gemm_f16_batched: sizes overflow")
         }
@@ -278,14 +306,28 @@ impl Blas {
         status("cublasGemmStridedBatchedEx", unsafe {
             (self.gemm_strided_batched_ex)(
                 self.handle,
-                cublas_op(op_b), cublas_op(op_a),
-                dim(n), dim(m), dim(k),
+                cublas_op(op_b),
+                cublas_op(op_a),
+                dim(n),
+                dim(m),
+                dim(k),
                 (&alpha as *const f32).cast(),
-                b.cu_deviceptr() as *const c_void, CUDA_R_16F, dim(ldb), stride_b,
-                a.cu_deviceptr() as *const c_void, CUDA_R_16F, dim(lda), stride_a,
+                b.cu_deviceptr() as *const c_void,
+                CUDA_R_16F,
+                dim(ldb),
+                stride_b,
+                a.cu_deviceptr() as *const c_void,
+                CUDA_R_16F,
+                dim(lda),
+                stride_a,
                 (&beta as *const f32).cast(),
-                c.cu_deviceptr() as *mut c_void, CUDA_R_16F, dim(n), stride_c,
-                dim(batch), CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT,
+                c.cu_deviceptr() as *mut c_void,
+                CUDA_R_16F,
+                dim(n),
+                stride_c,
+                dim(batch),
+                CUBLAS_COMPUTE_32F,
+                CUBLAS_GEMM_DEFAULT,
             )
         })
     }
@@ -346,7 +388,6 @@ fn status(name: &str, s: Status) -> Result<(), GpuError> {
 /// `T` must be the exact function pointer type of the symbol.
 unsafe fn sym<'l, T>(lib: &'l Library, name: &[u8]) -> Result<libloading::Symbol<'l, T>, GpuError> {
     // SAFETY: forwarded to the caller.
-    unsafe { lib.get::<T>(name) }.map_err(|e| {
-        GpuError::Blas(format!("{} is missing: {e}", String::from_utf8_lossy(&name[..name.len() - 1])))
-    })
+    unsafe { lib.get::<T>(name) }
+        .map_err(|e| GpuError::Blas(format!("{} is missing: {e}", String::from_utf8_lossy(&name[..name.len() - 1]))))
 }

@@ -40,13 +40,13 @@ use jeuvoice_gpu::blas::Blas;
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu};
 use jeuvoice_omnivoice::audio_decode::decode_wave;
 use jeuvoice_omnivoice::audio_weights::AudioWeights;
-use jeuvoice_omnivoice::compare::{compare, stats, WaveStats, RATE};
+use jeuvoice_omnivoice::compare::{RATE, WaveStats, compare, stats};
 use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
-use jeuvoice_omnivoice::decode::{sample_row_with_noise, select_positions_with_noise, Mode, Params, Tokens};
+use jeuvoice_omnivoice::decode::{Mode, Params, Tokens, sample_row_with_noise, select_positions_with_noise};
 use jeuvoice_omnivoice::duration::TrLength;
 use jeuvoice_omnivoice::paths::{ADAPTER_DIR_NAME_TR2, adapter_dir_of, data_models_dir};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
-use jeuvoice_omnivoice::service::{write_wav, PartRequest, Voice};
+use jeuvoice_omnivoice::service::{PartRequest, Voice, write_wav};
 
 /// The engine's `ref_rms` of the prompt clip, as the service test records it. It is over 0.1,
 /// so the post-process keeps the level.
@@ -57,7 +57,6 @@ const SEED: u64 = 42;
 
 /// The seeds of the level-gap table (WP-5). The first one is the criterion seed.
 const SEEDS: [u64; 3] = [42, 43, 44];
-
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -313,7 +312,10 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
     std::fs::write(&path, serde_json::to_string_pretty(&summary)?)?;
 
     println!();
-    println!("{:<6} {:>6} {:>6} {:>8} {:>11} {:>13} {:>11} {:>13}", "script", "frames", "target", "warm s", "token med", "decoder med", "total med", "total range");
+    println!(
+        "{:<6} {:>6} {:>6} {:>8} {:>11} {:>13} {:>11} {:>13}",
+        "script", "frames", "target", "warm s", "token med", "decoder med", "total med", "total range"
+    );
     for row in summary["scripts"].as_array().expect("the rows") {
         println!(
             "{:<6} {:>6} {:>6} {:>8.2} {:>11.2} {:>13.2} {:>11.2} {:>13}",
@@ -324,11 +326,7 @@ fn render_table(runs: usize, out: &Path) -> Result<(), Box<dyn std::error::Error
             row["token_median_s"].as_f64().unwrap_or(0.0),
             row["decode_median_s"].as_f64().unwrap_or(0.0),
             row["total_median_s"].as_f64().unwrap_or(0.0),
-            format!(
-                "{:.2}-{:.2}",
-                row["total_min_s"].as_f64().unwrap_or(0.0),
-                row["total_max_s"].as_f64().unwrap_or(0.0)
-            ),
+            format!("{:.2}-{:.2}", row["total_min_s"].as_f64().unwrap_or(0.0), row["total_max_s"].as_f64().unwrap_or(0.0)),
         );
     }
     println!("written to {}", path.display());
@@ -419,7 +417,14 @@ fn read_wav(path: &Path) -> Result<Vec<f32>, Box<dyn std::error::Error>> {
 /// Write the `[8, T]` tokens as little-endian i32, codebook-major: row 0 first.
 fn write_token_file(path: &Path, tokens: &Tokens) -> Result<(), Box<dyn std::error::Error>> {
     if tokens.ids.len() != tokens.codebooks * tokens.len {
-        return Err(format!("{}: {} ids do not fill {} codebooks of {} frames", path.display(), tokens.ids.len(), tokens.codebooks, tokens.len).into());
+        return Err(format!(
+            "{}: {} ids do not fill {} codebooks of {} frames",
+            path.display(),
+            tokens.ids.len(),
+            tokens.codebooks,
+            tokens.len
+        )
+        .into());
     }
     let bytes: Vec<u8> = tokens.ids.iter().flat_map(|v| v.to_le_bytes()).collect();
     std::fs::write(path, bytes)?;

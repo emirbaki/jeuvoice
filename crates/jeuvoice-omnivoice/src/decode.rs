@@ -12,7 +12,6 @@ use std::ops::Range;
 
 use crate::TtsError;
 
-
 /// How the positions are chosen and the tokens sampled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -108,13 +107,7 @@ pub struct Inpaint<'a> {
 
 /// Checks an inpaint input before the decode reads it. Returns `TtsError::Render` with a
 /// message a user can act on, never a panic.
-pub fn check_inpaint(
-    known: &[i32],
-    codebooks: usize,
-    target_len: usize,
-    span: &Range<usize>,
-    mask_id: i32,
-) -> crate::Result<()> {
+pub fn check_inpaint(known: &[i32], codebooks: usize, target_len: usize, span: &Range<usize>, mask_id: i32) -> crate::Result<()> {
     let need = codebooks * target_len;
     if known.len() != need {
         return Err(TtsError::Render(format!(
@@ -123,16 +116,10 @@ pub fn check_inpaint(
         )));
     }
     if span.start >= span.end {
-        return Err(TtsError::Render(format!(
-            "the inpaint span {}..{} is empty",
-            span.start, span.end
-        )));
+        return Err(TtsError::Render(format!("the inpaint span {}..{} is empty", span.start, span.end)));
     }
     if span.end > target_len {
-        return Err(TtsError::Render(format!(
-            "the inpaint span {}..{} ends past the {target_len} target frames",
-            span.start, span.end
-        )));
+        return Err(TtsError::Render(format!("the inpaint span {}..{} ends past the {target_len} target frames", span.start, span.end)));
     }
     for c in 0..codebooks {
         for p in 0..target_len {
@@ -148,13 +135,7 @@ pub fn check_inpaint(
 
 /// The target tokens of the first decode step: `known`, with every codebook of the span
 /// frames set to the mask id. The input is checked first.
-pub fn inpaint_start(
-    known: &[i32],
-    codebooks: usize,
-    target_len: usize,
-    span: &Range<usize>,
-    mask_id: i32,
-) -> crate::Result<Vec<i32>> {
+pub fn inpaint_start(known: &[i32], codebooks: usize, target_len: usize, span: &Range<usize>, mask_id: i32) -> crate::Result<Vec<i32>> {
     check_inpaint(known, codebooks, target_len, span, mask_id)?;
     let mut tokens = known.to_vec();
     for c in 0..codebooks {
@@ -168,11 +149,7 @@ pub fn inpaint_start(
 /// Sets the score of every pair outside the span to minus infinity. The top-k and the Gumbel
 /// noise then cannot pick a known frame, so it keeps its input token.
 pub fn mask_outside_span(scores: &mut [f32], codebooks: usize, target_len: usize, span: &Range<usize>) {
-    assert_eq!(
-        scores.len(),
-        codebooks * target_len,
-        "mask_outside_span: the scores must cover every codebook and frame"
-    );
+    assert_eq!(scores.len(), codebooks * target_len, "mask_outside_span: the scores must cover every codebook and frame");
     for c in 0..codebooks {
         for p in 0..target_len {
             if !span.contains(&p) {
@@ -184,19 +161,9 @@ pub fn mask_outside_span(scores: &mut [f32], codebooks: usize, target_len: usize
 
 /// Checks that every token outside the span still equals `known`. Returns
 /// `TtsError::Render` if the decode changed one, never a panic.
-pub fn check_identity(
-    tokens: &[i32],
-    known: &[i32],
-    codebooks: usize,
-    target_len: usize,
-    span: &Range<usize>,
-) -> crate::Result<()> {
+pub fn check_identity(tokens: &[i32], known: &[i32], codebooks: usize, target_len: usize, span: &Range<usize>) -> crate::Result<()> {
     if tokens.len() != known.len() {
-        return Err(TtsError::Render(format!(
-            "the inpaint decode returned {} tokens, not {}",
-            tokens.len(),
-            known.len()
-        )));
+        return Err(TtsError::Render(format!("the inpaint decode returned {} tokens, not {}", tokens.len(), known.len())));
     }
     for c in 0..codebooks {
         for p in 0..target_len {
@@ -267,7 +234,6 @@ fn guided_peak(c: &[f32], u: &[f32], guidance: f32, mask_id: usize, y: &mut [f32
     }
     (best - (sum.ln() + top), best_at)
 }
-
 
 /// A small seeded generator for the product mode: xorshift64* and the Gumbel transform. The
 /// engine draws from torch's global Philox stream, which cannot be reproduced; the seed only
@@ -363,7 +329,15 @@ fn sample_row(c: &[f32], u: &[f32], guidance: f32, mask_id: usize, temperature: 
 /// engine's unreproducible stream. The noise has one value per token id, as the engine's
 /// `torch.rand_like` draws one value per token of the filtered row.
 #[doc(hidden)]
-pub fn sample_row_with_noise(c: &[f32], u: &[f32], guidance: f32, mask_id: usize, temperature: f32, y: &mut [f32], noise: &[f32]) -> (f32, i32) {
+pub fn sample_row_with_noise(
+    c: &[f32],
+    u: &[f32],
+    guidance: f32,
+    mask_id: usize,
+    temperature: f32,
+    y: &mut [f32],
+    noise: &[f32],
+) -> (f32, i32) {
     sample_row_inner(c, u, guidance, mask_id, temperature, y, |v| noise[v])
 }
 
@@ -392,11 +366,7 @@ pub fn pick_positions(scores: &[f32], masked: &[bool], k: usize) -> Vec<usize> {
 /// noise is indexed by the flat pair index.
 pub fn select_positions_with_noise(scores: &[f32], masked: &[bool], temperature: f32, k: usize, noise: &[f32]) -> Vec<usize> {
     assert_eq!(scores.len(), noise.len(), "select_positions_with_noise: one noise value per pair");
-    let noised: Vec<f32> = scores
-        .iter()
-        .zip(noise)
-        .map(|(&s, &n)| if temperature > 0.0 { s / temperature + n } else { s })
-        .collect();
+    let noised: Vec<f32> = scores.iter().zip(noise).map(|(&s, &n)| if temperature > 0.0 { s / temperature + n } else { s }).collect();
     pick_positions(&noised, masked, k)
 }
 #[cfg(feature = "cuda-kernels")]
@@ -439,9 +409,7 @@ mod gpu {
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<Tokens> {
-        decode_inpaint(
-            w, cfg, gpu, blas, layout, prompt_len, target_len, params, None, progress, cancel,
-        )
+        decode_inpaint(w, cfg, gpu, blas, layout, prompt_len, target_len, params, None, progress, cancel)
     }
 
     /// Runs the masked decode with an optional inpaint input.
@@ -530,15 +498,8 @@ mod gpu {
         // Both forward shapes stay fixed for the whole decode. Capture one graph per shape and
         // destination rows, and replay them after each upload. The graphs keep the arena
         // addresses, never host data.
-        let limits = crate::inputs::Limits {
-            codebooks,
-            vocab: cfg.vocab_size,
-            audio_vocab: cfg.audio_vocab_size,
-        };
-        let mut graphs = w
-            .graphs
-            .lock()
-            .map_err(|_| TtsError::Render("the graph cache is poisoned".into()))?;
+        let limits = crate::inputs::Limits { codebooks, vocab: cfg.vocab_size, audio_vocab: cfg.audio_vocab_size };
+        let mut graphs = w.graphs.lock().map_err(|_| TtsError::Render("the graph cache is poisoned".into()))?;
         for (t, at) in [(seq, cond_write.0), (target_len, uncond_write.0)] {
             if graphs.contains_key(&(t, at)) {
                 continue;
@@ -550,8 +511,7 @@ mod gpu {
             forward_compute(w, cfg, gpu, blas, 1, t, None, at, &mut no_taps)?;
             gpu.stream().synchronize().map_err(|e| TtsError::Render(e.to_string()))?;
             let graph = Graph::capture(gpu, || {
-                forward_compute(w, cfg, gpu, blas, 1, t, None, at, &mut no_taps)
-                    .map_err(|e| GpuError::Driver(e.to_string()))
+                forward_compute(w, cfg, gpu, blas, 1, t, None, at, &mut no_taps).map_err(|e| GpuError::Driver(e.to_string()))
             })
             .map_err(|e| TtsError::Render(format!("could not capture the forward pass: {e}")))?;
             graphs.insert((t, at), graph);
@@ -574,8 +534,7 @@ mod gpu {
             // 1. The conditioned row: the layout with the tokens written in. One row of `seq`.
             ids[..codebooks * seq].copy_from_slice(&layout.ids);
             for c in 0..codebooks {
-                ids[c * seq + target..c * seq + target + target_len]
-                    .copy_from_slice(&tokens[c * target_len..(c + 1) * target_len]);
+                ids[c * seq + target..c * seq + target + target_len].copy_from_slice(&tokens[c * target_len..(c + 1) * target_len]);
             }
             mask[..seq].copy_from_slice(&layout.audio_mask);
             crate::inputs::check(&ids[..codebooks * seq], &mask[..seq], 1, seq, limits, None)?;
@@ -586,8 +545,7 @@ mod gpu {
             // 2. The unconditioned row: the target frames alone, no padding to `seq`. It writes
             //    rows 0..target_len, so the conditioned target rows at `target..` stay intact.
             for c in 0..codebooks {
-                ids[c * target_len..(c + 1) * target_len]
-                    .copy_from_slice(&tokens[c * target_len..(c + 1) * target_len]);
+                ids[c * target_len..(c + 1) * target_len].copy_from_slice(&tokens[c * target_len..(c + 1) * target_len]);
             }
             mask[..target_len].fill(1);
             crate::inputs::check(&ids[..codebooks * target_len], &mask[..target_len], 1, target_len, limits, None)?;
@@ -646,38 +604,37 @@ mod gpu {
             // The guided peak of the kernel serves the deterministic mode and the variety-0
             // product mode: the argmax token and the unfiltered peak are the same.
             if params.mode == Mode::Deterministic || params.class_temperature <= 0.0 {
-            // 2. The guided peak on the GPU: one block per (position, codebook) pair. The two
-            //    logit planes stay on the device, so a step moves 13.4 KiB to the host.
-            let pairs = codebooks * target_len;
-            let c_plane = w.act.logits.rows_unaligned(target, target_len);
-            let u_plane = w.act.logits.rows_unaligned(uncond_write.0, target_len);
-            let conf = w.act.conf.prefix_as(&[pairs]);
-            let pick = w.act.pick.prefix_as(&[pairs]);
-            jeuvoice_gpu::ops::guide_peak(
-                gpu,
-                &w.arena,
-                &c_plane,
-                &u_plane,
-                &conf,
-                &pick,
-                pairs,
-                width,
-                vocab,
-                codebooks,
-                mask_id,
-                params.guidance,
-            )?;
-            let conf_values: Vec<f32> = w.arena.download::<f32>(gpu, &conf)?;
-            let pick_values: Vec<i32> = w.arena.download::<i32>(gpu, &pick)?;
-            for c in 0..codebooks {
-                for p in 0..target_len {
-                    let pair = p * codebooks + c;
-                    let index = c * target_len + p;
-                    scores[index] = conf_values[pair] - c as f32 * params.layer_penalty;
-                    picks[index] = pick_values[pair];
+                // 2. The guided peak on the GPU: one block per (position, codebook) pair. The two
+                //    logit planes stay on the device, so a step moves 13.4 KiB to the host.
+                let pairs = codebooks * target_len;
+                let c_plane = w.act.logits.rows_unaligned(target, target_len);
+                let u_plane = w.act.logits.rows_unaligned(uncond_write.0, target_len);
+                let conf = w.act.conf.prefix_as(&[pairs]);
+                let pick = w.act.pick.prefix_as(&[pairs]);
+                jeuvoice_gpu::ops::guide_peak(
+                    gpu,
+                    &w.arena,
+                    &c_plane,
+                    &u_plane,
+                    &conf,
+                    &pick,
+                    pairs,
+                    width,
+                    vocab,
+                    codebooks,
+                    mask_id,
+                    params.guidance,
+                )?;
+                let conf_values: Vec<f32> = w.arena.download::<f32>(gpu, &conf)?;
+                let pick_values: Vec<i32> = w.arena.download::<i32>(gpu, &pick)?;
+                for c in 0..codebooks {
+                    for p in 0..target_len {
+                        let pair = p * codebooks + c;
+                        let index = c * target_len + p;
+                        scores[index] = conf_values[pair] - c as f32 * params.layer_penalty;
+                        picks[index] = pick_values[pair];
+                    }
                 }
-            }
-
             }
             // A frame outside the inpaint span keeps its known token: its score is minus
             // infinity before the top-k, so neither the score nor the Gumbel noise can pick it.

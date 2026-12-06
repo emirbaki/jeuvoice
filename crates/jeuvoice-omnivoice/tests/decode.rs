@@ -21,12 +21,8 @@ fn the_schedule_matches_the_engine() {
     let params = Params { num_step, t_shift, ..Params::default() };
     for script in v["scripts"].as_array().expect("the scripts") {
         let target_len = script["target_len"].as_u64().expect("the target length") as usize;
-        let want: Vec<usize> = script["schedule"]
-            .as_array()
-            .expect("the schedule")
-            .iter()
-            .map(|v| v.as_u64().expect("a count") as usize)
-            .collect();
+        let want: Vec<usize> =
+            script["schedule"].as_array().expect("the schedule").iter().map(|v| v.as_u64().expect("a count") as usize).collect();
         let got = schedule(target_len, 8, &params);
         assert_eq!(got, want, "{}: the schedule", script["id"]);
         assert_eq!(got.iter().sum::<usize>(), target_len * 8, "{}: every pair", script["id"]);

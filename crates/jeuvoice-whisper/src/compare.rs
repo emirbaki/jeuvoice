@@ -90,7 +90,8 @@ pub struct Comparison {
 /// Compares `hypothesis` with `reference` after `normalize`. Words that normalize to
 /// nothing (only punctuation) are left out.
 pub fn compare_words(reference: &[Word], hypothesis: &[Word]) -> Comparison {
-    let keep = |ws: &[Word]| -> Vec<(String, f64)> { ws.iter().map(|w| (normalize(&w.text), w.start)).filter(|(t, _)| !t.is_empty()).collect() };
+    let keep =
+        |ws: &[Word]| -> Vec<(String, f64)> { ws.iter().map(|w| (normalize(&w.text), w.start)).filter(|(t, _)| !t.is_empty()).collect() };
     let (r, h) = (keep(reference), keep(hypothesis));
     let rt: Vec<String> = r.iter().map(|(t, _)| t.clone()).collect();
     let ht: Vec<String> = h.iter().map(|(t, _)| t.clone()).collect();

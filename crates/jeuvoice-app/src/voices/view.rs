@@ -27,19 +27,15 @@ pub fn view(s: &App) -> El {
         .child(
             style::glass_blur(
                 "glass-voices-maker",
-                col()
-                    .w_full()
-                    .h_full()
-                    .min_h(0.0)
-                    .child(
-                        col()
-                            .key("voices-maker-scroll")
-                            .w_full()
-                            .grow(1.0)
-                            .min_h(0.0)
-                            .scroll(ScrollSpec { stick_bottom: false })
-                            .child(maker(s).w_full().padding(space::S3)),
-                    ),
+                col().w_full().h_full().min_h(0.0).child(
+                    col()
+                        .key("voices-maker-scroll")
+                        .w_full()
+                        .grow(1.0)
+                        .min_h(0.0)
+                        .scroll(ScrollSpec { stick_bottom: false })
+                        .child(maker(s).w_full().padding(space::S3)),
+                ),
             )
             .grow(1.0)
             .min_w(0.0),
@@ -129,18 +125,14 @@ fn delete_question(name: &str) -> El {
 fn maker(s: &App) -> El {
     let v = &s.voices;
     let p = style::palette();
-    let mode_chip = |key: &str, label: &str, mode: VoicesMode| {
-        chip(key, label, v.mode == mode, move |s: &mut App| s.voices.mode = mode)
-    };
-    let mut page = col()
-        .gap(space::S2)
-        .child(text(tr!("New voice", "Yeni ses")).font(type_::TITLE).color(p.text))
-        .child(
-            row()
-                .gap(space::S1)
-                .child(mode_chip("voices-mode-clone", tr!("Clone", "Klonla"), VoicesMode::Clone))
-                .child(mode_chip("voices-mode-describe", tr!("Describe", "Tarif et"), VoicesMode::Describe)),
-        );
+    let mode_chip = |key: &str, label: &str, mode: VoicesMode| chip(key, label, v.mode == mode, move |s: &mut App| s.voices.mode = mode);
+    let mut page = col().gap(space::S2).child(text(tr!("New voice", "Yeni ses")).font(type_::TITLE).color(p.text)).child(
+        row().gap(space::S1).child(mode_chip("voices-mode-clone", tr!("Clone", "Klonla"), VoicesMode::Clone)).child(mode_chip(
+            "voices-mode-describe",
+            tr!("Describe", "Tarif et"),
+            VoicesMode::Describe,
+        )),
+    );
     page = match v.mode {
         VoicesMode::Clone => page.child(clone_inputs(s)),
         VoicesMode::Describe => page.child(trait_chips(s)),
@@ -152,8 +144,7 @@ fn maker(s: &App) -> El {
 
 fn chip(key: &str, label: &str, on: bool, press: impl Fn(&mut App) + 'static) -> El {
     let p = style::palette();
-    el()
-        .key(key)
+    el().key(key)
         .role("button")
         .label(label)
         .focusable(true)
@@ -249,7 +240,10 @@ fn clone_inputs(s: &App) -> El {
         .radius(10.0)
         .fill(crate::style::field_fill())
         .border(1.0, crate::style::field_border())
-        .placeholder(tr!("What the clip says. Whisper fills it in, you check it.", "Klipte ne söyleniyor. Whisper doldurur, siz kontrol edin."), p.text_secondary)
+        .placeholder(
+            tr!("What the clip says. Whisper fills it in, you check it.", "Klipte ne söyleniyor. Whisper doldurur, siz kontrol edin."),
+            p.text_secondary,
+        )
         .on_edit(|s: &mut App| &mut s.voices.clip_text_field);
     col().gap(space::S2).child(drop).child(field)
 }
@@ -292,10 +286,11 @@ fn settings_block(s: &App) -> El {
         block = block
             .child(group(tr!("Model", "Model")))
             .child(
-                row()
-                    .gap(space::S1)
-                    .child(model_chip("voices-model-tr2", tr!("tr3 (Turkish)", "tr3 (Türkçe)"), false))
-                    .child(model_chip("voices-model-base", tr!("Base model", "Temel model"), true)),
+                row().gap(space::S1).child(model_chip("voices-model-tr2", tr!("tr3 (Turkish)", "tr3 (Türkçe)"), false)).child(model_chip(
+                    "voices-model-base",
+                    tr!("Base model", "Temel model"),
+                    true,
+                )),
             )
             .child(text(model_hint).font(type_::LABEL).color(p.text_secondary).wrap())
             .child(group(tr!("Voice", "Ses")))
@@ -397,10 +392,11 @@ fn try_row(s: &App) -> El {
         VoicesMode::Clone => (tr!("Try", "Dene"), false),
         VoicesMode::Describe => (tr!("Try 3 voices", "3 ses dene"), false),
     };
-    let mut r = row()
-        .gap(space::S2)
-        .center_y()
-        .child(style::button_kind("voices-try", label, ButtonKind::Main, reason.is_none(), move |s, _| s.voices_try(more)));
+    let mut r =
+        row()
+            .gap(space::S2)
+            .center_y()
+            .child(style::button_kind("voices-try", label, ButtonKind::Main, reason.is_none(), move |s, _| s.voices_try(more)));
     if s.voices.mode == VoicesMode::Describe && !s.voices.editor.tries.is_empty() {
         r = r.child(style::button("voices-try-more", tr!("+ Try 3 more", "+ 3 ses daha"), reason.is_none(), |s, _| s.voices_try(true)));
     }
@@ -416,7 +412,8 @@ fn tries(s: &App) -> El {
     for (i, t) in s.voices.editor.tries.iter().enumerate() {
         let picked = s.voices.editor.picked == Some(i);
         let seed = t.seed;
-        let state = if t.done { trf!("seed {seed}", "seed {seed}") } else { trf!("seed {seed} · rendering…", "seed {seed} · üretiliyor…") };
+        let state =
+            if t.done { trf!("seed {seed}", "seed {seed}") } else { trf!("seed {seed} · rendering…", "seed {seed} · üretiliyor…") };
         let border: Color = if picked { p.accent } else { p.glass_border };
         list = list.child(
             row()

@@ -114,11 +114,7 @@ pub fn stats(wave: &[f32]) -> WaveStats {
 
 /// `20·log10(v)` in dBFS, or minus infinity at or under zero.
 fn level_db(v: f64) -> f64 {
-    if v > 0.0 {
-        20.0 * v.log10()
-    } else {
-        f64::NEG_INFINITY
-    }
+    if v > 0.0 { 20.0 * v.log10() } else { f64::NEG_INFINITY }
 }
 
 /// The RMS of the 20 ms frames at or over `SPEECH_GATE`. The last frame may be shorter.
@@ -133,11 +129,7 @@ pub fn speech_rms(wave: &[f32]) -> f64 {
             count += frame.len();
         }
     }
-    if count == 0 {
-        0.0
-    } else {
-        (sum / count as f64).sqrt()
-    }
+    if count == 0 { 0.0 } else { (sum / count as f64).sqrt() }
 }
 
 /// Compare the candidate wave with the reference wave.

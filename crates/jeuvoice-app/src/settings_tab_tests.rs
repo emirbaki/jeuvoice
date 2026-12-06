@@ -149,10 +149,7 @@ fn saving_the_adapter_folder_writes_it_to_settings() {
     rig.rt.paste("D:/ckpt");
     rig.rt.frame(1.0 / 60.0);
     rig.tap("save-adapter");
-    assert_eq!(
-        rig.rt.state.settings.local_adapter_dir.as_deref(),
-        Some(std::path::Path::new("D:/ckpt"))
-    );
+    assert_eq!(rig.rt.state.settings.local_adapter_dir.as_deref(), Some(std::path::Path::new("D:/ckpt")));
     assert_eq!(Settings::load_from(&rig.settings_path()).local_adapter_dir.as_deref(), Some(std::path::Path::new("D:/ckpt")));
     assert_eq!(rig.text("files-status"), "Saved the adapter folder.");
     // Empty means "use each preset's model".
@@ -357,10 +354,7 @@ fn snap_settings_to(name: &str, view: fn(&App, &mut rune::Cx<App>) -> rune::El) 
         app.tab = crate::state::Tab::Settings;
         app.transcribe.model.ready = false;
         app.transcribe.download = Some(Some(40));
-        app.gpu = crate::services::gpu::GpuProbe::Nvidia {
-            name: "NVIDIA GeForce RTX 3050 Ti Laptop GPU".into(),
-            vram_gb: 4.0,
-        };
+        app.gpu = crate::services::gpu::GpuProbe::Nvidia { name: "NVIDIA GeForce RTX 3050 Ti Laptop GPU".into(), vram_gb: 4.0 };
         app
     }
     let out = format!("{}/../../target/{name}.png", env!("CARGO_MANIFEST_DIR"));
@@ -401,7 +395,6 @@ fn kaggle_profiles_add_select_and_remove() {
     assert_eq!(kaggle.load_profile("work"), None, "the key is forgotten");
     assert_eq!(Settings::load_from(&rig.settings_path()).kaggle_profiles, vec!["home".to_string()]);
 }
-
 
 #[test]
 fn settings_tiles_sit_in_two_columns() {

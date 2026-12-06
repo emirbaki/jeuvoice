@@ -90,11 +90,35 @@ impl GpuMel {
             // 1. Frames times the Hann window.
             mel_frames(gpu, &arena, &t_pad, &t_hann, &t_frames, HOP, first, count)?;
             // 2. The DFT as a GEMM: spec [count, 402] = frames [count, 400] · dft [400, 402].
-            blas.gemm_f32(gpu, &frames.range(0, count * N_FFT), Op::N, &dft, Op::N, &spec.range(0, count * 2 * N_BINS), count, 2 * N_BINS, N_FFT, 1.0, 0.0)?;
+            blas.gemm_f32(
+                gpu,
+                &frames.range(0, count * N_FFT),
+                Op::N,
+                &dft,
+                Op::N,
+                &spec.range(0, count * 2 * N_BINS),
+                count,
+                2 * N_BINS,
+                N_FFT,
+                1.0,
+                0.0,
+            )?;
             // 3. The power of bins 0 to 200 (rows past `count` are not used).
             power_spectrum(gpu, &arena, &t_spec, &t_power)?;
             // 4. The mel projection: mel rows [count, 128] = power [count, 201] · filtersᵀ.
-            blas.gemm_f32(gpu, &power.range(0, count * N_BINS), Op::N, &filters, Op::T, &mel.range(first * N_MEL, count * N_MEL), count, N_MEL, N_BINS, 1.0, 0.0)?;
+            blas.gemm_f32(
+                gpu,
+                &power.range(0, count * N_BINS),
+                Op::N,
+                &filters,
+                Op::T,
+                &mel.range(first * N_MEL, count * N_MEL),
+                count,
+                N_MEL,
+                N_BINS,
+                1.0,
+                0.0,
+            )?;
             first += count;
         }
         // 5. log10 and the max over the whole file.

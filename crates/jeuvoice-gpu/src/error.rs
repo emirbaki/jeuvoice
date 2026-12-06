@@ -29,10 +29,9 @@ impl fmt::Display for GpuError {
                 write!(f, "The NVIDIA driver was not found. Install the newest NVIDIA driver.")
             }
             Self::NoDevice => write!(f, "No NVIDIA graphics card was found."),
-            Self::TooOld { cc: (major, minor) } => write!(
-                f,
-                "The graphics card is too old (compute capability {major}.{minor}). JeuVoice needs 7.5 or newer."
-            ),
+            Self::TooOld { cc: (major, minor) } => {
+                write!(f, "The graphics card is too old (compute capability {major}.{minor}). JeuVoice needs 7.5 or newer.")
+            }
             Self::OutOfMemory { needed, free } => write!(
                 f,
                 "The graphics card needs {} MB of free memory, but only {} MB is free. Close other programs that use the graphics card.",

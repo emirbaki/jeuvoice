@@ -131,10 +131,7 @@ impl Hub for HttpHub {
         let bytes = body.read_to_vec().map_err(|_| FetchError::Download)?;
         let json: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| FetchError::Download)?;
         let siblings = json.get("siblings").and_then(|v| v.as_array()).ok_or(FetchError::Download)?;
-        Ok(siblings
-            .iter()
-            .filter_map(|s| s.get("rfilename").and_then(|v| v.as_str()).map(str::to_string))
-            .collect())
+        Ok(siblings.iter().filter_map(|s| s.get("rfilename").and_then(|v| v.as_str()).map(str::to_string)).collect())
     }
 
     fn download(&self, repo: &str, file: &str, token: Option<&str>, dest: &Path) -> Result<(), FetchError> {
@@ -258,10 +255,7 @@ pub const REVISION_FILE: &str = ".jeuvoice-revision";
 /// The local adapter folder for `subfolder`, then for the repo root, if it holds a config.
 fn local_adapter(data_dir: &Path, repo: &str, subfolder: Option<&str>) -> Option<PathBuf> {
     let sub = subfolder.map(str::trim).filter(|s| !s.is_empty());
-    [sub, None]
-        .into_iter()
-        .map(|s| adapter_dir(data_dir, repo, s))
-        .find(|dir| dir.join("adapter_config.json").is_file())
+    [sub, None].into_iter().map(|s| adapter_dir(data_dir, repo, s)).find(|dir| dir.join("adapter_config.json").is_file())
 }
 
 /// Download every adapter file of `repo`: the subfolder first, then the repo root.
@@ -281,10 +275,7 @@ fn download_adapter(
 
     for sub in candidates {
         let prefix = sub.map(|s| format!("{s}/"));
-        let wanted: Vec<&String> = files
-            .iter()
-            .filter(|f| prefix.as_ref().is_none_or(|p| f.starts_with(p.as_str())))
-            .collect();
+        let wanted: Vec<&String> = files.iter().filter(|f| prefix.as_ref().is_none_or(|p| f.starts_with(p.as_str()))).collect();
         if wanted.is_empty() {
             continue;
         }
@@ -366,7 +357,10 @@ mod tests {
     #[test]
     fn the_subfolder_wins_and_the_files_keep_their_paths() {
         let tmp = tempfile::tempdir().unwrap();
-        let hub = Fake { files: vec!["lora/adapter_config.json".into(), "lora/adapter_model.safetensors".into(), "README.md".into()], fail: None };
+        let hub = Fake {
+            files: vec!["lora/adapter_config.json".into(), "lora/adapter_model.safetensors".into(), "README.md".into()],
+            fail: None,
+        };
         let dir = fetch_adapter_with(&hub, tmp.path(), "org/repo", Some("lora"), None).expect("fetch");
         assert_eq!(dir, tmp.path().join("models/org__repo/lora"));
         assert!(dir.join("adapter_config.json").is_file());
@@ -441,10 +435,8 @@ mod tests {
         }
         fn snapshot(&self, _repo: &str, _token: Option<&str>) -> Result<Snapshot, FetchError> {
             self.up()?;
-            let files = ["adapter_config.json", "adapter_model.safetensors"]
-                .into_iter()
-                .map(|p| RepoFile { path: p.into(), size: 0 })
-                .collect();
+            let files =
+                ["adapter_config.json", "adapter_model.safetensors"].into_iter().map(|p| RepoFile { path: p.into(), size: 0 }).collect();
             Ok(Snapshot { revision: self.revision.lock().unwrap().clone(), files })
         }
         fn open_file(&self, _repo: &str, _revision: &str, _file: &str, _token: Option<&str>, _offset: u64) -> Result<FileBody, FetchError> {

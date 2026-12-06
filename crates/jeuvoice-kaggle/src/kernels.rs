@@ -159,11 +159,7 @@ fn list_output(k: &Kaggle, r: &KernelRef, page_token: Option<&str>) -> Result<Se
     let files = v
         .get("files")
         .and_then(|f| f.as_array())
-        .map(|fs| {
-            fs.iter()
-                .filter_map(|f| Some((f.get("fileName")?.as_str()?.to_string(), f.get("url")?.as_str()?.to_string())))
-                .collect()
-        })
+        .map(|fs| fs.iter().filter_map(|f| Some((f.get("fileName")?.as_str()?.to_string(), f.get("url")?.as_str()?.to_string()))).collect())
         .unwrap_or_default();
     Ok(SessionOutput {
         files,
@@ -218,16 +214,12 @@ pub(crate) fn download_output(
 /// Plain `GET` of a signed file URL, streamed to `to` (no auth header: the URL
 /// is already signed). Reports `(bytes done, bytes total)`.
 fn download_file(url: &str, to: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<(), KaggleError> {
-    let mut res = crate::agent()
-        .get(url)
-        .call()
-        .map_err(|e| KaggleError::Network(format!("the download failed: {e}")))?;
+    let mut res = crate::agent().get(url).call().map_err(|e| KaggleError::Network(format!("the download failed: {e}")))?;
     if !(200..=299).contains(&res.status().as_u16()) {
         return Err(KaggleError::Refused(format!("Kaggle answered {}. Try again.", res.status().as_u16())));
     }
     let total: u64 = res.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|s| s.parse().ok()).unwrap_or(0);
-    let mut file =
-        std::fs::File::create(to).map_err(|e| KaggleError::Io(format!("The file {} could not be saved: {e}", to.display())))?;
+    let mut file = std::fs::File::create(to).map_err(|e| KaggleError::Io(format!("The file {} could not be saved: {e}", to.display())))?;
     let mut done = 0u64;
     let mut reader = res.body_mut().as_reader();
     let mut buf = [0u8; 64 * 1024];

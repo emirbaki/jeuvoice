@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use jeuvoice_gpu::blas::Blas;
 use jeuvoice_gpu::Gpu;
+use jeuvoice_gpu::blas::Blas;
 use jeuvoice_omnivoice::config::{OmniVoiceConfig, default_cache_root, model_dir};
 use jeuvoice_omnivoice::decode::{Params, decode};
 use jeuvoice_omnivoice::duration::estimate_frames;
@@ -76,11 +76,22 @@ fn tokens_match_the_deterministic_reference() {
             ..Params::default()
         };
         let started = Instant::now();
-        let tokens = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &params, &mut |step, total| {
-            if step == 0 || step + 1 == total {
-                eprintln!("{id}: step {}/{total} at {:.0} ms", step + 1, started.elapsed().as_secs_f64() * 1e3);
-            }
-        }, None)
+        let tokens = decode(
+            &w,
+            &cfg,
+            &gpu,
+            &blas,
+            &layout,
+            prompt_len,
+            target_len,
+            &params,
+            &mut |step, total| {
+                if step == 0 || step + 1 == total {
+                    eprintln!("{id}: step {}/{total} at {:.0} ms", step + 1, started.elapsed().as_secs_f64() * 1e3);
+                }
+            },
+            None,
+        )
         .unwrap_or_else(|e| panic!("{id}: {e}"));
         let want = ints_2d(&script["tokens"]);
         let want32 = ints_2d(&script["tokens32"]);
@@ -107,7 +118,11 @@ fn tokens_match_the_deterministic_reference() {
             ));
         }
         if ours_fp16 + 0.05 < engine {
-            failures.push(format!("{id}: we keep {:.1}% of the fp16 tokens, the engine keeps {:.1}% of its own", ours_fp16 * 100.0, engine * 100.0));
+            failures.push(format!(
+                "{id}: we keep {:.1}% of the fp16 tokens, the engine keeps {:.1}% of its own",
+                ours_fp16 * 100.0,
+                engine * 100.0
+            ));
         }
         if id == "s1" {
             // The deterministic mode must give the same tokens on a second run.
@@ -210,7 +225,19 @@ fn the_product_mode_keeps_the_frame_count() {
     let prompt_len = script["prompt_len"].as_u64().unwrap() as usize;
     let target_len = script["target_len"].as_u64().unwrap() as usize;
     let prompt = ints_2d(&script["prompt_ids"]);
-    let layout = build_layout(&bpe, cfg.num_audio_codebook, cfg.audio_mask_id as i32, script["text"].as_str().unwrap(), Some(ref_text), Some(lang), None, &prompt, prompt_len, target_len).unwrap();
+    let layout = build_layout(
+        &bpe,
+        cfg.num_audio_codebook,
+        cfg.audio_mask_id as i32,
+        script["text"].as_str().unwrap(),
+        Some(ref_text),
+        Some(lang),
+        None,
+        &prompt,
+        prompt_len,
+        target_len,
+    )
+    .unwrap();
     let base = Params { num_step: 32, guidance: 2.5, t_shift: 0.1, layer_penalty: 5.0, ..Params::default() };
     let det = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, target_len, &base, &mut |_, _| {}, None).unwrap();
     let product = Params { mode: Mode::Product, position_temperature: 5.0, class_temperature: 0.5, seed: 42, ..base };
@@ -227,5 +254,11 @@ fn the_product_mode_keeps_the_frame_count() {
     assert_eq!(a.ids, b.ids, "the same seed must give the same tokens");
     assert!(a.ids.iter().all(|&t| t >= 0 && (t as usize) < cfg.audio_vocab_size), "a token is outside the vocabulary");
     let same = a.ids.iter().zip(&det.ids).filter(|(x, y)| x == y).count();
-    eprintln!("product: {} frames, {} of {} tokens equal the deterministic run ({:.1}%)", a.len, same, det.ids.len(), same as f64 / det.ids.len() as f64 * 100.0);
+    eprintln!(
+        "product: {} frames, {} of {} tokens equal the deterministic run ({:.1}%)",
+        a.len,
+        same,
+        det.ids.len(),
+        same as f64 / det.ids.len() as f64 * 100.0
+    );
 }

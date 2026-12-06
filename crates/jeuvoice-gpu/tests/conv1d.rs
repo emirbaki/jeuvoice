@@ -118,7 +118,18 @@ fn conv1d_whisper_conv2_shape() {
 
 /// Runs `conv1d_with_layout` (Im2col) and returns y in the requested layout.
 #[allow(clippy::too_many_arguments)]
-fn run_layout(gpu: &Gpu, blas: &Blas, x_ct: &[f32], w: &[f32], c_in: usize, c_out: usize, t_in: usize, stride: usize, x_layout: Layout, y_layout: Layout) -> Vec<f32> {
+fn run_layout(
+    gpu: &Gpu,
+    blas: &Blas,
+    x_ct: &[f32],
+    w: &[f32],
+    c_in: usize,
+    c_out: usize,
+    t_in: usize,
+    stride: usize,
+    x_layout: Layout,
+    y_layout: Layout,
+) -> Vec<f32> {
     let to = t_out(t_in, stride);
     // The input in the requested layout.
     let x: Vec<f32> = match x_layout {
@@ -126,9 +137,21 @@ fn run_layout(gpu: &Gpu, blas: &Blas, x_ct: &[f32], w: &[f32], c_in: usize, c_ou
         Layout::TimeFirst => (0..c_in * t_in).map(|i| x_ct[(i % c_in) * t_in + i / c_in]).collect(),
     };
     let mut plan = ArenaPlan::new();
-    let tx = plan.add(DType::F16, &match x_layout { Layout::ChannelsFirst => [c_in, t_in], Layout::TimeFirst => [t_in, c_in] });
+    let tx = plan.add(
+        DType::F16,
+        &match x_layout {
+            Layout::ChannelsFirst => [c_in, t_in],
+            Layout::TimeFirst => [t_in, c_in],
+        },
+    );
     let tw = plan.add(DType::F16, &[c_out, c_in, 3]);
-    let ty = plan.add(DType::F16, &match y_layout { Layout::ChannelsFirst => [c_out, to], Layout::TimeFirst => [to, c_out] });
+    let ty = plan.add(
+        DType::F16,
+        &match y_layout {
+            Layout::ChannelsFirst => [c_out, to],
+            Layout::TimeFirst => [to, c_out],
+        },
+    );
     let ts = plan.add(DType::F16, &[c_in * 3, to]);
     let arena = Arena::new(gpu, &plan).unwrap();
     arena.upload(gpu, &tx, &h(&x)).unwrap();
@@ -154,7 +177,10 @@ fn conv1d_layouts_agree() {
                 let (got, want): (Vec<f32>, Vec<f32>) = (0..c_out * to)
                     .map(|i| {
                         let (co, t) = (i / to, i % to);
-                        let g = match y_layout { Layout::ChannelsFirst => y[co * to + t], Layout::TimeFirst => y[t * c_out + co] };
+                        let g = match y_layout {
+                            Layout::ChannelsFirst => y[co * to + t],
+                            Layout::TimeFirst => y[t * c_out + co],
+                        };
                         (g, cpu_at(&x, &w, c_in, t_in, stride, co, t))
                     })
                     .unzip();

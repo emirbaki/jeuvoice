@@ -10,8 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
-use jeuvoice_core::train_prep as prep;
 use crate::services::engine_api::PrepClip;
+use jeuvoice_core::train_prep as prep;
 
 /// Clean the clips of a `/prep/clean` request. Answers the engine's clip list.
 pub fn clean(clips: &[prep::ClipSpec], out_dir: &Path) -> Result<Vec<PrepClip>, String> {
@@ -19,12 +19,7 @@ pub fn clean(clips: &[prep::ClipSpec], out_dir: &Path) -> Result<Vec<PrepClip>, 
 }
 
 /// Write `train.jsonl` and `dev.jsonl` from the cleaned clips. Answers `(train, dev)`.
-pub fn manifest(
-    clips: &[PrepClip],
-    sources: &[(String, u32)],
-    dev_ratio: f64,
-    out_dir: &Path,
-) -> Result<(usize, usize), String> {
+pub fn manifest(clips: &[PrepClip], sources: &[(String, u32)], dev_ratio: f64, out_dir: &Path) -> Result<(usize, usize), String> {
     let clips: Vec<prep::ManifestClip> = clips
         .iter()
         .map(|c| prep::ManifestClip {
@@ -51,14 +46,7 @@ pub fn fetch_adapter(data_dir: &Path, repo: &str, subfolder: Option<&str>, token
 }
 
 fn to_prep_clip(c: prep::ClipResult) -> PrepClip {
-    PrepClip {
-        id: c.id,
-        audio: c.audio,
-        duration_s: c.duration_s,
-        band_khz: c.band_khz,
-        text: c.text,
-        excluded: c.excluded,
-    }
+    PrepClip { id: c.id, audio: c.audio, duration_s: c.duration_s, band_khz: c.band_khz, text: c.text, excluded: c.excluded }
 }
 
 #[cfg(test)]

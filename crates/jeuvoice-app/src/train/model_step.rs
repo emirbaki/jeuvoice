@@ -38,9 +38,10 @@ pub fn known_adapters(presets: &[Preset], local_dir: Option<&Path>, training: &P
     for p in presets {
         match &p.model.adapter {
             AdapterRef::None => {}
-            AdapterRef::Local { dir } => {
-                out.push(AdapterChoice { label: tr!("{} — this disk", "{} — bu disk", p.name), start: StartFrom::Adapter { repo_or_dir: dir.clone() } })
-            }
+            AdapterRef::Local { dir } => out.push(AdapterChoice {
+                label: tr!("{} — this disk", "{} — bu disk", p.name),
+                start: StartFrom::Adapter { repo_or_dir: dir.clone() },
+            }),
             AdapterRef::HfRepo { repo, subfolder } => out.push(hf_choice(p, repo, subfolder)),
         }
     }
@@ -64,9 +65,7 @@ fn scan_run_adapters(training: &Path) -> Vec<AdapterChoice> {
         for run in runs.flatten() {
             let Ok(checkpoints) = std::fs::read_dir(run.path()) else { continue };
             for ck in checkpoints.flatten() {
-                if ck.file_name().to_string_lossy().starts_with("checkpoint-")
-                    && ck.path().join("adapter_model.safetensors").is_file()
-                {
+                if ck.file_name().to_string_lossy().starts_with("checkpoint-") && ck.path().join("adapter_model.safetensors").is_file() {
                     let name = project.file_name().to_string_lossy().into_owned();
                     let run_name = run.file_name().to_string_lossy().into_owned();
                     let ck_name = ck.file_name().to_string_lossy().into_owned();
@@ -85,9 +84,21 @@ fn scan_run_adapters(training: &Path) -> Vec<AdapterChoice> {
 pub fn view(s: &TrainData, choices: &[AdapterChoice]) -> El {
     let current = &s.project.settings.start_from;
     let mut list = col().w_full().gap(space::S1);
-    list = list.child(choice_row("train-model-base", tr!("Base OmniVoice", "Temel OmniVoice"), tr!("The voice model as it shipped.", "Ses modelinin ilk hâli."), &StartFrom::Base, current));
+    list = list.child(choice_row(
+        "train-model-base",
+        tr!("Base OmniVoice", "Temel OmniVoice"),
+        tr!("The voice model as it shipped.", "Ses modelinin ilk hâli."),
+        &StartFrom::Base,
+        current,
+    ));
     for (i, c) in choices.iter().enumerate() {
-        list = list.child(choice_row(&format!("train-model-adapter-{i}"), &c.label, tr!("A tr2 checkpoint.", "Bir tr2 kontrol noktası."), &c.start, current));
+        list = list.child(choice_row(
+            &format!("train-model-adapter-{i}"),
+            &c.label,
+            tr!("A tr2 checkpoint.", "Bir tr2 kontrol noktası."),
+            &c.start,
+            current,
+        ));
     }
     col().w_full().gap(space::S2).child(section(tr!("Start from", "Başlangıç"))).child(list)
 }

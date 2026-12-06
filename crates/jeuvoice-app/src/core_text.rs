@@ -93,7 +93,10 @@ pub fn queue_failure(text: &str) -> String {
 /// A longer pattern comes before a shorter one that also matches.
 const MESSAGES: &[(&str, &str)] = &[
     // jeuvoice-whisper
-    ("The speech model could not be loaded. Download it again from the Settings tab.", "Konuşma modeli yüklenemedi. Ayarlar sekmesinden yeniden indirin."),
+    (
+        "The speech model could not be loaded. Download it again from the Settings tab.",
+        "Konuşma modeli yüklenemedi. Ayarlar sekmesinden yeniden indirin.",
+    ),
     ("The transcription failed. Try the file again.", "Yazıya dökme başarısız oldu. Dosyayı tekrar deneyin."),
     (
         "The speech model download failed. Check the internet connection and try again from the Settings tab.",
@@ -105,17 +108,38 @@ const MESSAGES: &[(&str, &str)] = &[
     ("This engine cannot prepare training data.", "Bu motor eğitim verisi hazırlayamaz."),
     ("The voice engine gave a bad answer.", "Ses motoru geçersiz bir yanıt verdi."),
     ("The voice engine refused the call.", "Ses motoru isteği reddetti."),
-    ("The model files could not be downloaded. Check the connection and try again.", "Model dosyaları indirilemedi. Bağlantıyı denetleyip tekrar deneyin."),
+    (
+        "The model files could not be downloaded. Check the connection and try again.",
+        "Model dosyaları indirilemedi. Bağlantıyı denetleyip tekrar deneyin.",
+    ),
     ("The model files could not be downloaded.", "Model dosyaları indirilemedi."),
     // jeuvoice-core, the base voice model download
-    ("The voice model could not be downloaded. Check the connection and try again.", "Ses modeli indirilemedi. Bağlantıyı denetleyip tekrar deneyin."),
-    ("The voice model repository {} was not found. Check the connection and try again.", "{} ses modeli deposu bulunamadı. Bağlantıyı denetleyip tekrar deneyin."),
+    (
+        "The voice model could not be downloaded. Check the connection and try again.",
+        "Ses modeli indirilemedi. Bağlantıyı denetleyip tekrar deneyin.",
+    ),
+    (
+        "The voice model repository {} was not found. Check the connection and try again.",
+        "{} ses modeli deposu bulunamadı. Bağlantıyı denetleyip tekrar deneyin.",
+    ),
     ("The voice model repository has no {}. Try again later.", "Ses modeli deposunda {} yok. Daha sonra tekrar deneyin."),
-    ("The voice model folder in Settings is not complete: {}. Choose a full OmniVoice folder or clear the setting.", "Ayarlar'daki ses modeli klasörü tam değil: {0}. Tam bir OmniVoice klasörü seçin veya ayarı temizleyin."),
-    ("The voice model file {} is {} bytes, but it needs {}. Download the model again.", "{0} ses modeli dosyası {1} bayt, ama {2} bayt olmalı. Modeli yeniden indirin."),
-    ("The voice model needs {} of free space on {}, but only {} is free. Free some space and click Try again.", "Ses modeli {1} üzerinde {0} boş alan istiyor, ama yalnızca {2} boş. Yer açıp Tekrar dene'ye tıklayın."),
+    (
+        "The voice model folder in Settings is not complete: {}. Choose a full OmniVoice folder or clear the setting.",
+        "Ayarlar'daki ses modeli klasörü tam değil: {0}. Tam bir OmniVoice klasörü seçin veya ayarı temizleyin.",
+    ),
+    (
+        "The voice model file {} is {} bytes, but it needs {}. Download the model again.",
+        "{0} ses modeli dosyası {1} bayt, ama {2} bayt olmalı. Modeli yeniden indirin.",
+    ),
+    (
+        "The voice model needs {} of free space on {}, but only {} is free. Free some space and click Try again.",
+        "Ses modeli {1} üzerinde {0} boş alan istiyor, ama yalnızca {2} boş. Yer açıp Tekrar dene'ye tıklayın.",
+    ),
     ("The voice model files could not be saved: {}", "Ses modeli dosyaları kaydedilemedi: {0}"),
-    ("The voice model is not in the Hugging Face cache ({}). Download it again in Settings.", "Ses modeli Hugging Face önbelleğinde yok ({0}). Ayarlar'dan yeniden indirin."),
+    (
+        "The voice model is not in the Hugging Face cache ({}). Download it again in Settings.",
+        "Ses modeli Hugging Face önbelleğinde yok ({0}). Ayarlar'dan yeniden indirin.",
+    ),
     ("Add your Hugging Face token in Settings.", "Ayarlar'da Hugging Face jetonunuzu ekleyin."),
     ("The model repository {} was not found. Check the name.", "{} model deposu bulunamadı. Adını denetleyin."),
     ("The adapter files could not be saved: {}", "Adaptör dosyaları kaydedilemedi: {0}"),
@@ -124,21 +148,33 @@ const MESSAGES: &[(&str, &str)] = &[
     // jeuvoice-kaggle
     ("Check your Kaggle user name and key in Settings.", "Ayarlar'da Kaggle kullanıcı adınızı ve anahtarınızı denetleyin."),
     ("Kaggle is busy. Wait a minute and try again.", "Kaggle meşgul. Bir dakika bekleyip tekrar deneyin."),
-    ("Kaggle could not be reached: {}. Check your connection and try again.", "Kaggle'a ulaşılamadı: {0}. Bağlantınızı denetleyip tekrar deneyin."),
+    (
+        "Kaggle could not be reached: {}. Check your connection and try again.",
+        "Kaggle'a ulaşılamadı: {0}. Bağlantınızı denetleyip tekrar deneyin.",
+    ),
     ("Kaggle quota spent: {}", "Kaggle kotası doldu: {0}"),
     ("The keychain is not available.", "Anahtar zinciri kullanılamıyor."),
     ("The Kaggle key could not be removed.", "Kaggle anahtarı kaldırılamadı."),
     ("The Kaggle key could not be saved in the keychain.", "Kaggle anahtarı anahtar zincirine kaydedilemedi."),
     ("The credentials could not be saved: {}", "Kimlik bilgileri kaydedilemedi: {0}"),
     ("The Kaggle key file {} could not be read: {}", "{0} Kaggle anahtar dosyası okunamadı: {1}"),
-    ("The file {} is not a Kaggle key: it needs \"username\" and \"key\".", "{0} dosyası bir Kaggle anahtarı değil: \"username\" ve \"key\" alanları gerekli."),
-    ("Give the dataset a longer title: its address needs 6 to 50 characters.", "Veri kümesine daha uzun bir başlık verin: adresi 6 ile 50 karakter arasında olmalı."),
+    (
+        "The file {} is not a Kaggle key: it needs \"username\" and \"key\".",
+        "{0} dosyası bir Kaggle anahtarı değil: \"username\" ve \"key\" alanları gerekli.",
+    ),
+    (
+        "Give the dataset a longer title: its address needs 6 to 50 characters.",
+        "Veri kümesine daha uzun bir başlık verin: adresi 6 ile 50 karakter arasında olmalı.",
+    ),
     ("There is nothing to upload.", "Yüklenecek bir şey yok."),
     ("Kaggle refused the notebook: {}.", "Kaggle not defterini reddetti: {0}."),
     ("Kaggle refused the {}: {}.", "Kaggle isteği reddetti ({0}): {1}."),
     ("Kaggle gave a bad answer.", "Kaggle geçersiz bir yanıt verdi."),
     ("Kaggle could not prepare the dataset. Try again.", "Kaggle veri kümesini hazırlayamadı. Tekrar deneyin."),
-    ("Kaggle is still preparing the dataset. Wait a minute and start again.", "Kaggle veri kümesini hâlâ hazırlıyor. Bir dakika bekleyip yeniden başlatın."),
+    (
+        "Kaggle is still preparing the dataset. Wait a minute and start again.",
+        "Kaggle veri kümesini hâlâ hazırlıyor. Bir dakika bekleyip yeniden başlatın.",
+    ),
     ("The upload of {} failed: {}. Try again.", "{0} yüklenemedi: {1}. Tekrar deneyin."),
     ("Kaggle answered {}. Try again.", "Kaggle {0} yanıtını verdi. Tekrar deneyin."),
     ("Kaggle answered {}", "Kaggle {0} yanıtını verdi."),

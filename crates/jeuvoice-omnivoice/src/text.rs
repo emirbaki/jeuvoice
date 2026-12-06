@@ -53,24 +53,17 @@ impl Bpe {
     /// Reads `tokenizer.json` of the checkpoint.
     pub fn load(path: &Path) -> Result<Bpe> {
         let bytes = std::fs::read(path).map_err(|e| TtsError::ModelLoad(format!("{}: {e}", path.display())))?;
-        let json: Value = serde_json::from_slice(&bytes)
-            .map_err(|e| TtsError::ModelLoad(format!("{}: {e}", path.display())))?;
-        let vocab = json["model"]["vocab"]
-            .as_object()
-            .ok_or_else(|| TtsError::ModelLoad("tokenizer.json: no model.vocab".into()))?;
+        let json: Value = serde_json::from_slice(&bytes).map_err(|e| TtsError::ModelLoad(format!("{}: {e}", path.display())))?;
+        let vocab = json["model"]["vocab"].as_object().ok_or_else(|| TtsError::ModelLoad("tokenizer.json: no model.vocab".into()))?;
         let mut vocab_map = HashMap::with_capacity(vocab.len());
         for (part, id) in vocab {
             let id = id.as_u64().ok_or_else(|| TtsError::ModelLoad(format!("vocab: {part} has no id")))?;
             vocab_map.insert(part.clone(), id as u32);
         }
-        let merges = json["model"]["merges"]
-            .as_array()
-            .ok_or_else(|| TtsError::ModelLoad("tokenizer.json: no model.merges".into()))?;
+        let merges = json["model"]["merges"].as_array().ok_or_else(|| TtsError::ModelLoad("tokenizer.json: no model.merges".into()))?;
         let mut ranks = HashMap::with_capacity(merges.len());
         for (rank, pair) in merges.iter().enumerate() {
-            let pair = pair
-                .as_array()
-                .ok_or_else(|| TtsError::ModelLoad(format!("merge {rank} is not a pair")))?;
+            let pair = pair.as_array().ok_or_else(|| TtsError::ModelLoad(format!("merge {rank} is not a pair")))?;
             let (a, b) = (pair[0].as_str(), pair[1].as_str());
             if let (Some(a), Some(b)) = (a, b) {
                 ranks.insert(format!("{a} {b}"), rank as u32);
@@ -78,11 +71,7 @@ impl Bpe {
         }
         let mut added: Vec<(String, u32)> = json["added_tokens"]
             .as_array()
-            .map(|list| {
-                list.iter()
-                    .filter_map(|t| Some((t["content"].as_str()?.to_string(), t["id"].as_u64()? as u32)))
-                    .collect()
-            })
+            .map(|list| list.iter().filter_map(|t| Some((t["content"].as_str()?.to_string(), t["id"].as_u64()? as u32))).collect())
             .unwrap_or_default();
         added.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| b.0.cmp(&a.0)));
         let pattern = json["pre_tokenizer"]["pretokenizers"][0]["pattern"]["Regex"]
@@ -160,10 +149,7 @@ impl Bpe {
             parts.splice(at..at + 2, [merged]);
         }
         for part in parts {
-            let id = self
-                .vocab
-                .get(&part)
-                .ok_or_else(|| TtsError::Render(format!("the tokenizer has no token for {part:?}")))?;
+            let id = self.vocab.get(&part).ok_or_else(|| TtsError::Render(format!("the tokenizer has no token for {part:?}")))?;
             out.push(*id as i32);
         }
         Ok(())
@@ -191,17 +177,14 @@ pub fn resolve_language(input: Option<&str>) -> Result<Option<&'static str>> {
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
         return Ok(None);
     }
-    crate::lang::code_of(trimmed)
-        .map(Some)
-        .ok_or_else(|| TtsError::Render(format!("the language '{trimmed}' is not one the model knows")))
+    crate::lang::code_of(trimmed).map(Some).ok_or_else(|| TtsError::Render(format!("the language '{trimmed}' is not one the model knows")))
 }
 
 /// `_combine_text` (`omnivoice.py:1698`): the reference transcript, then the text.
 pub fn combine_text(ref_text: Option<&str>, text: &str) -> String {
     static SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new("[ \t]+").expect("a literal pattern"));
-    static CJK: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new("(?<=[\u{4e00}-\u{9fff}])\\s+|\\s+(?=[\u{4e00}-\u{9fff}])").expect("a literal pattern")
-    });
+    static CJK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new("(?<=[\u{4e00}-\u{9fff}])\\s+|\\s+(?=[\u{4e00}-\u{9fff}])").expect("a literal pattern"));
     let mut full = match ref_text {
         Some(r) if !r.is_empty() => format!("{} {}", r.trim(), text.trim()),
         _ => text.trim().to_string(),
@@ -269,10 +252,7 @@ pub fn layout_from_ids(
     mask_id: i32,
 ) -> Result<Layout> {
     if prompt.len() != codebooks * prompt_len {
-        return Err(TtsError::Render(format!(
-            "the prompt has {} values, not {codebooks} codebooks of {prompt_len}",
-            prompt.len()
-        )));
+        return Err(TtsError::Render(format!("the prompt has {} values, not {codebooks} codebooks of {prompt_len}", prompt.len())));
     }
     if target_len == 0 {
         return Err(TtsError::Render("the target has no frames".into()));

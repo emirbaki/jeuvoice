@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use rune::{TextEdit, Tx, Waker};
 
-use crate::settings::{Settings, TokenStore};
 use crate::services::speech::WhisperService;
+use crate::settings::{Settings, TokenStore};
 use crate::setup::{SetupDriver, SetupState};
 use crate::train::state::{TrainData, training_root};
 use crate::transcribe::TranscribeTab;
@@ -114,14 +114,8 @@ impl App {
         );
         let training_dir = training_root().join("My training");
         let kaggle_store: Arc<dyn jeuvoice_kaggle::KeyStore> = std::sync::Arc::new(jeuvoice_kaggle::KeyringStore);
-        let train = TrainData::new(
-            "My training",
-            training_dir,
-            deps.whisper.clone(),
-            token_store.clone(),
-            kaggle_store.clone(),
-            deps.sound,
-        );
+        let train =
+            TrainData::new("My training", training_dir, deps.whisper.clone(), token_store.clone(), kaggle_store.clone(), deps.sound);
         // A fresh install opens on the setup screen; dev and tests open on Transcribe.
         let setup = SetupDriver::new(deps.setup_paths.clone());
         let probe_gpu = deps.setup_paths.is_some();
@@ -202,7 +196,8 @@ impl App {
         let username = self.profile_user_field.text.trim().to_string();
         let key = self.profile_key_field.text.trim().to_string();
         if name.is_empty() || username.is_empty() || key.is_empty() {
-            self.files_status = Some(crate::i18n::tr!("Name the profile, the user and the key.", "Profil adını, kullanıcıyı ve anahtarı girin.").into());
+            self.files_status =
+                Some(crate::i18n::tr!("Name the profile, the user and the key.", "Profil adını, kullanıcıyı ve anahtarı girin.").into());
             return;
         }
         if let Err(e) = self.kaggle_store.save_profile(&name, &jeuvoice_kaggle::KaggleAuth { username, key }) {

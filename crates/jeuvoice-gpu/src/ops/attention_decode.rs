@@ -81,12 +81,18 @@ pub fn attention_decode_with(
     assert!((1..=32).contains(&heads), "attention_decode: {heads} heads, not 1 to 32");
     let ld = heads * FLASH_D;
     let (nq, nk) = (q.shape()[0], k.shape()[0]);
-    assert!(q.shape()[1] == ld && k.shape()[1] == ld && v.shape()[1] == ld && out.shape()[1] == ld, "attention_decode: the rows must be heads * 64 = {ld} wide");
+    assert!(
+        q.shape()[1] == ld && k.shape()[1] == ld && v.shape()[1] == ld && out.shape()[1] == ld,
+        "attention_decode: the rows must be heads * 64 = {ld} wide"
+    );
     assert_eq!(v.shape()[0], nk, "attention_decode: k and v must have the same rows");
     assert_eq!(out.shape()[0], nq, "attention_decode: q and out must have the same rows");
     assert!(nk <= DEC_MAX_KEYS, "attention_decode: {nk} keys is more keys than {DEC_MAX_KEYS}");
     assert!(!causal || nq <= nk, "attention_decode: causal attention needs at least as many keys ({nk}) as queries ({nq})");
-    assert!(out.offset() != q.offset() && out.offset() != k.offset() && out.offset() != v.offset(), "attention_decode: out must not be an input");
+    assert!(
+        out.offset() != q.offset() && out.offset() != k.offset() && out.offset() != v.offset(),
+        "attention_decode: out must not be an input"
+    );
     if nq == 0 || nk == 0 {
         return Ok(());
     }
@@ -96,7 +102,10 @@ pub fn attention_decode_with(
             assert!(heads == 32 || p.heads_mask >> heads == 0, "attention_decode: the probs mask names a head past {heads}");
             let slots = p.probs.shape().first().copied().unwrap_or(0);
             assert_eq!(p.probs.shape(), &[slots, nq, nk], "attention_decode: probs must be [slots, nq, nk]");
-            assert!(p.slot0 as usize + p.heads_mask.count_ones() as usize <= slots, "attention_decode: probs has too few slots for the mask");
+            assert!(
+                p.slot0 as usize + p.heads_mask.count_ones() as usize <= slots,
+                "attention_decode: probs has too few slots for the mask"
+            );
             (p.heads_mask, p.slot0, Some(p.probs))
         }
         None => (0, 0, None),
@@ -139,7 +148,11 @@ pub fn attention_decode_with(
             assert!(scratch.numel() >= need, "attention_decode: Split needs a scratch tensor of {need} f32, not {}", scratch.numel());
             let ss = arena.slice::<f32>(scratch);
             let n_chunks = nk.div_ceil(DEC_KC);
-            let cfg = LaunchConfig { grid_dim: (n_chunks as u32, heads as u32, nq.div_ceil(DEC_RB) as u32), block_dim: (ROW_BLOCK, 1, 1), shared_mem_bytes: 0 };
+            let cfg = LaunchConfig {
+                grid_dim: (n_chunks as u32, heads as u32, nq.div_ceil(DEC_RB) as u32),
+                block_dim: (ROW_BLOCK, 1, 1),
+                shared_mem_bytes: 0,
+            };
             // SAFETY: as for Naive. The scratch has room for the partials of every row,
             // head and chunk (checked above), and it is a tensor of its own.
             unsafe {
@@ -164,7 +177,9 @@ pub fn attention_decode_with(
             let cfg = LaunchConfig { grid_dim: (nq as u32, heads as u32, 1), block_dim: (ROW_BLOCK, 1, 1), shared_mem_bytes: 0 };
             // SAFETY: the partials come from the launch above with the same sizes (the same
             // stream runs them in order). out and probs are as for Naive.
-            unsafe { k_mod.attn_decode_merge_f16(gpu.stream(), cfg, ss.as_ptr(), os.as_mut_ptr().cast(), pp, nq, nk, ld, n_chunks, mask, slot0) }?;
+            unsafe {
+                k_mod.attn_decode_merge_f16(gpu.stream(), cfg, ss.as_ptr(), os.as_mut_ptr().cast(), pp, nq, nk, ld, n_chunks, mask, slot0)
+            }?;
         }
     }
     Ok(())

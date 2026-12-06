@@ -7,8 +7,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use jeuvoice_core::preset::AdapterRef;
 use crate::services::engine_api::EngineApi;
+use jeuvoice_core::preset::AdapterRef;
 
 use crate::settings::{HF_TOKEN_KEY, Settings, TokenStore};
 
@@ -24,14 +24,28 @@ pub struct ResolveCtx<'a> {
 #[allow(dead_code)]
 pub fn resolve_adapter(adapter: &AdapterRef, settings: &Settings, ctx: &ResolveCtx) -> Result<PathBuf, String> {
     if let Some(dir) = &settings.local_adapter_dir {
-        return check_dir(dir, crate::i18n::tr!("The adapter folder is missing. Pick another folder in Settings.", "Adaptör klasörü yok. Ayarlar'da başka bir klasör seçin."));
+        return check_dir(
+            dir,
+            crate::i18n::tr!(
+                "The adapter folder is missing. Pick another folder in Settings.",
+                "Adaptör klasörü yok. Ayarlar'da başka bir klasör seçin."
+            ),
+        );
     }
     match adapter {
         AdapterRef::Local { dir } => {
             let dir = PathBuf::from(dir);
-            check_dir(&dir, crate::i18n::tr!("The adapter folder is missing. Pick another folder in Settings.", "Adaptör klasörü yok. Ayarlar'da başka bir klasör seçin."))
+            check_dir(
+                &dir,
+                crate::i18n::tr!(
+                    "The adapter folder is missing. Pick another folder in Settings.",
+                    "Adaptör klasörü yok. Ayarlar'da başka bir klasör seçin."
+                ),
+            )
         }
-        AdapterRef::None => Err(crate::i18n::tr!("This preset needs no downloaded model.", "Bu hazır ayar indirilmiş bir model gerektirmez.").into()),
+        AdapterRef::None => {
+            Err(crate::i18n::tr!("This preset needs no downloaded model.", "Bu hazır ayar indirilmiş bir model gerektirmez.").into())
+        }
         AdapterRef::HfRepo { repo, subfolder } => {
             let token = ctx.store.get(HF_TOKEN_KEY).filter(|t| !t.trim().is_empty());
             let Some(api) = &ctx.engine else {
@@ -47,11 +61,7 @@ pub fn resolve_adapter(adapter: &AdapterRef, settings: &Settings, ctx: &ResolveC
 }
 
 fn check_dir(dir: &PathBuf, missing: &str) -> Result<PathBuf, String> {
-    if dir.is_dir() {
-        Ok(dir.clone())
-    } else {
-        Err(format!("{} ({})", missing, dir.display()))
-    }
+    if dir.is_dir() { Ok(dir.clone()) } else { Err(format!("{} ({})", missing, dir.display())) }
 }
 
 #[cfg(test)]
@@ -69,10 +79,7 @@ mod tests {
             ref_prompt: None,
             seed: 1,
             instruct: None,
-            model: ModelRef {
-                base: "k2-fsa/OmniVoice".into(),
-                adapter: AdapterRef::HfRepo { repo: "r".into(), subfolder: "s".into() },
-            },
+            model: ModelRef { base: "k2-fsa/OmniVoice".into(), adapter: AdapterRef::HfRepo { repo: "r".into(), subfolder: "s".into() } },
             guidance: 2.5,
             pause: 0.1,
             para_pause: 0.3,
@@ -98,10 +105,7 @@ mod tests {
 
     #[test]
     fn missing_local_folder_is_plain() {
-        let settings = Settings {
-            local_adapter_dir: Some(PathBuf::from("D:/yok-boyle-klasor")),
-            ..Settings::default()
-        };
+        let settings = Settings { local_adapter_dir: Some(PathBuf::from("D:/yok-boyle-klasor")), ..Settings::default() };
         let store = MemStore::default();
         let ctx = ResolveCtx { store: &store, engine: None };
         let err = resolve_adapter(&AdapterRef::Local { dir: "D:/yok".into() }, &settings, &ctx).unwrap_err();

@@ -129,24 +129,14 @@ impl CardOwner {
 
     /// True when a family other than `family` runs work that must finish first.
     pub fn others_busy(&self, family: Family) -> bool {
-        self.families
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .any(|f| f.family() != family && f.busy())
+        self.families.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|f| f.family() != family && f.busy())
     }
 
     /// The rule, with the turn already held by the caller.
     fn acquire_locked(&self, family: Family, on_wait: &mut dyn FnMut(Family)) -> Result<(), String> {
         // A copy of the list, so a family can register while an unload runs.
-        let others: Vec<Arc<dyn CardFamily>> = self
-            .families
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .filter(|f| f.family() != family)
-            .cloned()
-            .collect();
+        let others: Vec<Arc<dyn CardFamily>> =
+            self.families.lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|f| f.family() != family).cloned().collect();
         for other in &others {
             if !other.holds_card() {
                 continue;

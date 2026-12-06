@@ -36,13 +36,7 @@ pub fn view(state: &SetupState, retry: impl Fn(&mut crate::state::App, &mut rune
         }
         SetupState::Unavailable { message } => {
             // A build with no voice models cannot be fixed by a retry, so there is no button.
-            page = page.child(
-                text(crate::core_text::message(message))
-                    .key("setup-unavailable")
-                    .font(type_::BODY)
-                    .color(t.text)
-                    .wrap(),
-            );
+            page = page.child(text(crate::core_text::message(message)).key("setup-unavailable").font(type_::BODY).color(t.text).wrap());
             return wrap(page);
         }
         SetupState::Done => {
@@ -67,8 +61,7 @@ pub fn view(state: &SetupState, retry: impl Fn(&mut crate::state::App, &mut rune
     let done = BAR_W * progress.clamp(0.0, 1.0);
     page = page
         .child(
-            el()
-                .key("setup-bar")
+            el().key("setup-bar")
                 .role("progressbar")
                 .label(tr!("Engine setup", "Motor kurulumu"))
                 .w(BAR_W)
@@ -83,9 +76,9 @@ pub fn view(state: &SetupState, retry: impl Fn(&mut crate::state::App, &mut rune
                 "The first start downloads the voice model, about 3.3 GB. You can keep using the Transcribe tab.",
                 "İlk açılışta ses modeli indirilir, yaklaşık 3,3 GB. Bu sırada Yazıya dök sekmesini kullanabilirsiniz."
             ))
-                .font(type_::LABEL)
-                .color(t.text_secondary)
-                .wrap(),
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .wrap(),
         );
     wrap(page)
 }
@@ -97,16 +90,12 @@ fn wrap(page: El) -> El {
 
 /// What the Voice and Train tabs show while setup runs.
 pub fn waiting_hint() -> El {
-    col()
-        .w_full()
-        .grow(1.0)
-        .center()
-        .child(
-            text(tr!("Setting up the voice engine…", "Ses motoru kuruluyor…"))
-                .key("setup-waiting")
-                .font(type_::BODY)
-                .color(crate::style::theme().text_secondary),
-        )
+    col().w_full().grow(1.0).center().child(
+        text(tr!("Setting up the voice engine…", "Ses motoru kuruluyor…"))
+            .key("setup-waiting")
+            .font(type_::BODY)
+            .color(crate::style::theme().text_secondary),
+    )
 }
 
 #[cfg(test)]
@@ -120,8 +109,14 @@ mod tests {
         let _ = view(&SetupState::Done, |_, _| {});
         let _ = view(&SetupState::Failed { message: "x".into() }, |_, _| {});
         let _ = view(&SetupState::Unavailable { message: "x".into() }, |_, _| {});
-        let _ = view(&SetupState::Running { step: SetupStep::CheckGpu, progress: 0.5, detail: "Checking the graphics card…".into() }, |_, _| {});
-        let _ = view(&SetupState::Running { step: SetupStep::DownloadModels, progress: 0.6, detail: "Downloading the voice model…".into() }, |_, _| {});
+        let _ = view(
+            &SetupState::Running { step: SetupStep::CheckGpu, progress: 0.5, detail: "Checking the graphics card…".into() },
+            |_, _| {},
+        );
+        let _ = view(
+            &SetupState::Running { step: SetupStep::DownloadModels, progress: 0.6, detail: "Downloading the voice model…".into() },
+            |_, _| {},
+        );
         let _ = waiting_hint();
     }
 }

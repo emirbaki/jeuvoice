@@ -48,8 +48,17 @@ fn spec() -> KernelSpec {
 fn creating_a_dataset_uploads_blobs_then_creates() {
     let mut server = mockito::Server::new();
     // The probe (missing) is answered first, the readiness wait after.
-    let status = server.mock("POST", "/v1/datasets.DatasetApiService/GetDatasetStatus").with_status(403).with_body(fixture(&server, "get_dataset_status_denied.json")).expect(1).create();
-    server.mock("POST", "/v1/datasets.DatasetApiService/GetDatasetStatus").with_status(200).with_body(fixture(&server, "get_dataset_status_ok.json")).create();
+    let status = server
+        .mock("POST", "/v1/datasets.DatasetApiService/GetDatasetStatus")
+        .with_status(403)
+        .with_body(fixture(&server, "get_dataset_status_denied.json"))
+        .expect(1)
+        .create();
+    server
+        .mock("POST", "/v1/datasets.DatasetApiService/GetDatasetStatus")
+        .with_status(200)
+        .with_body(fixture(&server, "get_dataset_status_ok.json"))
+        .create();
     let blob = server
         .mock("POST", "/v1/blobs.BlobApiService/StartBlobUpload")
         .match_body(mockito::Matcher::Regex("clip0.wav".into()))
@@ -58,10 +67,7 @@ fn creating_a_dataset_uploads_blobs_then_creates() {
     let put = server.mock("PUT", "/upload/b0").with_status(200).create();
     let create = server
         .mock("POST", "/v1/datasets.DatasetApiService/CreateDataset")
-        .match_body(mockito::Matcher::AllOf(vec![
-            mockito::Matcher::Regex("My Data".into()),
-            mockito::Matcher::Regex("tok-0".into()),
-        ]))
+        .match_body(mockito::Matcher::AllOf(vec![mockito::Matcher::Regex("My Data".into()), mockito::Matcher::Regex("tok-0".into())]))
         .with_body(fixture(&server, "create_dataset.json"))
         .create();
     let files = vec![blob_file(0)];
@@ -80,7 +86,11 @@ fn creating_a_dataset_uploads_blobs_then_creates() {
 #[test]
 fn an_existing_dataset_gets_a_new_version() {
     let mut server = mockito::Server::new();
-    server.mock("POST", "/v1/datasets.DatasetApiService/GetDatasetStatus").with_status(200).with_body(fixture(&server, "get_dataset_status_ok.json")).create();
+    server
+        .mock("POST", "/v1/datasets.DatasetApiService/GetDatasetStatus")
+        .with_status(200)
+        .with_body(fixture(&server, "get_dataset_status_ok.json"))
+        .create();
     let blob = server
         .mock("POST", "/v1/blobs.BlobApiService/StartBlobUpload")
         .with_body(fixture(&server, "start_blob.json").replace("{TOKEN}", "tok-9").replace("{PATH}", "/upload/b9"))
@@ -127,9 +137,7 @@ fn a_kgat_token_goes_as_bearer() {
         .with_body(fixture(&server, "session_status_complete.json"))
         .create();
     let kaggle = Kaggle::with_base(KaggleAuth { username: "someone".into(), key: "KGAT_abc123".into() }, server.url());
-    let got = kaggle
-        .kernel_status(&KernelRef { owner: "someone".into(), slug: "my-run".into(), version: None })
-        .unwrap();
+    let got = kaggle.kernel_status(&KernelRef { owner: "someone".into(), slug: "my-run".into(), version: None }).unwrap();
     assert_eq!(got.state, KernelState::Complete);
 }
 
@@ -181,7 +189,10 @@ fn kernel_status_maps_every_state() {
 #[test]
 fn an_error_state_carries_the_failure_message() {
     let mut server = mockito::Server::new();
-    server.mock("POST", "/v1/kernels.KernelsApiService/GetKernelSessionStatus").with_body(fixture(&server, "session_status_failed.json")).create();
+    server
+        .mock("POST", "/v1/kernels.KernelsApiService/GetKernelSessionStatus")
+        .with_body(fixture(&server, "session_status_failed.json"))
+        .create();
     let k = kaggle(&server);
     let got = k.kernel_status(&KernelRef { owner: "someone".into(), slug: "my-run".into(), version: None }).unwrap();
     assert_eq!(got.state, KernelState::Error);
@@ -251,17 +262,11 @@ fn output_download_writes_every_file_and_tails_the_log() {
     let k = kaggle(&server);
     let dest = tempfile::tempdir().unwrap();
     let files = k
-        .download_output(
-            &KernelRef { owner: "someone".into(), slug: "my-run".into(), version: Some(3) },
-            dest.path(),
-            &mut |_, _| {},
-        )
+        .download_output(&KernelRef { owner: "someone".into(), slug: "my-run".into(), version: Some(3) }, dest.path(), &mut |_, _| {})
         .unwrap();
     assert_eq!(files.len(), 2);
     assert_eq!(std::fs::read(&files[0]).unwrap(), b"ADAPTER-BYTES");
-    let tail = k
-        .kernel_log_tail(&KernelRef { owner: "someone".into(), slug: "my-run".into(), version: Some(3) }, 3)
-        .unwrap();
+    let tail = k.kernel_log_tail(&KernelRef { owner: "someone".into(), slug: "my-run".into(), version: Some(3) }, 3).unwrap();
     assert_eq!(tail, "line 48\nline 49\nline 50", "the last 3 lines: {tail:?}");
 }
 
@@ -274,7 +279,8 @@ fn a_path_escape_in_outputs_is_refused() {
         .create();
     let k = kaggle(&server);
     let dest = tempfile::tempdir().unwrap();
-    let err = k.download_output(&KernelRef { owner: "s".into(), slug: "r".into(), version: None }, dest.path(), &mut |_, _| {}).unwrap_err();
+    let err =
+        k.download_output(&KernelRef { owner: "s".into(), slug: "r".into(), version: None }, dest.path(), &mut |_, _| {}).unwrap_err();
     assert!(matches!(err, KaggleError::Refused(_)), "escape refused: {err}");
     assert!(!dest.path().join("evil.sh").exists());
     assert!(!dest.path().parent().unwrap().join("evil.sh").exists());

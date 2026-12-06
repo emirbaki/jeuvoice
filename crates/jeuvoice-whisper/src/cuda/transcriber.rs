@@ -56,7 +56,8 @@ impl CudaWhisper {
             .name("jeuvoice-cuda-whisper".into())
             .spawn(move || worker(&path, &ready_tx, &jobs_rx))
             .map_err(|e| WhisperError::ModelLoad(format!("could not start the GPU worker thread: {e}")))?;
-        let ready = ready_rx.recv().unwrap_or_else(|_| Err(WhisperError::ModelLoad("the GPU worker stopped while it loaded the model".into())));
+        let ready =
+            ready_rx.recv().unwrap_or_else(|_| Err(WhisperError::ModelLoad("the GPU worker stopped while it loaded the model".into())));
         if let Err(e) = ready {
             let _ = worker.join();
             return Err(e);
@@ -75,7 +76,9 @@ impl CudaWhisper {
 /// Any error of the load becomes `ModelLoad`, with its detail kept for the log.
 fn as_load_error(e: WhisperError) -> WhisperError {
     match e {
-        WhisperError::ModelLoad(s) | WhisperError::Transcribe(s) | WhisperError::Download(s) | WhisperError::Io(s) => WhisperError::ModelLoad(s),
+        WhisperError::ModelLoad(s) | WhisperError::Transcribe(s) | WhisperError::Download(s) | WhisperError::Io(s) => {
+            WhisperError::ModelLoad(s)
+        }
     }
 }
 
@@ -104,9 +107,8 @@ fn worker(path: &Path, ready: &Sender<Result<(), WhisperError>>, jobs: &Receiver
     }
     while let Ok(job) = jobs.recv() {
         let reply = job.reply.clone();
-        let r = catch_unwind(AssertUnwindSafe(|| run_job(&vocab, &mut gw, &job))).unwrap_or_else(|_| {
-            Err(WhisperError::Transcribe("the GPU worker failed during the transcription".into()))
-        });
+        let r = catch_unwind(AssertUnwindSafe(|| run_job(&vocab, &mut gw, &job)))
+            .unwrap_or_else(|_| Err(WhisperError::Transcribe("the GPU worker failed during the transcription".into())));
         // The caller may be gone. The next job still runs.
         let _ = reply.send(Msg::Done(r));
     }

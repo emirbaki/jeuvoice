@@ -18,7 +18,7 @@
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use crate::train_prep::{FetchError, HF_TOKEN_MESSAGE, Hub, HttpHub, Snapshot};
+use crate::train_prep::{FetchError, HF_TOKEN_MESSAGE, HttpHub, Hub, Snapshot};
 
 /// The repo the Rust voice loads.
 pub const MODEL_REPO: &str = "k2-fsa/OmniVoice";
@@ -79,9 +79,7 @@ pub fn snapshot_dir(cache_root: &Path, revision: &str) -> PathBuf {
 /// The size is not checked here: a snapshot of another revision holds the same file names
 /// with other sizes.
 pub fn is_complete(dir: &Path) -> bool {
-    MODEL_FILES
-        .iter()
-        .all(|f| std::fs::metadata(dir.join(f.path)).is_ok_and(|m| m.is_file() && m.len() > 0))
+    MODEL_FILES.iter().all(|f| std::fs::metadata(dir.join(f.path)).is_ok_and(|m| m.is_file() && m.len() > 0))
 }
 
 /// The progress of one download step. The UI shows the file name and a fraction.
@@ -312,11 +310,7 @@ pub fn ensure_model_with(
         download_one(hub, &snapshot.revision, token, file.path, *size, &dir.join(file.path), &mut report)?;
         done += *size;
     }
-    if is_complete(&dir) {
-        Ok(dir)
-    } else {
-        Err(ModelError::Incomplete(dir))
-    }
+    if is_complete(&dir) { Ok(dir) } else { Err(ModelError::Incomplete(dir)) }
 }
 
 /// [`ensure_model_with`] over HTTPS, with the setting read from the environment.
@@ -389,11 +383,7 @@ fn download_one(
 
     // The request comes first: a failed start leaves no `.part` file behind.
     let body = hub.open_file(MODEL_REPO, revision, file, token, have)?;
-    let mut out = std::fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .open(&part)
-        .map_err(|e| ModelError::Save(e.to_string()))?;
+    let mut out = std::fs::OpenOptions::new().create(true).write(true).open(&part).map_err(|e| ModelError::Save(e.to_string()))?;
     if body.restarted {
         out.set_len(0).map_err(|e| ModelError::Save(e.to_string()))?;
         have = 0;

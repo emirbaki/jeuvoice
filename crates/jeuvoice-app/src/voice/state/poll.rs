@@ -156,10 +156,17 @@ impl VoiceTab {
                         self.burst_merge = false;
                         self.show_burst_step();
                         self.notice = Some(if stopped {
-                            crate::i18n::tr!("The burst takes stopped. The finished takes stay.", "Patlama çekimleri durdu. Tamamlanan çekimler korundu.").into()
+                            crate::i18n::tr!(
+                                "The burst takes stopped. The finished takes stay.",
+                                "Patlama çekimleri durdu. Tamamlanan çekimler korundu."
+                            )
+                            .into()
                         } else {
                             let n = self.burst_walk.as_ref().map(|w| w.picks.len()).unwrap_or(picks.len());
-                            crate::i18n::trf!("{n} burst words have takes. Listen and pick one.", "{n} patlamalı sözcük için çekim var. Dinleyip birini seçin.")
+                            crate::i18n::trf!(
+                                "{n} burst words have takes. Listen and pick one.",
+                                "{n} patlamalı sözcük için çekim var. Dinleyip birini seçin."
+                            )
                         });
                     } else {
                         self.notice = Some(if stopped {

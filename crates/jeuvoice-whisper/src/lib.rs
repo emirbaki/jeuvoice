@@ -1,9 +1,9 @@
 //! Whisper transcription for JeuVoice: a `Transcriber` trait over whisper.cpp
 //! (through `whisper-rs`) that returns words with times.
-#[cfg(feature = "cuda-kernels")]
-pub mod cuda;
 #[doc(hidden)]
 pub mod compare;
+#[cfg(feature = "cuda-kernels")]
+pub mod cuda;
 pub mod decode;
 pub mod ggml;
 pub mod mel_cpu;
@@ -14,14 +14,11 @@ pub use model::{download_model, model_path};
 pub use words::tokens_to_words;
 
 use std::cell::Cell;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 
 use jeuvoice_core::transcript::Transcript;
-use whisper_rs::{
-    DtwMode, DtwModelPreset, DtwParameters, FullParams, SamplingStrategy, WhisperContext,
-    WhisperContextParameters,
-};
+use whisper_rs::{DtwMode, DtwModelPreset, DtwParameters, FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
 /// Errors with plain words that a teammate can act on.
 #[derive(Debug)]
@@ -39,17 +36,13 @@ pub enum WhisperError {
 impl std::fmt::Display for WhisperError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::ModelLoad(_) => write!(
-                f,
-                "The speech model could not be loaded. Download it again from the Settings tab."
-            ),
+            Self::ModelLoad(_) => write!(f, "The speech model could not be loaded. Download it again from the Settings tab."),
             Self::Transcribe(_) => {
                 write!(f, "The transcription failed. Try the file again.")
             }
-            Self::Download(_) => write!(
-                f,
-                "The speech model download failed. Check the internet connection and try again from the Settings tab."
-            ),
+            Self::Download(_) => {
+                write!(f, "The speech model download failed. Check the internet connection and try again from the Settings tab.")
+            }
             Self::Io(_) => {
                 write!(f, "A file could not be saved. Check the free disk space.")
             }
@@ -70,12 +63,7 @@ pub struct TranscribeOptions {
 pub trait Transcriber: Send + Sync {
     /// `progress` gets values from 0.0 to 1.0. If `progress` panics, it is not called again
     /// and `transcribe` returns `WhisperError::Transcribe` after whisper finishes.
-    fn transcribe(
-        &self,
-        samples_16k: &[f32],
-        opts: &TranscribeOptions,
-        progress: &mut dyn FnMut(f32),
-    ) -> Result<Transcript, WhisperError>;
+    fn transcribe(&self, samples_16k: &[f32], opts: &TranscribeOptions, progress: &mut dyn FnMut(f32)) -> Result<Transcript, WhisperError>;
 }
 
 /// Returns a fixed transcript. For tests of the app.
@@ -109,8 +97,7 @@ impl WhisperRs {
                 return Ok(Self { ctx, on_gpu: true });
             }
         }
-        let ctx = WhisperContext::new_with_params(&*path, context_params(false))
-            .map_err(|e| WhisperError::ModelLoad(e.to_string()))?;
+        let ctx = WhisperContext::new_with_params(&*path, context_params(false)).map_err(|e| WhisperError::ModelLoad(e.to_string()))?;
         Ok(Self { ctx, on_gpu: false })
     }
 }
@@ -118,10 +105,7 @@ impl WhisperRs {
 fn context_params(use_gpu: bool) -> WhisperContextParameters<'static> {
     let mut p = WhisperContextParameters::new();
     p.use_gpu(use_gpu);
-    p.dtw_parameters(DtwParameters {
-        mode: DtwMode::ModelPreset { model_preset: DtwModelPreset::LargeV3Turbo },
-        ..Default::default()
-    });
+    p.dtw_parameters(DtwParameters { mode: DtwMode::ModelPreset { model_preset: DtwModelPreset::LargeV3Turbo }, ..Default::default() });
     p
 }
 
@@ -159,11 +143,7 @@ impl WhisperRs {
     /// Runs whisper.cpp with the app's parameters and returns the detected or given language
     /// and the raw segments. For the developer tools.
     #[doc(hidden)]
-    pub fn raw_segments(
-        &self,
-        samples_16k: &[f32],
-        opts: &TranscribeOptions,
-    ) -> Result<(String, Vec<RawSegment>), WhisperError> {
+    pub fn raw_segments(&self, samples_16k: &[f32], opts: &TranscribeOptions) -> Result<(String, Vec<RawSegment>), WhisperError> {
         let state = self.run_full(samples_16k, opts, &mut |_| {})?;
         let mut segments = Vec::new();
         for seg in state.as_iter() {
@@ -251,12 +231,7 @@ impl WhisperRs {
 }
 
 impl Transcriber for WhisperRs {
-    fn transcribe(
-        &self,
-        samples_16k: &[f32],
-        opts: &TranscribeOptions,
-        progress: &mut dyn FnMut(f32),
-    ) -> Result<Transcript, WhisperError> {
+    fn transcribe(&self, samples_16k: &[f32], opts: &TranscribeOptions, progress: &mut dyn FnMut(f32)) -> Result<Transcript, WhisperError> {
         let state = self.run_full(samples_16k, opts, progress)?;
         let eot = self.ctx.token_eot();
         let mut tokens = Vec::new();
@@ -270,17 +245,8 @@ impl Transcriber for WhisperRs {
                 let Ok(text) = tok.to_str_lossy() else { continue };
                 // whisper.cpp token times are in centiseconds. `t_dtw` is one point per
                 // token and is -1 when it is not set. Then t0 and t1 are used.
-                let (start, end) = if data.t_dtw >= 0 {
-                    (data.t_dtw, data.t1.max(data.t_dtw))
-                } else {
-                    (data.t0, data.t1)
-                };
-                tokens.push((
-                    text.into_owned(),
-                    start as f64 / 100.0,
-                    end as f64 / 100.0,
-                    tok.token_probability(),
-                ));
+                let (start, end) = if data.t_dtw >= 0 { (data.t_dtw, data.t1.max(data.t_dtw)) } else { (data.t0, data.t1) };
+                tokens.push((text.into_owned(), start as f64 / 100.0, end as f64 / 100.0, tok.token_probability()));
             }
         }
 

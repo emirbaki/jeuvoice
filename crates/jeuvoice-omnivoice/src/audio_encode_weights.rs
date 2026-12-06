@@ -213,7 +213,9 @@ mod tests {
         let expected = expected_shapes();
         assert_eq!(expected.len(), 375, "the encoder tensor count changed");
         assert!(expected.iter().any(|(n, s)| n == "acoustic_encoder.conv2.weight" && s == &[256, 2048, 3]));
-        assert!(expected.iter().any(|(n, s)| n == "semantic_model.encoder.layers.11.feed_forward.output_dense.weight" && s == &[768, 3072]));
+        assert!(
+            expected.iter().any(|(n, s)| n == "semantic_model.encoder.layers.11.feed_forward.output_dense.weight" && s == &[768, 3072])
+        );
         assert!(stays_f32("semantic_model.encoder.layer_norm.weight"));
         assert!(stays_f32("acoustic_encoder.block.0.snake1.alpha"));
         assert!(stays_f32("acoustic_encoder.conv1.weight"));

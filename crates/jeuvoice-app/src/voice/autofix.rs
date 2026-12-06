@@ -268,13 +268,7 @@ pub fn run(
 ) {
     let fail = |e: String| say(AutofixEvent::Failed(e));
     if targets.is_empty() {
-        return say(AutofixEvent::Done {
-            project,
-            changes: Vec::new(),
-            picks: Vec::new(),
-            stats: AutofixStats::default(),
-            stopped: false,
-        });
+        return say(AutofixEvent::Done { project, changes: Vec::new(), picks: Vec::new(), stats: AutofixStats::default(), stopped: false });
     }
     say(AutofixEvent::Progress(crate::i18n::tr!("Preparing the voice model…", "Ses modeli hazırlanıyor…").into()));
     let builder = crate::voice::pipeline::TakeBuilder::new(
@@ -315,10 +309,7 @@ pub fn run(
         }
         let shown = n + 1;
         let word = target.word.clone();
-        say(AutofixEvent::Progress(crate::i18n::trf!(
-            "Fixing {shown} of {total}: {word}…",
-            "{shown}/{total} düzeltiliyor: {word}…"
-        )));
+        say(AutofixEvent::Progress(crate::i18n::trf!("Fixing {shown} of {total}: {word}…", "{shown}/{total} düzeltiliyor: {word}…")));
         if !works.contains_key(&target.para) {
             match load_work(&project, &audio_dir, target.para, &detector, pause) {
                 Ok(w) => {
@@ -449,10 +440,7 @@ pub fn run(
             let Some(work) = works.get(&planned_word.para) else { continue };
             let shown = k + 1;
             let word = planned_word.word.clone();
-            say(AutofixEvent::Progress(crate::i18n::trf!(
-                "Checking {shown} of {total}: {word}…",
-                "{shown}/{total} denetleniyor: {word}…"
-            )));
+            say(AutofixEvent::Progress(crate::i18n::trf!("Checking {shown} of {total}: {word}…", "{shown}/{total} denetleniyor: {word}…")));
             let mut best: Option<(Chosen, f32)> = None;
             let mut lowest = f32::INFINITY;
             let mut candidates: Vec<PickCandidate> = Vec::new();
@@ -471,13 +459,7 @@ pub fn run(
                     let w = &work.words[planned_word.local.min(work.words.len().saturating_sub(1))];
                     (w.start + delta, w.end + delta)
                 });
-                let score = WordScore {
-                    text: planned_word.word.clone(),
-                    start,
-                    end,
-                    index: planned_word.local,
-                    total: work.words.len(),
-                };
+                let score = WordScore { text: planned_word.word.clone(), start, end, index: planned_word.local, total: work.words.len() };
                 let take = detector.prepare(&cand.candidate16);
                 let features = detector.features(&take, &score);
                 let band0 = features.get(MEL_BAND0_MAX).copied().unwrap_or(f32::INFINITY);
@@ -722,13 +704,15 @@ struct Chosen {
 }
 
 fn load_work(project: &Project, audio_dir: &Path, para_index: usize, detector: &BurstDetector, pause: f64) -> Result<Work, String> {
-    let para = project
-        .paragraphs
-        .iter()
-        .find(|p| p.index == para_index)
-        .ok_or_else(|| crate::i18n::tr!("The paragraph of the word is not in the project.", "Sözcüğün paragrafı projede yok.").to_string())?;
+    let para = project.paragraphs.iter().find(|p| p.index == para_index).ok_or_else(|| {
+        crate::i18n::tr!("The paragraph of the word is not in the project.", "Sözcüğün paragrafı projede yok.").to_string()
+    })?;
     let take = para.takes.get(para.base_take).ok_or_else(|| {
-        crate::i18n::tr!("This paragraph has no take to fix a word in. Generate first.", "Bu paragrafta düzeltilecek çekim yok. Önce üretin.").to_string()
+        crate::i18n::tr!(
+            "This paragraph has no take to fix a word in. Generate first.",
+            "Bu paragrafta düzeltilecek çekim yok. Önce üretin."
+        )
+        .to_string()
     })?;
     let path = audio_dir.join(&take.file);
     let audio = audio::decode(&path).map_err(|e| crate::core_text::audio_error(&e))?;
@@ -766,7 +750,8 @@ fn load_work(project: &Project, audio_dir: &Path, para_index: usize, detector: &
 /// The part and frame span of local word `local`.
 fn plan_for(_detector: &BurstDetector, work: &Work, local: usize) -> Result<Plan, String> {
     let word = work.words.get(local).ok_or_else(|| {
-        crate::i18n::tr!("The word has no time in the take. Transcribe it again.", "Sözcüğün çekimde zamanı yok. Yeniden yazıya dökün.").to_string()
+        crate::i18n::tr!("The word has no time in the take. Transcribe it again.", "Sözcüğün çekimde zamanı yok. Yeniden yazıya dökün.")
+            .to_string()
     })?;
     if let Some(parts) = &work.parts
         && let Some(at) = parts.part_at(word.start)
@@ -811,7 +796,8 @@ fn plan_for(_detector: &BurstDetector, work: &Work, local: usize) -> Result<Plan
     }
     let words: Vec<TimedWord> = work.words.iter().map(|w| TimedWord { text: w.text.clone(), start: w.start, end: w.end }).collect();
     let pick = pick_span(&words, local, frames, PAD_S).ok_or_else(|| {
-        crate::i18n::tr!("The word has no time in the take. Transcribe it again.", "Sözcüğün çekimde zamanı yok. Yeniden yazıya dökün.").to_string()
+        crate::i18n::tr!("The word has no time in the take. Transcribe it again.", "Sözcüğün çekimde zamanı yok. Yeniden yazıya dökün.")
+            .to_string()
     })?;
     Ok(Plan {
         at: None,
@@ -879,11 +865,7 @@ fn find_heard(words: &[Word], target: &str, offset: f64) -> Option<(f64, f64)> {
         let got = norm(&w.text);
         got == key || (got.len() >= 3 && (got.starts_with(&key) || key.starts_with(&got)))
     };
-    words
-        .iter()
-        .filter(|w| matches(w))
-        .min_by(|a, b| a.start.total_cmp(&b.start))
-        .map(|w| (w.start + offset, w.end + offset))
+    words.iter().filter(|w| matches(w)).min_by(|a, b| a.start.total_cmp(&b.start)).map(|w| (w.start + offset, w.end + offset))
 }
 
 /// Apply the kept words of one paragraph: rebuild the take once, transcribe it once, and
@@ -948,11 +930,7 @@ fn apply_group(
     // One Whisper pass on the changed paragraph for the new word times.
     let samples16 = audio::to_whisper(&Audio { samples: built.samples.clone(), rate: RATE });
     let opts = TranscribeOptions { language: builder.language.clone(), use_gpu: builder.use_gpu };
-    let words = builder
-        .transcriber
-        .transcribe(&samples16, &opts, &mut |_| {})
-        .map(|t| t.words)
-        .unwrap_or_else(|_| work.words.clone());
+    let words = builder.transcriber.transcribe(&samples16, &opts, &mut |_| {}).map(|t| t.words).unwrap_or_else(|_| work.words.clone());
     let mut changes = Vec::new();
     for c in &word_meta {
         let key = norm(&c.word);
@@ -1064,26 +1042,14 @@ pub fn log_pick(root: &Path, project: &Project, projects_dir: &Path, pick: &Burs
 }
 
 /// The blocking form of [`log_pick`], for tests and the press path.
-pub fn log_pick_to(
-    root: &Path,
-    project: &Project,
-    projects_dir: &Path,
-    pick: &BurstPick,
-    chosen: PickChoice,
-) -> Result<PathBuf, String> {
+pub fn log_pick_to(root: &Path, project: &Project, projects_dir: &Path, pick: &BurstPick, chosen: PickChoice) -> Result<PathBuf, String> {
     let dir = root.join("burst_picks");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let time = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0);
+    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
     let millis = (time * 1000.0) as u64;
     let audio_dir = projects_dir.join(&project.name).join("audio");
-    let para = project
-        .paragraphs
-        .iter()
-        .find(|p| p.index == pick.para)
-        .ok_or_else(|| "the pick paragraph is not in the project".to_string())?;
+    let para =
+        project.paragraphs.iter().find(|p| p.index == pick.para).ok_or_else(|| "the pick paragraph is not in the project".to_string())?;
     let base = para.takes.iter().find(|t| t.id == pick.before_take);
     let chosen = match chosen {
         PickChoice::Skip => "skip".to_string(),
@@ -1168,10 +1134,8 @@ fn clip_record(
     take: &str,
     keep: &mut Vec<PathBuf>,
 ) -> PickWord {
-    let audio = take_file
-        .zip(word)
-        .and_then(|(file, word)| Some((audio::to_whisper(&audio::decode(file).ok()?), word)))
-        .and_then(|(samples, word)| {
+    let audio = take_file.zip(word).and_then(|(file, word)| Some((audio::to_whisper(&audio::decode(file).ok()?), word))).and_then(
+        |(samples, word)| {
             let a = ((word.start - PICK_PAD_S).max(0.0) * 16000.0) as usize;
             let b = (((word.end + PICK_PAD_S).max(0.0)) * 16000.0) as usize;
             let a = a.min(samples.len().saturating_sub(1));
@@ -1180,7 +1144,8 @@ fn clip_record(
             let path = dir.join(name);
             crate::voice::state::write_wav_16(&path, &clip).ok()?;
             Some(path)
-        });
+        },
+    );
     if let Some(path) = &audio {
         keep.push(path.clone());
     }
@@ -1388,11 +1353,11 @@ mod tests {
         }
         #[cfg(feature = "cuda-kernels")]
         {
-            use std::sync::Mutex;
+            use crate::services::local_engine::rust_engine;
             use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
             use jeuvoice_omnivoice::prompt_file::ClonePrompt;
             use jeuvoice_whisper::cuda::transcriber::CudaWhisper;
-            use crate::services::local_engine::rust_engine;
+            use std::sync::Mutex;
 
             let Ok(dir) = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()) else {
                 eprintln!("no voice model folder, test skipped");
@@ -1403,7 +1368,8 @@ mod tests {
                 return;
             }
             let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../jeuvoice-omnivoice/tests/data/text_vectors.json");
-            let data: serde_json::Value = serde_json::from_slice(&std::fs::read(&vectors).expect("the vectors")).expect("the vectors parse");
+            let data: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&vectors).expect("the vectors")).expect("the vectors parse");
             let script = data["scripts"].as_array().expect("scripts").iter().find(|s| s["id"] == "s1").expect("s1");
             let text = script["text"].as_str().expect("the s1 text").to_string();
             let ref_text = data["ref_text"].as_str().unwrap_or("").to_string();
@@ -1422,10 +1388,9 @@ mod tests {
 
             let api = rust_engine().expect("the Rust engine");
             api.load(dir.to_string_lossy().as_ref(), None, 1.0, "auto").expect("the model loads");
-            let mut wire: crate::services::engine_api::Preset = serde_json::from_value(
-                jeuvoice_core::preset::to_engine_json(&jeuvoice_core::preset::default_preset(), None, None),
-            )
-            .expect("a preset");
+            let mut wire: crate::services::engine_api::Preset =
+                serde_json::from_value(jeuvoice_core::preset::to_engine_json(&jeuvoice_core::preset::default_preset(), None, None))
+                    .expect("a preset");
             wire.ref_prompt = Some(prompt_path.to_string_lossy().into_owned());
             wire.ref_text = Some(ref_text.clone());
             let out_dir = tmp.path().join("parts");

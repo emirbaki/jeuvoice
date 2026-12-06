@@ -7,7 +7,8 @@
 
 use jeuvoice_gpu::blas::{Blas, Op};
 use jeuvoice_gpu::ops::{
-    BidirScratch, attention_bidir, embed_mixed, f16_to_f32, from_heads, rmsnorm_rows_warp, rmsnorm_to_f16, rope_rows, swiglu_strided, to_heads_at,
+    BidirScratch, attention_bidir, embed_mixed, f16_to_f32, from_heads, rmsnorm_rows_warp, rmsnorm_to_f16, rope_rows, swiglu_strided,
+    to_heads_at,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, Tensor};
 
@@ -106,11 +107,7 @@ fn forward_inner(
     // copies anywhere.
     let codebooks = cfg.num_audio_codebook;
     // The ids index the embedding tables, so they are checked before any upload.
-    let limits = crate::inputs::Limits {
-        codebooks,
-        vocab: cfg.vocab_size,
-        audio_vocab: cfg.audio_vocab_size,
-    };
+    let limits = crate::inputs::Limits { codebooks, vocab: cfg.vocab_size, audio_vocab: cfg.audio_vocab_size };
     if !skip_uploads {
         crate::inputs::check(ids, audio_mask, rows, t, limits, valid)?;
     }
@@ -182,7 +179,18 @@ fn forward_inner(
         let valid_t = a.valid.rows_unaligned(0, rows);
         let scratch = BidirScratch { scores: padded_scratch.as_ref().map(|(_, tensor)| tensor) };
         let scratch_arena = padded_scratch.as_ref().map(|(arena, _)| arena).unwrap_or(ar);
-        attention_bidir(gpu, ar, blas, &q_all, &k_all, &v_all, &att_all, scratch, scratch_arena, if padded { Some(&valid_t) } else { None })?;
+        attention_bidir(
+            gpu,
+            ar,
+            blas,
+            &q_all,
+            &k_all,
+            &v_all,
+            &att_all,
+            scratch,
+            scratch_arena,
+            if padded { Some(&valid_t) } else { None },
+        )?;
         from_heads(gpu, ar, &att_all, &a.att_row.rows(0, n), rows, t, hq, hd)?;
         accumulate(gpu, blas, ar, &a.att_row.rows(0, n), w.get(&format!("{p}.self_attn.o_proj.weight"))?, &a.x.rows(0, n), d)?;
 

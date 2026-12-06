@@ -85,9 +85,7 @@ impl EngineApi for NoVoice {
 
 /// The app data folder, where the downloaded adapters go.
 fn app_data_dir() -> PathBuf {
-    directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
-        .map(|d| d.data_dir().to_path_buf())
-        .unwrap_or_else(std::env::temp_dir)
+    directories::ProjectDirs::from("com", "Jeu", "JeuVoice").map(|d| d.data_dir().to_path_buf()).unwrap_or_else(std::env::temp_dir)
 }
 
 /// The voice engine of this process, made on the first call that needs it.

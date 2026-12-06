@@ -39,9 +39,7 @@ fn gemm_f32_matches_cpu() {
         let want: Vec<f32> = (0..m * n)
             .map(|idx| {
                 let (i, j) = (idx / n, idx % n);
-                (0..k)
-                    .map(|p| a[i * k + p] as f64 * if op_b == Op::N { b[p * n + j] } else { b[j * k + p] } as f64)
-                    .sum::<f64>() as f32
+                (0..k).map(|p| a[i * k + p] as f64 * if op_b == Op::N { b[p * n + j] } else { b[j * k + p] } as f64).sum::<f64>() as f32
             })
             .collect();
         assert_close(&format!("gemm_f32 {m}x{n}x{k} {op_b:?}"), &got, &want, Tol { abs: 1e-4, rel: 1e-4 });

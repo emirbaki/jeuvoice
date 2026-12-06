@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::services::engine_api::{EngineApi, EngineError, FakeEngineApi, Health, JobId, JobState, JobStatus, RenderRequest};
 use jeuvoice_core::preset::{AdapterRef, BUILTIN_PRESET, ModelRef, Preset, PresetKind, default_preset, list_presets, save_preset};
 use jeuvoice_core::transcript::{Transcript, Word};
-use crate::services::engine_api::{EngineApi, EngineError, FakeEngineApi, Health, JobId, JobState, JobStatus, RenderRequest};
 use jeuvoice_whisper::FakeTranscriber;
 use rune::{Env, Runtime};
 
@@ -67,13 +67,7 @@ impl EngineApi for Gate {
         let status = self.inner.job(id)?;
         let is_render = status.result.as_ref().is_some_and(|r| r.get("parts").is_some());
         if self.stop.load(Ordering::SeqCst) && is_render {
-            return Ok(JobStatus {
-                state: JobState::Cancelled,
-                progress: 0.5,
-                message: "Stopped.".into(),
-                result: None,
-                error: None,
-            });
+            return Ok(JobStatus { state: JobState::Cancelled, progress: 0.5, message: "Stopped.".into(), result: None, error: None });
         }
         if !self.open.load(Ordering::SeqCst) && is_render {
             return Ok(JobStatus { state: JobState::Running, progress: 0.5, message: String::new(), result: None, error: None });
@@ -191,7 +185,12 @@ fn the_maker_scrolls_when_it_is_longer_than_the_window() {
     rig.three_tries();
     // `rect` is where the button is drawn this frame, after scrolling.
     let save = |rig: &Rig| {
-        rig.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("voices-save") && !e.exiting).expect("voices-save is on screen").rect
+        rig.rt
+            .elements()
+            .into_iter()
+            .find(|e| e.key.as_deref() == Some("voices-save") && !e.exiting)
+            .expect("voices-save is on screen")
+            .rect
     };
     let before = save(&rig);
     assert!(before[1] + before[3] > window_h, "the fixture is longer than the window: {before:?}");
@@ -377,10 +376,7 @@ fn a_stopped_listen_is_a_message_not_a_failure() {
     rig.rt.update(|s, _| s.voices_listen("Duz"));
     rig.until("the stop message", |s| s.voices.notice.is_some());
     assert_eq!(rig.rt.state.voices.status, VoicesStatus::Idle, "a stop is not a failure");
-    assert_eq!(
-        rig.rt.state.voices.notice.as_deref(),
-        Some("The render stopped. The finished parts are kept.")
-    );
+    assert_eq!(rig.rt.state.voices.notice.as_deref(), Some("The render stopped. The finished parts are kept."));
     assert!(rig.rt.state.voices.listened.is_none());
 }
 
@@ -438,7 +434,14 @@ fn a_project_with_a_deleted_voice_opens_with_sami() {
         script: "Bir cümle.".into(),
         preset: "Ece".into(),
         terms: Default::default(),
-        render: jeuvoice_core::project::RenderSettings { guidance: 2.5, base_seed: 1, pause: 0.1, para_pause: 0.3, tr_rule: true, overrides: Default::default() },
+        render: jeuvoice_core::project::RenderSettings {
+            guidance: 2.5,
+            base_seed: 1,
+            pause: 0.1,
+            para_pause: 0.3,
+            tr_rule: true,
+            overrides: Default::default(),
+        },
         paragraphs: vec![],
     };
     jeuvoice_core::project::save(&project, &dir).unwrap();
@@ -491,12 +494,8 @@ fn the_voices_page_keeps_the_blur_budget() {
     rig.tap("tab-voices");
     rig.tap("voices-delete-Ece");
     assert!(rig.on_screen("voices-delete-yes"), "the delete question shows");
-    let blurred = rig
-        .rt
-        .elements()
-        .iter()
-        .filter(|e| e.opacity > 0.01 && e.key.as_deref().is_some_and(|k| k.starts_with("glass-")))
-        .count();
+    let blurred =
+        rig.rt.elements().iter().filter(|e| e.opacity > 0.01 && e.key.as_deref().is_some_and(|k| k.starts_with("glass-"))).count();
     assert!(blurred <= 4, "{blurred} blurred panels");
 }
 
@@ -559,7 +558,9 @@ fn real_voices_flow() {
     };
     let keep_try = |rig: &Rig, name: &str| {
         let editor = &rig.rt.state.voices.editor;
-        let file = editor.tries[0].file.clone().unwrap_or_else(|| panic!("the try has no file: {:?}, job {}: {:?}", editor.status, editor.tries[0].job, api.job(&editor.tries[0].job)));
+        let file = editor.tries[0].file.clone().unwrap_or_else(|| {
+            panic!("the try has no file: {:?}, job {}: {:?}", editor.status, editor.tries[0].job, api.job(&editor.tries[0].job))
+        });
         std::fs::copy(&file, keep.join(format!("{name}.wav"))).unwrap();
     };
 

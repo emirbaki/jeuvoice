@@ -123,10 +123,7 @@ fn the_reader_pages_through_the_rows() {
 fn the_limit_stops_the_reader_early() {
     let dir = tempfile::tempdir().unwrap();
     let mut v = viewer(230);
-    v.api.insert(
-        "/rows?dataset=user/turkish&config=default&split=train&offset=0&length=5".into(),
-        (200, page(0, 5, 230)),
-    );
+    v.api.insert("/rows?dataset=user/turkish&config=default&split=train&offset=0&length=5".into(), (200, page(0, 5, 230)));
     let q = HfQuery { limit: Some(5), ..query() };
     let mut seen = Vec::new();
     let rows = read_rows(&v, &q, dir.path(), &mut |n| seen.push(n), &|| false).unwrap();
@@ -138,10 +135,7 @@ fn the_limit_stops_the_reader_early() {
 fn a_given_config_picks_its_own_split() {
     let dir = tempfile::tempdir().unwrap();
     let mut v = viewer(0);
-    v.api.insert(
-        "/rows?dataset=user/turkish&config=extra&split=train&offset=0&length=100".into(),
-        (200, page(0, 1, 1)),
-    );
+    v.api.insert("/rows?dataset=user/turkish&config=extra&split=train&offset=0&length=100".into(), (200, page(0, 1, 1)));
     v.assets.insert("https://assets/0.wav?sig=x".into(), wav_bytes(10, 24_000, 0));
     let q = HfQuery { config: Some("extra".into()), ..query() };
     let rows = read(&v, &q, dir.path()).unwrap();
@@ -232,11 +226,11 @@ fn an_object_audio_cell_also_works() {
 fn names_with_spaces_are_encoded_in_the_query() {
     let dir = tempfile::tempdir().unwrap();
     let mut v = FakeViewer::default();
+    v.api.insert("/splits?dataset=user/my%20set".into(), (200, r#"{"splits":[{"config":"a b","split":"train"}]}"#.into()));
     v.api.insert(
-        "/splits?dataset=user/my%20set".into(),
-        (200, r#"{"splits":[{"config":"a b","split":"train"}]}"#.into()),
+        "/rows?dataset=user/my%20set&config=a%20b&split=train&offset=0&length=100".into(),
+        (200, r#"{"rows":[],"num_rows_total":0}"#.into()),
     );
-    v.api.insert("/rows?dataset=user/my%20set&config=a%20b&split=train&offset=0&length=100".into(), (200, r#"{"rows":[],"num_rows_total":0}"#.into()));
     let q = HfQuery { repo: "user/my set".into(), ..query() };
     assert_eq!(read(&v, &q, dir.path()).unwrap(), Vec::new());
 }

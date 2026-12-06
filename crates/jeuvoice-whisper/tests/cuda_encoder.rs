@@ -13,7 +13,8 @@ use jeuvoice_whisper::cuda::encoder::Encoder;
 use jeuvoice_whisper::ggml::GgmlModel;
 
 fn reference(clip: &str) -> HashMap<String, (Vec<usize>, Vec<f32>)> {
-    let p: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", "..", "target", "reference", "whisper", &format!("{clip}.safetensors")].iter().collect();
+    let p: PathBuf =
+        [env!("CARGO_MANIFEST_DIR"), "..", "..", "target", "reference", "whisper", &format!("{clip}.safetensors")].iter().collect();
     jeuvoice_gpu::reference::load(&p).unwrap_or_else(|e| panic!("{e}. Make the files with tools/reference/README.md"))
 }
 
@@ -94,10 +95,14 @@ fn encoder_matches_reference() {
             };
             let d = compare(got, &want);
             let tol = tol_for(name);
-            let bad = got.iter().zip(&want).filter(|(g, w)| {
-                let a = (*g - *w).abs();
-                a > tol.abs && a / w.abs().max(1e-6) > tol.rel
-            }).count();
+            let bad = got
+                .iter()
+                .zip(&want)
+                .filter(|(g, w)| {
+                    let a = (*g - *w).abs();
+                    a > tol.abs && a / w.abs().max(1e-6) > tol.rel
+                })
+                .count();
             eprintln!("{clip:<13} {name:<9} max_abs {:.4} mean_abs {:.5} out_of_tol {bad}", d.max_abs, d.mean_abs);
             if bad > 0 && std::env::var("ENCODER_DEBUG").is_ok() {
                 // Where are the bad values? By channel (last dimension), and the largest |want|.

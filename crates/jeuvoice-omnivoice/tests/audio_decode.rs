@@ -54,9 +54,7 @@ fn post_process_matches_the_reference_level() {
 
 #[test]
 fn post_process_cuts_a_long_middle_silence() {
-    let tone = |seconds: f32| -> Vec<f32> {
-        (0..(seconds * 24_000.0) as usize).map(|i| 0.4 * f32::sin(i as f32 * 0.057_6)).collect()
-    };
+    let tone = |seconds: f32| -> Vec<f32> { (0..(seconds * 24_000.0) as usize).map(|i| 0.4 * f32::sin(i as f32 * 0.057_6)).collect() };
     let mut wave = vec![0.0f32; 6000]; // 0.25 s of lead silence
     wave.extend(tone(0.5));
     wave.extend(vec![0.0f32; 16_800]); // 0.7 s of middle silence
@@ -116,18 +114,11 @@ fn rvq_and_fc2_match_the_reference() {
     // The reference tool records `rvq` straight from the quantizer, whose output is a
     // non-contiguous transpose view. The saved flat data is therefore position-major.
     // `fc2` is made contiguous in the tool and keeps its channel-major flat order.
-    for (name, got, channels, position_major) in [
-        ("rvq", got_rvq, 1024usize, true),
-        ("fc2", got_fc2, 256usize, false),
-    ] {
+    for (name, got, channels, position_major) in [("rvq", got_rvq, 1024usize, true), ("fc2", got_fc2, 256usize, false)] {
         let r32 = &ref32[name];
         let r16 = &ref16[name];
         let at = |i: usize| {
-            if position_major {
-                r32[(i % t) * channels + i / t]
-            } else {
-                r32[i]
-            }
+            if position_major { r32[(i % t) * channels + i / t] } else { r32[i] }
         };
         let err32 = (0..got.len()).map(|i| (got[i].to_f32() - at(i)).abs()).fold(0.0f32, f32::max);
         let mean32: f32 = (0..got.len()).map(|i| (got[i].to_f32() - at(i)).abs()).sum::<f32>() / got.len() as f32;

@@ -4,7 +4,7 @@
 mod common;
 
 use jeuvoice_whisper::decode::sample::TokenData;
-use jeuvoice_whisper::decode::token_times::{signal_energy, token_level_times, voice_length, TokenTimeState, THOLD_PT, THOLD_PTSUM};
+use jeuvoice_whisper::decode::token_times::{THOLD_PT, THOLD_PTSUM, TokenTimeState, signal_energy, token_level_times, voice_length};
 use jeuvoice_whisper::decode::vocab::Vocab;
 use jeuvoice_whisper::ggml::GgmlModel;
 
@@ -78,7 +78,10 @@ fn times_match_whisper_rs() {
             for (j, (got, want)) in toks.iter().zip(&s.tokens).enumerate() {
                 n += 1;
                 if (got.t0, got.t1) != (want.t0, want.t1) {
-                    bad.push(format!("segment {si} token {j} (id {}): ({}, {}) vs whisper-rs ({}, {})", got.id, got.t0, got.t1, want.t0, want.t1));
+                    bad.push(format!(
+                        "segment {si} token {j} (id {}): ({}, {}) vs whisper-rs ({}, {})",
+                        got.id, got.t0, got.t1, want.t0, want.t1
+                    ));
                 }
             }
         }

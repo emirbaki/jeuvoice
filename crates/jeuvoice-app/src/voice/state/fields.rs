@@ -6,12 +6,7 @@ impl VoiceTab {
     /// Click a word: play from it, and offer the English-terms hint for foreign words.
     pub fn select_word(&mut self, i: usize) {
         self.seek_word(i);
-        self.term_suggest = self
-            .timeline
-            .as_ref()
-            .and_then(|t| t.words.get(i))
-            .filter(|w| looks_foreign(&w.text))
-            .map(|_| i);
+        self.term_suggest = self.timeline.as_ref().and_then(|t| t.words.get(i)).filter(|w| looks_foreign(&w.text)).map(|_| i);
     }
 
     /// Add the suggested word to the project English terms.
@@ -49,10 +44,9 @@ impl VoiceTab {
         self.pron_word = TextEdit::new("");
         self.pron_say = TextEdit::new("");
         self.sync_pron_to_project();
-        self.notice = Some(crate::i18n::tr!(
-            "Pronunciation saved. Generate again to hear it.",
-            "Okunuş kaydedildi. Duymak için yeniden üretin."
-        ).into());
+        self.notice = Some(
+            crate::i18n::tr!("Pronunciation saved. Generate again to hear it.", "Okunuş kaydedildi. Duymak için yeniden üretin.").into(),
+        );
     }
 
     /// Start editing dictionary entry `index` in the form.
@@ -112,10 +106,9 @@ impl VoiceTab {
         self.pron_word = TextEdit::new("");
         self.pron_say = TextEdit::new("");
         self.sync_pron_to_project();
-        self.notice = Some(crate::i18n::tr!(
-            "Pronunciation removed. Generate again to hear it.",
-            "Okunuş kaldırıldı. Duymak için yeniden üretin."
-        ).into());
+        self.notice = Some(
+            crate::i18n::tr!("Pronunciation removed. Generate again to hear it.", "Okunuş kaldırıldı. Duymak için yeniden üretin.").into(),
+        );
     }
 
     /// Write the tab's dictionary into the open project and save it.
@@ -172,9 +165,7 @@ impl VoiceTab {
         self.adv_tr_rule = render.tr_rule;
         self.adv_en = TextEdit::new(terms.en.join(", "));
         self.adv_quote = TextEdit::new(terms.quote.join(", "));
-        self.adv_respell = TextEdit::new(
-            terms.respell.iter().map(|(o, n)| format!("{o}={n}")).collect::<Vec<_>>().join(", "),
-        );
+        self.adv_respell = TextEdit::new(terms.respell.iter().map(|(o, n)| format!("{o}={n}")).collect::<Vec<_>>().join(", "));
         self.sync_para_override_fields();
     }
 
@@ -202,13 +193,30 @@ impl VoiceTab {
 
     /// Read the Advanced panel into `project` (retakes and Generate share this).
     pub(super) fn read_advanced(&self, project: &mut Project) -> Result<(), String> {
-        let guidance: f32 =
-            self.adv_guidance.text.trim().parse().map_err(|_| crate::i18n::tr!("Guidance must be a number.", "Yönlendirme bir sayı olmalı.").to_string())?;
-        let base_seed: u64 =
-            self.adv_seed.text.trim().parse().map_err(|_| crate::i18n::tr!("The base seed must be a whole number.", "Temel tohum bir tam sayı olmalı.").to_string())?;
-        let pause: f64 = self.adv_pause.text.trim().parse().map_err(|_| crate::i18n::tr!("Pause must be a number.", "Duraklama bir sayı olmalı.").to_string())?;
-        let para_pause: f64 =
-            self.adv_para_pause.text.trim().parse().map_err(|_| crate::i18n::tr!("Paragraph pause must be a number.", "Paragraf duraklaması bir sayı olmalı.").to_string())?;
+        let guidance: f32 = self
+            .adv_guidance
+            .text
+            .trim()
+            .parse()
+            .map_err(|_| crate::i18n::tr!("Guidance must be a number.", "Yönlendirme bir sayı olmalı.").to_string())?;
+        let base_seed: u64 = self
+            .adv_seed
+            .text
+            .trim()
+            .parse()
+            .map_err(|_| crate::i18n::tr!("The base seed must be a whole number.", "Temel tohum bir tam sayı olmalı.").to_string())?;
+        let pause: f64 = self
+            .adv_pause
+            .text
+            .trim()
+            .parse()
+            .map_err(|_| crate::i18n::tr!("Pause must be a number.", "Duraklama bir sayı olmalı.").to_string())?;
+        let para_pause: f64 = self
+            .adv_para_pause
+            .text
+            .trim()
+            .parse()
+            .map_err(|_| crate::i18n::tr!("Paragraph pause must be a number.", "Paragraf duraklaması bir sayı olmalı.").to_string())?;
         project.render.guidance = guidance;
         project.render.base_seed = base_seed;
         project.render.pause = pause.max(0.0);
@@ -219,10 +227,14 @@ impl VoiceTab {
         project.terms.respell = split_respell(&self.adv_respell.text);
         project.terms.pronounce = self.pronounce.clone();
         if let Some(para) = self.panel_para() {
-            let guidance = parse_opt::<f32>(&self.adv_para_guidance.text)
-                .map_err(|_| crate::i18n::tr!("Paragraph guidance must be a number or empty.", "Paragraf yönlendirmesi bir sayı ya da boş olmalı.").to_string())?;
-            let seed = parse_opt::<u64>(&self.adv_para_seed.text)
-                .map_err(|_| crate::i18n::tr!("Paragraph seed must be a whole number or empty.", "Paragraf tohumu bir tam sayı ya da boş olmalı.").to_string())?;
+            let guidance = parse_opt::<f32>(&self.adv_para_guidance.text).map_err(|_| {
+                crate::i18n::tr!("Paragraph guidance must be a number or empty.", "Paragraf yönlendirmesi bir sayı ya da boş olmalı.")
+                    .to_string()
+            })?;
+            let seed = parse_opt::<u64>(&self.adv_para_seed.text).map_err(|_| {
+                crate::i18n::tr!("Paragraph seed must be a whole number or empty.", "Paragraf tohumu bir tam sayı ya da boş olmalı.")
+                    .to_string()
+            })?;
             if guidance.is_none() && seed.is_none() {
                 project.render.overrides.remove(&para);
             } else {

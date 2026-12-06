@@ -50,8 +50,8 @@ fn the_reload_time_of_each_model_family() {
         use jeuvoice_omnivoice::paths::{adapter_dir, data_models_dir};
         use jeuvoice_omnivoice::service::Voice;
 
-        let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())
-            .expect("the main model folder");
+        let dir =
+            model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()).expect("the main model folder");
         let models = data_models_dir(None, std::env::var("APPDATA").ok().as_deref()).expect("the app data folder");
         let adapter = adapter_dir(&models);
         eprintln!("the voice adapter: {adapter:?}");

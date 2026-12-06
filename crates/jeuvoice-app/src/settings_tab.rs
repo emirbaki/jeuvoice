@@ -48,18 +48,13 @@ pub fn view(s: &App) -> El {
                 "The language of the voice in your files. Detect finds the language of each file.",
                 "Dosyalarınızdaki sesin dili. Algıla, her dosyanın dilini bulur."
             ))
-                .font(type_::LABEL)
-                .color(t.text_secondary)
-                .wrap(),
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .wrap(),
         )
         .child(section(tr!("Speech model", "Konuşma modeli")))
         .child(model_block(&s.transcribe));
-    let gpu = col()
-        .w_full()
-        .gap(space::S2)
-        .child(gpu_switch(s.settings.use_gpu))
-        .child(gpu_line(&s.gpu))
-        .child(gpu_warning(&s.gpu));
+    let gpu = col().w_full().gap(space::S2).child(gpu_switch(s.settings.use_gpu)).child(gpu_line(&s.gpu)).child(gpu_warning(&s.gpu));
     let engine = col()
         .w_full()
         .gap(space::S2)
@@ -141,7 +136,6 @@ fn language_picker(current: &str) -> El {
     radio_row(&pills, move |s, i| s.set_language(langs[i].1))
 }
 
-
 fn gpu_switch(on: bool) -> El {
     let t = crate::style::theme();
     let knob = el().w(18.0).h(18.0).radius(9.0).fill(t.text);
@@ -156,11 +150,7 @@ fn gpu_switch(on: bool) -> El {
         .padding(3.0)
         .radius(12.0)
         .fill(if on { crate::style::palette().accent } else { t.control_track });
-    let track = track.hover(if on {
-        crate::style::palette().accent.mix(rune::Color::WHITE, 0.14)
-    } else {
-        crate::style::hover_fill()
-    });
+    let track = track.hover(if on { crate::style::palette().accent.mix(rune::Color::WHITE, 0.14) } else { crate::style::hover_fill() });
     let track = if on { track.justify_end() } else { track.justify_start() };
     row()
         .center_y()
@@ -174,18 +164,14 @@ fn gpu_switch(on: bool) -> El {
 fn gpu_line(gpu: &crate::services::gpu::GpuProbe) -> El {
     use crate::services::gpu::GpuProbe;
     match gpu {
-        GpuProbe::Nvidia { name, vram_gb } => text(trf!(
-            "{name} ({vram_gb:.0} GB)",
-            "{name} ({vram_gb:.0} GB)"
-        ))
-        .key("gpu-name")
-        .font(type_::LABEL)
-        .color(crate::style::green())
-        .wrap(),
-        GpuProbe::AppleSilicon => text(tr!("Apple Silicon graphics", "Apple Silicon grafik"))
+        GpuProbe::Nvidia { name, vram_gb } => text(trf!("{name} ({vram_gb:.0} GB)", "{name} ({vram_gb:.0} GB)"))
             .key("gpu-name")
             .font(type_::LABEL)
-            .color(crate::style::green()),
+            .color(crate::style::green())
+            .wrap(),
+        GpuProbe::AppleSilicon => {
+            text(tr!("Apple Silicon graphics", "Apple Silicon grafik")).key("gpu-name").font(type_::LABEL).color(crate::style::green())
+        }
         _ => el(),
     }
 }
@@ -212,7 +198,8 @@ fn model_block(s: &TranscribeTab) -> El {
     let t = crate::style::theme();
     let mut block = col().gap(space::S2).child(text(model_status_text(s)).key("model-status").font(type_::BODY).color(t.text));
     if !s.model.ready {
-        block = block.child(row().child(button("download-model", tr!("Download", "İndir"), !s.busy(), |s, _| s.transcribe.start_model_download())));
+        block = block
+            .child(row().child(button("download-model", tr!("Download", "İndir"), !s.busy(), |s, _| s.transcribe.start_model_download())));
     }
     if let Some(pct) = s.download {
         let done = pct.map_or(0.0, |p| BAR_W * f32::from(p) / 100.0);
@@ -261,9 +248,9 @@ fn token_block(s: &App) -> El {
                 "Opens private voice models. Find it in your Hugging Face account settings.",
                 "Özel ses modellerini açar. Hugging Face hesap ayarlarınızda bulunur."
             ))
-                .font(type_::LABEL)
-                .color(t.text_secondary)
-                .wrap(),
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .wrap(),
         );
     if let Some(m) = &s.files_status {
         block = block.child(text(crate::core_text::message(m)).key("files-status").font(type_::LABEL).color(t.text).wrap());
@@ -308,16 +295,17 @@ fn profiles_block(s: &App) -> El {
     block = block.child(profile_field("profile-user", tr!("Kaggle user name", "Kaggle kullanıcı adı"), &s.profile_user_field, |s| {
         &mut s.profile_user_field
     }));
-    block = block.child(profile_field("profile-key", tr!("Kaggle key", "Kaggle anahtarı"), &s.profile_key_field, |s| &mut s.profile_key_field));
+    block = block
+        .child(profile_field("profile-key", tr!("Kaggle key", "Kaggle anahtarı"), &s.profile_key_field, |s| &mut s.profile_key_field));
     block = block.child(button("profile-save", tr!("Save profile", "Profili kaydet"), true, |s, _| s.add_kaggle_profile()));
     block = block.child(
         text(tr!(
             "One key per Kaggle account. The Train tab uses the active profile.",
             "Her Kaggle hesabı için bir anahtar. Eğitim sekmesi etkin profili kullanır."
         ))
-            .font(type_::LABEL)
-            .color(t.text_secondary)
-            .wrap(),
+        .font(type_::LABEL)
+        .color(t.text_secondary)
+        .wrap(),
     );
     if let Some(m) = &s.files_status {
         block = block.child(text(crate::core_text::message(m)).key("profiles-status").font(type_::LABEL).color(t.text).wrap());
@@ -356,7 +344,10 @@ fn adapter_block(s: &App) -> El {
         )
         .on_edit(|s: &mut App| &mut s.adapter_field)
         .on_submit(|s: &mut App, _| s.save_adapter_dir());
-    col().gap(space::S2).child(field).child(button("save-adapter", tr!("Save folder", "Klasörü kaydet"), true, |s, _| s.save_adapter_dir()))
+    col()
+        .gap(space::S2)
+        .child(field)
+        .child(button("save-adapter", tr!("Save folder", "Klasörü kaydet"), true, |s, _| s.save_adapter_dir()))
 }
 
 /// The voice engine state with a restart button.
@@ -373,13 +364,7 @@ fn engine_block(app: &App) -> El {
     };
     col()
         .gap(space::S2)
-        .child(
-            text(status)
-                .key("engine-status")
-                .font(type_::BODY)
-                .color(if bad { red() } else { t.text })
-                .wrap(),
-        )
+        .child(text(status).key("engine-status").font(type_::BODY).color(if bad { red() } else { t.text }).wrap())
         .child(button("restart-engine", tr!("Restart engine", "Motoru yeniden başlat"), true, |s, _| s.transcribe.restart_engine()))
 }
 

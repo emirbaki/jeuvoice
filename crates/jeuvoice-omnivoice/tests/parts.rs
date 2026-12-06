@@ -25,12 +25,8 @@ fn the_part_list_matches_the_engine() {
     let mut checked = 0;
     for case in cases.as_array().expect("a list of cases") {
         let name = text(&case["name"]);
-        let respell: Vec<(String, String)> = case["respell"]
-            .as_array()
-            .expect("a respell list")
-            .iter()
-            .map(|pair| (text(&pair[0]), text(&pair[1])))
-            .collect();
+        let respell: Vec<(String, String)> =
+            case["respell"].as_array().expect("a respell list").iter().map(|pair| (text(&pair[0]), text(&pair[1]))).collect();
         let got = plan_parts(&text(&case["script"]), &list(&case["en"]), &list(&case["quote"]), &respell);
         let want = case["parts"].as_array().expect("a part list");
         assert_eq!(got.len(), want.len(), "{name}: part count");

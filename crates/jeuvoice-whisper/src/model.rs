@@ -6,14 +6,12 @@ use std::time::Duration;
 use crate::WhisperError;
 
 const MODEL_FILE: &str = "ggml-large-v3-turbo.bin";
-const MODEL_URL: &str =
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin";
+const MODEL_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin";
 
 /// `<data dir>/models/ggml-large-v3-turbo.bin`
 pub fn model_path() -> PathBuf {
-    let base = directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
-        .map(|d| d.data_dir().to_path_buf())
-        .unwrap_or_else(|| PathBuf::from("."));
+    let base =
+        directories::ProjectDirs::from("com", "Jeu", "JeuVoice").map(|d| d.data_dir().to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
     base.join("models").join(MODEL_FILE)
 }
 
@@ -38,12 +36,7 @@ pub fn download_model(progress: &mut dyn FnMut(u64, u64)) -> Result<PathBuf, Whi
         .build()
         .into();
     let resp = agent.get(MODEL_URL).call().map_err(dl)?;
-    let total = resp
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse::<u64>().ok())
-        .unwrap_or(0);
+    let total = resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
     let mut reader = resp.into_body().into_reader();
 
     let part = path.with_extension("bin.part");

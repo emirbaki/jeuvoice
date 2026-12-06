@@ -4,8 +4,8 @@ use std::collections::HashMap;
 
 use jeuvoice_omnivoice::index::{SafeDtype, TensorIndex};
 use jeuvoice_omnivoice::{config::default_cache_root, config::model_dir};
-use safetensors::tensor::{Dtype, TensorView};
 use safetensors::tensor::serialize_to_file;
+use safetensors::tensor::{Dtype, TensorView};
 
 /// A small file with an f32 tensor `[2, 3]`, an f16 tensor `[4]` and an i64 tensor `[2]`.
 fn tiny(dir: &std::path::Path) -> std::path::PathBuf {

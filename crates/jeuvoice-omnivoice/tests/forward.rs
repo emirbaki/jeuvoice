@@ -24,7 +24,9 @@ fn reference(path: &str) -> HashMap<String, Vec<f32>> {
         let v: Vec<f32> = match t.dtype() {
             safetensors::Dtype::F32 => t.data().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
             safetensors::Dtype::I32 => t.data().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32).collect(),
-            safetensors::Dtype::I64 => t.data().chunks_exact(8).map(|c| i64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]) as f32).collect(),
+            safetensors::Dtype::I64 => {
+                t.data().chunks_exact(8).map(|c| i64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]) as f32).collect()
+            }
             safetensors::Dtype::U8 => t.data().iter().map(|&b| b as f32).collect(),
             other => panic!("{name}: {other:?}"),
         };
@@ -279,15 +281,24 @@ fn the_ragged_step_is_worth_it() {
         best
     };
 
-    let packed_ms = time(&gpu, 5, Box::new(|| {
-        forward(&w, &cfg, &gpu, &blas, &packed_ids, &packed_mask, 2, t, Some(&[t as i32, target as i32]), None, 0, &mut |_, _, _| {}).unwrap();
-    }));
+    let packed_ms = time(
+        &gpu,
+        5,
+        Box::new(|| {
+            forward(&w, &cfg, &gpu, &blas, &packed_ids, &packed_mask, 2, t, Some(&[t as i32, target as i32]), None, 0, &mut |_, _, _| {})
+                .unwrap();
+        }),
+    );
     let packed: Vec<f32> = w.arena.download::<f32>(&gpu, &w.act.logits.prefix_as(&[2 * t, width])).unwrap();
 
-    let ragged_ms = time(&gpu, 5, Box::new(|| {
-        forward(&w, &cfg, &gpu, &blas, &ids0, &mask0, 1, t, None, None, 0, &mut |_, _, _| {}).unwrap();
-        forward(&w, &cfg, &gpu, &blas, &uncond_ids, &uncond_mask, 1, target, None, None, 0, &mut |_, _, _| {}).unwrap();
-    }));
+    let ragged_ms = time(
+        &gpu,
+        5,
+        Box::new(|| {
+            forward(&w, &cfg, &gpu, &blas, &ids0, &mask0, 1, t, None, None, 0, &mut |_, _, _| {}).unwrap();
+            forward(&w, &cfg, &gpu, &blas, &uncond_ids, &uncond_mask, 1, target, None, None, 0, &mut |_, _, _| {}).unwrap();
+        }),
+    );
     let uncond: Vec<f32> = w.arena.download::<f32>(&gpu, &w.act.logits.prefix_as(&[target, width])).unwrap();
     forward(&w, &cfg, &gpu, &blas, &ids0, &mask0, 1, t, None, None, 0, &mut |_, _, _| {}).unwrap();
     let cond: Vec<f32> = w.arena.download::<f32>(&gpu, &w.act.logits.prefix_as(&[t, width])).unwrap();
@@ -326,7 +337,11 @@ fn the_ragged_step_is_worth_it() {
                 let v = cfg.audio_vocab_size;
                 let a = &ours[(start + p) * width + c * v..][..v];
                 let b = &want[(c * target + p) * v..][..v];
-                if a.iter().enumerate().max_by(|x, y| x.1.total_cmp(y.1)).unwrap().0 == b.iter().enumerate().max_by(|x, y| x.1.total_cmp(y.1)).unwrap().0 { ok += 1; }
+                if a.iter().enumerate().max_by(|x, y| x.1.total_cmp(y.1)).unwrap().0
+                    == b.iter().enumerate().max_by(|x, y| x.1.total_cmp(y.1)).unwrap().0
+                {
+                    ok += 1;
+                }
                 all += 1;
             }
         }

@@ -9,8 +9,6 @@ fn main() {
     {
         let mut res = winresource::WindowsResource::new();
         res.set_icon("../../packaging/windows/icon.ico");
-        res.compile().expect(
-            "the app icon needs rc.exe from the Visual Studio C++ tools; run scripts\\cargo.cmd",
-        );
+        res.compile().expect("the app icon needs rc.exe from the Visual Studio C++ tools; run scripts\\cargo.cmd");
     }
 }

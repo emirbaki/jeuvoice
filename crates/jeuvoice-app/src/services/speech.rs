@@ -198,12 +198,7 @@ struct Tracked {
 }
 
 impl Transcriber for Tracked {
-    fn transcribe(
-        &self,
-        samples_16k: &[f32],
-        opts: &TranscribeOptions,
-        progress: &mut dyn FnMut(f32),
-    ) -> Result<Transcript, WhisperError> {
+    fn transcribe(&self, samples_16k: &[f32], opts: &TranscribeOptions, progress: &mut dyn FnMut(f32)) -> Result<Transcript, WhisperError> {
         self.inner.as_ref().expect("the model exists until drop").transcribe(samples_16k, opts, progress)
     }
 }
@@ -267,9 +262,7 @@ impl Inner {
 
     fn cached(&self, device: Device) -> Option<Arc<dyn Transcriber>> {
         let slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
-        slot.as_ref()
-            .filter(|c| c.device == device && c.path == self.model_path)
-            .map(|c| c.model.clone())
+        slot.as_ref().filter(|c| c.device == device && c.path == self.model_path).map(|c| c.model.clone())
     }
 
     /// Drop the loaded model now. A running job keeps its clone until it ends. The next job
@@ -298,10 +291,7 @@ impl Inner {
         // A job that waits for the card sees the handover and gives up its place. The model
         // clone of a job that already transcribes drops when the job ends.
         while control.running || self.alive.load(Ordering::SeqCst) {
-            let (guard, _) = self
-                .cv
-                .wait_timeout(control, Duration::from_millis(20))
-                .unwrap_or_else(|e| e.into_inner());
+            let (guard, _) = self.cv.wait_timeout(control, Duration::from_millis(20)).unwrap_or_else(|e| e.into_inner());
             control = guard;
         }
         control.handover = false;
@@ -358,15 +348,9 @@ impl WhisperService {
 
     /// A test service that also keeps the real model download and file cache.
     #[cfg(test)]
-    pub fn for_tests_with(
-        transcriber: Arc<dyn Transcriber>,
-        ensure_model: Option<EnsureModel>,
-        cache_dir: Option<PathBuf>,
-    ) -> Arc<Self> {
+    pub fn for_tests_with(transcriber: Arc<dyn Transcriber>, ensure_model: Option<EnsureModel>, cache_dir: Option<PathBuf>) -> Arc<Self> {
         Self::start(WhisperConfig {
-            loader: Arc::new(move |_device| {
-                Ok(LoadedModel { model: transcriber.clone(), on_gpu: None })
-            }),
+            loader: Arc::new(move |_device| Ok(LoadedModel { model: transcriber.clone(), on_gpu: None })),
             ensure_model,
             cache_dir,
             card: Arc::new(CardOwner::new(Vec::new())),
@@ -451,12 +435,7 @@ impl Drop for WhisperService {
 }
 
 impl Transcriber for WhisperService {
-    fn transcribe(
-        &self,
-        samples_16k: &[f32],
-        opts: &TranscribeOptions,
-        progress: &mut dyn FnMut(f32),
-    ) -> Result<Transcript, WhisperError> {
+    fn transcribe(&self, samples_16k: &[f32], opts: &TranscribeOptions, progress: &mut dyn FnMut(f32)) -> Result<Transcript, WhisperError> {
         self.transcribe_blocking(samples_16k, opts, progress)
     }
 }
@@ -467,12 +446,7 @@ impl ModelHost for WhisperService {
     }
 
     fn loaded_on_gpu(&self) -> Option<bool> {
-        self.inner
-            .slot
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .and_then(|c| c.on_gpu)
+        self.inner.slot.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|c| c.on_gpu)
     }
 
     fn unload(&self) {
@@ -630,18 +604,15 @@ fn ensure_model(inner: &Arc<Inner>, device: Device, job: &Job) -> ModelOutcome {
             match inner.card.try_acquire(Family::Whisper) {
                 CardTry::Ok => break,
                 CardTry::Busy => {
-                    job.say_waiting(inner, Some(crate::i18n::tr!(
-                        "Waiting for the graphics card…",
-                        "Ekran kartı bekleniyor…"
-                    )));
+                    job.say_waiting(inner, Some(crate::i18n::tr!("Waiting for the graphics card…", "Ekran kartı bekleniyor…")));
                     std::thread::sleep(Duration::from_millis(40));
                 }
                 CardTry::Refused(e) => {
                     if inner.card.others_busy(Family::Whisper) {
-                        job.say_waiting(inner, Some(crate::i18n::tr!(
-                            "Waiting for the voice render to finish…",
-                            "Seslendirmenin bitmesi bekleniyor…"
-                        )));
+                        job.say_waiting(
+                            inner,
+                            Some(crate::i18n::tr!("Waiting for the voice render to finish…", "Seslendirmenin bitmesi bekleniyor…")),
+                        );
                         std::thread::sleep(Duration::from_millis(150));
                         continue;
                     }
@@ -906,9 +877,7 @@ mod tests {
     fn a_voice_load_during_a_long_transcription_waits_then_loads() {
         let (long, release, started) = long_gpu();
         let model = long.clone() as Arc<dyn Transcriber>;
-        let loader: ModelLoader = Arc::new(move |_device| {
-            Ok(LoadedModel { model: model.clone(), on_gpu: Some(true) })
-        });
+        let loader: ModelLoader = Arc::new(move |_device| Ok(LoadedModel { model: model.clone(), on_gpu: Some(true) }));
         let card = Arc::new(CardOwner::new(Vec::new()));
         let svc = service(loader, card.clone());
         card.register(svc.clone());
@@ -1017,9 +986,7 @@ mod tests {
         let acquired = Arc::new(AtomicBool::new(false));
         let card2 = card.clone();
         let acquired2 = acquired.clone();
-        let voice = std::thread::spawn(move || {
-            card2.acquire(Family::Voice).map(|()| acquired2.store(true, Ordering::SeqCst))
-        });
+        let voice = std::thread::spawn(move || card2.acquire(Family::Voice).map(|()| acquired2.store(true, Ordering::SeqCst)));
         voice.join().unwrap().expect("the voice takes the freed card");
         assert!(acquired.load(Ordering::SeqCst));
     }

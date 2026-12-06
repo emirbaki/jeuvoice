@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use jeuvoice_core::audio::{decode, to_whisper};
-use jeuvoice_whisper::{download_model, model_path, TranscribeOptions, Transcriber, WhisperRs};
+use jeuvoice_whisper::{TranscribeOptions, Transcriber, WhisperRs, download_model, model_path};
 
 #[test]
 #[ignore = "needs the downloaded model and a real clip"]
@@ -14,13 +14,7 @@ fn transcribes_real_clip() {
     let w = WhisperRs::load(&model, true).expect("load model");
     eprintln!("on_gpu = {}", w.on_gpu);
     let mut last = -1.0f32;
-    let t = w
-        .transcribe(
-            &samples,
-            &TranscribeOptions { language: "tr".into(), use_gpu: true },
-            &mut |p| last = p,
-        )
-        .expect("transcribe");
+    let t = w.transcribe(&samples, &TranscribeOptions { language: "tr".into(), use_gpu: true }, &mut |p| last = p).expect("transcribe");
     eprintln!("{} | {:?}", t.text(), t.words);
 
     assert!(t.words.len() >= 3);
@@ -41,14 +35,10 @@ fn panicking_progress_returns_an_error() {
     let samples = to_whisper(&decode(clip).expect("decode clip"));
     let w = WhisperRs::load(&model_path(), true).expect("load model");
     let mut calls = 0;
-    let r = w.transcribe(
-        &samples,
-        &TranscribeOptions { language: "tr".into(), use_gpu: true },
-        &mut |_| {
-            calls += 1;
-            panic!("progress closure panics");
-        },
-    );
+    let r = w.transcribe(&samples, &TranscribeOptions { language: "tr".into(), use_gpu: true }, &mut |_| {
+        calls += 1;
+        panic!("progress closure panics");
+    });
     assert!(r.is_err(), "a panic in progress must give an error");
     assert_eq!(calls, 1, "the closure is not called again after a panic");
 }

@@ -231,8 +231,7 @@ pub fn play_button(key: &str, label: &str, enabled: bool, on: impl Fn(&mut App, 
 
 /// A small rounded label for totals and script differences.
 pub fn pill(label: &str, color: Color) -> El {
-    el()
-        .label(label)
+    el().label(label)
         .min_w(0.0)
         .shrink()
         .px(space::S2)
@@ -340,12 +339,14 @@ mod tests {
     fn a_long_pill_stays_in_a_narrow_row() {
         let view = |_: &(), _: &mut rune::Cx<()>| {
             // The root fills the window, so the narrow row sits inside it.
-            col().child(rune::row()
-                .key("narrow")
-                .w(190.0)
-                .gap(space::S2)
-                .child(text("Changed").font(type_::LABEL).w(64.0))
-                .child(pill("geliştirilebilecekmiş → geliştirilebilecek", palette().red).key("long-pill")))
+            col().child(
+                rune::row()
+                    .key("narrow")
+                    .w(190.0)
+                    .gap(space::S2)
+                    .child(text("Changed").font(type_::LABEL).w(64.0))
+                    .child(pill("geliştirilebilecekmiş → geliştirilebilecek", palette().red).key("long-pill")),
+            )
         };
         let mut rt = rune::Runtime::new((), view, (400.0, 200.0), rune::Env { system_dark: true, scale: 2.0 });
         rt.frame(0.0);

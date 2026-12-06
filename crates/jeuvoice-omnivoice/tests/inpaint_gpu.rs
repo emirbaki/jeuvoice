@@ -32,7 +32,7 @@ use std::time::Instant;
 use jeuvoice_core::audio;
 use jeuvoice_core::transcript::{STRETCH_WARN, word_stretch};
 use jeuvoice_omnivoice::audio_prep::{HOP, prepare_wave, rms};
-use jeuvoice_omnivoice::config::{default_cache_root, OmniVoiceConfig, model_dir};
+use jeuvoice_omnivoice::config::{OmniVoiceConfig, default_cache_root, model_dir};
 use jeuvoice_omnivoice::decode::{Mode, Params, Tokens};
 use jeuvoice_omnivoice::duration::estimate_frames_tr_consonants;
 use jeuvoice_omnivoice::inpaint::{PAD_S, take_frames, tokens_from_ids};
@@ -53,7 +53,8 @@ const REF_WAV: &str = r"D:\MLProjelerim\tts_lab\data\ref\sesim\ses_001_0007.wav"
 /// The adapter of the tr3 run.
 const ADAPTER: &str = r"D:\MLProjelerim\tts_lab\outputs\omnivoice_tr3\checkpoint-10000";
 /// The app's Whisper, large-v3-turbo.
-const WHISPER: &str = r"C:\Users\emir-\AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Jeu\JeuVoice\data\models\ggml-large-v3-turbo.bin";
+const WHISPER: &str =
+    r"C:\Users\emir-\AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\Jeu\JeuVoice\data\models\ggml-large-v3-turbo.bin";
 
 /// The prototype's span of "damara": frames 95 to 108 of the take, 13 frames.
 const DAMARA_SPAN: (usize, usize) = (95, 108);
@@ -120,8 +121,8 @@ fn encode_take(wav: &Path) -> Tokens {
     let mut samples = wav24.samples[pad..wav24.samples.len() - pad].to_vec();
     samples.truncate(samples.len() / HOP * HOP);
     let wav16 = audio::resample_sinc(&audio::Audio { samples: samples.clone(), rate: 24_000 }, 16_000);
-    let ids = jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples)
-        .unwrap_or_else(|e| panic!("{}: {e}", wav.display()));
+    let ids =
+        jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples).unwrap_or_else(|e| panic!("{}: {e}", wav.display()));
     let tokens = tokens_from_ids(8, ids).unwrap_or_else(|e| panic!("{}: {e}", wav.display()));
     assert_eq!(tokens.len, take_frames(decoded.samples.len()), "{}: the frame count", wav.display());
     tokens
@@ -135,8 +136,8 @@ fn reference_prompt() -> ClonePrompt {
     let level = rms(&wav24.samples);
     let samples = prepare_wave(&wav24.samples, 24_000);
     let wav16 = audio::resample_sinc(&audio::Audio { samples: samples.clone(), rate: 24_000 }, 16_000);
-    let ids = jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples)
-        .unwrap_or_else(|e| panic!("{}: {e}", wav.display()));
+    let ids =
+        jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples).unwrap_or_else(|e| panic!("{}: {e}", wav.display()));
     let text_file = wav.with_extension("txt");
     let text = std::fs::read_to_string(&text_file).unwrap_or_default().trim().to_string();
     ClonePrompt::new(ids, level, text).unwrap_or_else(|e| panic!("{}: {e}", wav.display()))
@@ -181,9 +182,7 @@ fn transcribe_all(files: &[PathBuf]) -> Vec<Heard> {
         .iter()
         .map(|file| {
             let a = audio::decode(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-            let t = whisper
-                .transcribe(&audio::to_whisper(&a), &opts, &mut |_| {})
-                .unwrap_or_else(|e| panic!("{}: {e:?}", file.display()));
+            let t = whisper.transcribe(&audio::to_whisper(&a), &opts, &mut |_| {}).unwrap_or_else(|e| panic!("{}: {e:?}", file.display()));
             let surdu = t.words.iter().any(|w| {
                 let word = w.text.to_lowercase();
                 let word = word.trim_matches(|c: char| !c.is_alphanumeric() && c != 'ü');
@@ -273,12 +272,7 @@ fn the_inpaint_keeps_every_token_outside_the_span() {
     let wave = audio::decode(&file).expect("the result reads");
     // The post-process cuts silence and adds the model's 0.1 s pad on each side, so the wave
     // holds one hop per token plus the pad at least.
-    assert!(
-        wave.samples.len() >= out.len * 960,
-        "the wave has {} samples for {} tokens",
-        wave.samples.len(),
-        out.len
-    );
+    assert!(wave.samples.len() >= out.len * 960, "the wave has {} samples for {} tokens", wave.samples.len(), out.len);
     eprintln!(
         "identity: {} tokens give {} samples ({} tokens, {} samples of pad)",
         out.len,
@@ -409,10 +403,7 @@ fn the_stretched_damara_comes_back_good_in_two_of_four_seeds() {
     }
     let good = heard.iter().filter(|h| h.stretch.is_some_and(|s| s <= STRETCH_WARN)).count();
     eprintln!("damara: {good} of 4 seeds score at or below the warning {STRETCH_WARN}");
-    assert!(
-        good >= 2,
-        "only {good} of 4 seeds score at or below {STRETCH_WARN}; the table above is the result"
-    );
+    assert!(good >= 2, "only {good} of 4 seeds score at or below {STRETCH_WARN}; the table above is the result");
 }
 
 #[test]

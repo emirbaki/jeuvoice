@@ -102,10 +102,7 @@ impl TakeParts {
     /// The part that holds `seconds` of the take. A time in a pause goes to the next part.
     pub fn part_at(&self, seconds: f64) -> Option<usize> {
         let sample = (seconds.max(0.0) * f64::from(self.rate)) as usize;
-        self.parts
-            .iter()
-            .position(|p| sample < p.offset + p.samples)
-            .or_else(|| self.parts.len().checked_sub(1))
+        self.parts.iter().position(|p| sample < p.offset + p.samples).or_else(|| self.parts.len().checked_sub(1))
     }
 
     /// The start and the end of part `i` in take seconds.
@@ -180,11 +177,7 @@ pub fn merge_words(old: &[Word], part_start: f64, part_end: f64, delta: f64, new
     let mut out = Vec::with_capacity(old.len() + new.len());
     out.extend(old.iter().filter(|w| w.end <= part_start + eps).cloned());
     out.extend(new.iter().cloned());
-    out.extend(
-        old.iter()
-            .filter(|w| w.start >= part_end - eps)
-            .map(|w| Word { start: w.start + delta, end: w.end + delta, ..w.clone() }),
-    );
+    out.extend(old.iter().filter(|w| w.start >= part_end - eps).map(|w| Word { start: w.start + delta, end: w.end + delta, ..w.clone() }));
     out
 }
 
@@ -250,8 +243,24 @@ mod tests {
             version: VERSION,
             rate: 24_000,
             parts: vec![
-                PartSpan { index: 1, text: "bir".into(), language: "tr".into(), offset: 0, samples: 24_000, pause_after: 0.1, tokens: None },
-                PartSpan { index: 2, text: "iki".into(), language: "tr".into(), offset: 26_400, samples: 48_000, pause_after: 0.0, tokens: None },
+                PartSpan {
+                    index: 1,
+                    text: "bir".into(),
+                    language: "tr".into(),
+                    offset: 0,
+                    samples: 24_000,
+                    pause_after: 0.1,
+                    tokens: None,
+                },
+                PartSpan {
+                    index: 2,
+                    text: "iki".into(),
+                    language: "tr".into(),
+                    offset: 26_400,
+                    samples: 48_000,
+                    pause_after: 0.0,
+                    tokens: None,
+                },
             ],
         };
         assert_eq!(parts.part_at(0.0), Some(0));

@@ -18,16 +18,7 @@ pub(super) fn run_generate(
     say: impl Fn(VoiceEvent) + Send + 'static,
 ) {
     let fail = |e: String| say(VoiceEvent::Failed(e));
-    let builder = TakeBuilder::new(
-        api,
-        transcriber,
-        preset,
-        ref_audio,
-        ref_prompt,
-        language.clone(),
-        use_gpu,
-        projects_dir,
-    );
+    let builder = TakeBuilder::new(api, transcriber, preset, ref_audio, ref_prompt, language.clone(), use_gpu, projects_dir);
     let progress = |m: &str| say(VoiceEvent::Progress(m.to_string()));
     let load_s = match builder.prepare(&settings, store.as_ref(), &progress) {
         Ok(s) => s,
@@ -176,7 +167,9 @@ pub(super) fn run_retakes(
             }
             let waves: Vec<Vec<f32>> = match parts.iter().map(|pt| pipeline::part_wave(pt)).collect::<Option<Vec<_>>>() {
                 Some(w) => w,
-                None => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
+                None => {
+                    return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
+                }
             };
             let drafts: Vec<NewPart<'_>> = parts
                 .iter()
@@ -262,12 +255,7 @@ pub(super) fn run_inpaint_takes(
         Ok(a) => a,
         Err(e) => return fail(crate::core_text::audio_error(&e)),
     };
-    let old_words = project
-        .paragraphs
-        .iter()
-        .find(|p| p.index == plan.para)
-        .map(|p| p.words.clone())
-        .unwrap_or_default();
+    let old_words = project.paragraphs.iter().find(|p| p.index == plan.para).map(|p| p.words.clone()).unwrap_or_default();
     for _ in 0..count {
         let take_id = next_id;
         next_id += 1;
@@ -353,10 +341,7 @@ pub(super) fn run_inpaint_takes(
                 tokens: if i == at {
                     new_tokens.clone()
                 } else {
-                    plan.parts
-                        .as_ref()
-                        .and_then(|(parts, _)| parts.parts.get(i))
-                        .and_then(|span| take_parts::tokens_path(&plan.take, span))
+                    plan.parts.as_ref().and_then(|(parts, _)| parts.parts.get(i)).and_then(|span| take_parts::tokens_path(&plan.take, span))
                 },
             })
             .collect();

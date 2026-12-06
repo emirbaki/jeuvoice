@@ -125,10 +125,7 @@ impl PromptMaker for RustEncoder {
 /// A unique tag for a prompt file name, in milliseconds since the epoch.
 #[cfg(feature = "cuda-kernels")]
 fn stamp() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0)
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
 }
 
 #[cfg(test)]

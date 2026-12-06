@@ -223,13 +223,7 @@ fn read_row(viewer: &dyn Viewer, row: &serde_json::Value, q: &HfQuery, scratch: 
     let audio = crate::audio::decode(&file).map_err(|e| ViewerError::Audio(e.to_string()));
     let _ = std::fs::remove_file(&file);
     let audio = audio?;
-    let text = q
-        .text_col
-        .as_ref()
-        .and_then(|col| row.get(col))
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
+    let text = q.text_col.as_ref().and_then(|col| row.get(col)).and_then(|v| v.as_str()).unwrap_or("").to_string();
     Ok(HfRow { samples: audio.samples, rate: audio.rate, text })
 }
 

@@ -135,8 +135,18 @@ mod tests {
     use super::*;
 
     const OMNIVOICE_WORDS: [&str; 12] = [
-        "male", "female", "child", "teenager", "young adult", "middle-aged", "elderly",
-        "very low pitch", "low pitch", "moderate pitch", "high pitch", "very high pitch",
+        "male",
+        "female",
+        "child",
+        "teenager",
+        "young adult",
+        "middle-aged",
+        "elderly",
+        "very low pitch",
+        "low pitch",
+        "moderate pitch",
+        "high pitch",
+        "very high pitch",
     ];
 
     #[test]

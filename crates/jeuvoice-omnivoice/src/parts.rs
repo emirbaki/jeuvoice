@@ -202,10 +202,7 @@ fn term_spans(text: &str, terms: &[String]) -> Vec<(usize, usize)> {
         }
         let mut i = 0;
         while i + needle.len() <= chars.len() {
-            let matched = needle
-                .iter()
-                .enumerate()
-                .all(|(k, want)| chars[i + k].1.to_lowercase().eq(std::iter::once(*want)));
+            let matched = needle.iter().enumerate().all(|(k, want)| chars[i + k].1.to_lowercase().eq(std::iter::once(*want)));
             if matched {
                 let before_ok = i == 0 || !chars[i - 1].1.is_alphanumeric();
                 let after_ok = chars.get(i + needle.len()).is_none_or(|(_, c)| !c.is_alphanumeric());
@@ -312,12 +309,7 @@ mod tests {
         // The `mixed` case of tests/parts.rs. The open list holds `Last of Us`; without the
         // protection the phrase becomes `last of as` and the quote rule finds nothing.
         let terms = en(&["The Last of Us"]);
-        let parts = plan_parts(
-            "Joel sabah tünele giriyor. The Last of Us'ta bu sahne herkesin aklında kaldı.",
-            &terms,
-            &terms,
-            &[],
-        );
+        let parts = plan_parts("Joel sabah tünele giriyor. The Last of Us'ta bu sahne herkesin aklında kaldı.", &terms, &terms, &[]);
         assert_eq!(parts[1].text, "\"The Last of Us\"'ta bu sahne herkesin aklında kaldı.");
 
         // A user dictionary row is protected inside the term too. Outside it, it applies.

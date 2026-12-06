@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use jeuvoice_core::model_download::{
-    MODEL_FILES, MODEL_REPO, ModelError, ModelProgress, PINNED_REVISION, bytes_to_download, disk_message, disk_ok,
-    ensure_model_with, is_complete, total_bytes,
+    MODEL_FILES, MODEL_REPO, ModelError, ModelProgress, PINNED_REVISION, bytes_to_download, disk_message, disk_ok, ensure_model_with,
+    is_complete, total_bytes,
 };
 use jeuvoice_core::train_prep::{FetchError, FileBody, Hub, RepoFile, Snapshot};
 

@@ -13,8 +13,8 @@
 
 use std::f64::consts::PI;
 
-use realfft::num_complex::Complex;
 use realfft::RealFftPlanner;
+use realfft::num_complex::Complex;
 
 /// The STFT size of `librosa.stft` with the default arguments.
 pub const N_FFT: usize = 2048;
@@ -71,8 +71,7 @@ fn stft(wave: &[f32]) -> Vec<Complex<f64>> {
             let sample = if at >= 0 && (at as usize) < wave.len() { wave[at as usize] as f64 } else { 0.0 };
             input[i] = sample * w;
         }
-        r2c.process_with_scratch(&mut input, &mut output, &mut scratch)
-            .expect("the STFT buffers have the planned lengths");
+        r2c.process_with_scratch(&mut input, &mut output, &mut scratch).expect("the STFT buffers have the planned lengths");
         frames.extend_from_slice(&output);
     }
     frames
