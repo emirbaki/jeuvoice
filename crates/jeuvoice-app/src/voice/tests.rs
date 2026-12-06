@@ -346,7 +346,7 @@ struct Rig {
     fn at_size(engine: Arc<dyn EngineApi>, transcriber: Arc<dyn Transcriber>, size: (f32, f32)) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let deps = Deps {
-            transcriber,
+            whisper: crate::services::speech::WhisperService::for_tests(transcriber),
             ensure_model: None,
             cache_dir: Some(tmp.path().join("cache")),
             sound: false,
@@ -694,7 +694,7 @@ fn snap_voice_to(name: &str, view: fn(&App, &mut rune::Cx<App>) -> rune::El) {
         let tmp = tempfile::tempdir().unwrap();
         let keep = tmp.keep();
         let deps = Deps {
-            transcriber: Arc::new(FakeTranscriber(Transcript::default())),
+            whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Transcript::default()))),
             ensure_model: None,
             cache_dir: None,
             sound: false,
@@ -1908,7 +1908,7 @@ fn the_volume_survives_a_settings_reload() {
 
     // A fresh app on the same settings starts at the saved level.
     let deps = Deps {
-        transcriber: Arc::new(FakeTranscriber(heard("Joel Ellie"))),
+        whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(heard("Joel Ellie")))),
         ensure_model: None,
         cache_dir: Some(rig.dir().join("cache")),
         sound: false,

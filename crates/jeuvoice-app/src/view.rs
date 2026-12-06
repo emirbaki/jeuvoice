@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn transcribe_is_the_first_tab_and_tabs_switch() {
-        let deps = Deps { transcriber: Arc::new(FakeTranscriber(Default::default())), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
+        let deps = Deps { whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
         let mut rt = Runtime::new(App::new(deps), view, (1100.0, 720.0), Env { system_dark: true, scale: 2.0 });
         rt.frame(0.0);
         assert_eq!(rt.state.tab, Tab::Transcribe);
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn the_custom_titlebar_sits_above_the_tabs() {
-        let deps = Deps { transcriber: Arc::new(FakeTranscriber(Default::default())), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
+        let deps = Deps { whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
         let mut rt = Runtime::new(App::new(deps), view, (1100.0, 720.0), Env { system_dark: true, scale: 2.0 });
         rt.frame(0.0);
         let bar = rect(&rt, "titlebar");
@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn the_tab_pill_follows_the_active_tab() {
-        let deps = Deps { transcriber: Arc::new(FakeTranscriber(Default::default())), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
+        let deps = Deps { whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
         let mut rt = Runtime::new(App::new(deps), view, (1100.0, 720.0), Env { system_dark: true, scale: 2.0 });
         rt.frame(0.0);
         assert!(rt.find("glass-tabs").is_some(), "the tab bar is a blurred glass panel");
@@ -182,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_tab_change_keeps_the_blur_budget() {
-        let deps = Deps { transcriber: Arc::new(FakeTranscriber(Default::default())), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
+        let deps = Deps { whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
         let mut rt = Runtime::new(App::new(deps), view, (1100.0, 720.0), Env { system_dark: true, scale: 2.0 });
         rt.frame(0.0);
         let (x, y) = rt.find("tab-voice").unwrap();
