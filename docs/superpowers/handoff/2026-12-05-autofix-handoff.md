@@ -288,8 +288,11 @@ The release build is `target\release\jeuvoice-app.exe`.
 
 - The automatic burst loop was not re-measured on this machine on 2026-12-06: the first s1
   render failed with "the graphics card needs 114 MB of free memory" while the desktop held
-  about 2.2 of the 4 GB. The code path is tested; run `a_real_take_is_fixed` on a freer card
-  and record the seconds per word.
+  about 2.2 of the 4 GB, and later another agent's Python render held 3.6 GB. One earlier run of
+  the picker build, before the final splice fix, finished in 34.6 s for one word, three
+  candidates and zero kept; the run did not record the window counters yet. The code path is
+  tested; run `a_real_take_is_fixed` on a freer card and record the seconds per word and the
+  `windowed`/`whole` counters.
 - The cold load with the cache on is about 5 s slower than before because it writes the cache.
   A second profile or a background write could remove that, at the cost of more code.
 - The host copy is skipped on this machine (free RAM under 6 GB while the desktop apps run).
