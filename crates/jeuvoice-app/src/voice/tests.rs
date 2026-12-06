@@ -155,6 +155,92 @@ impl EngineApi for Spy {
     }
 }
 
+/// The order of render and transcription calls across the worker threads.
+#[derive(Default)]
+struct CallLog {
+    calls: Mutex<Vec<&'static str>>,
+}
+
+impl CallLog {
+    fn push(&self, call: &'static str) {
+        self.calls.lock().unwrap().push(call);
+    }
+
+    fn calls(&self) -> Vec<&'static str> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    /// The index of the first `name` call, or the length when there is none.
+    fn first(&self, name: &str) -> usize {
+        self.calls().iter().position(|c| *c == name).unwrap_or(usize::MAX)
+    }
+
+    /// The index of the last `name` call, or 0 when there is none.
+    fn last(&self, name: &str) -> usize {
+        self.calls().iter().rposition(|c| *c == name).unwrap_or(0)
+    }
+}
+
+/// The fake engine that records each render and inpaint call.
+struct Ordered {
+    inner: FakeEngineApi,
+    log: Arc<CallLog>,
+}
+
+impl EngineApi for Ordered {
+    fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
+        self.inner.health()
+    }
+    fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.load(m, a, s, d)
+    }
+    fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
+        self.log.push("unload");
+        self.inner.unload()
+    }
+    fn render(&self, req: &RenderRequest) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.log.push("render");
+        self.inner.render(req)
+    }
+    fn inpaint(
+        &self,
+        req: &RenderRequest,
+        spec: &crate::services::engine_api::InpaintSpec,
+    ) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.log.push("inpaint");
+        self.inner.inpaint(req, spec)
+    }
+    fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
+        self.inner.job(id)
+    }
+    fn cancel(&self, id: &JobId) -> Result<(), crate::services::engine_api::EngineError> {
+        self.inner.cancel(id)
+    }
+    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, crate::services::engine_api::EngineError> {
+        self.inner.fetch_adapter(r, s, t)
+    }
+}
+
+/// The transcriber that records each call and hears a short fixed text.
+struct OrderEar {
+    log: Arc<CallLog>,
+}
+
+impl Transcriber for OrderEar {
+    fn transcribe(
+        &self,
+        _samples: &[f32],
+        opts: &TranscribeOptions,
+        _: &mut dyn FnMut(f32),
+    ) -> Result<Transcript, WhisperError> {
+        self.log.push("transcribe");
+        Ok(Transcript {
+            language: opts.language.clone(),
+            words: heard("Joel Ellie").words,
+        })
+    }
+}
+
 fn heard(text: &str) -> jeuvoice_core::transcript::Transcript {
     jeuvoice_core::transcript::Transcript {
         language: "tr".into(),
@@ -529,6 +615,19 @@ fn generate_builds_a_timeline_with_words() {
     assert!(project.paragraphs.iter().all(|p| p.takes.len() == 1 && p.words.len() == 2));
     assert!(dir.join("audio").join("p00_t1.wav").exists());
     assert!(dir.join("audio").join("p01_t1.wav").exists());
+}
+
+#[test]
+fn generate_renders_every_paragraph_before_whisper_runs() {
+    let log = Arc::new(CallLog::default());
+    let engine = Arc::new(Ordered { inner: FakeEngineApi::new(), log: log.clone() });
+    let mut rig = Rig::with_all(engine, Arc::new(OrderEar { log: log.clone() }));
+    rig.paste_script("Birinci paragraf burada bitiyor.\n\nİkinci paragraf şimdi başlıyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    let calls = log.calls();
+    assert_eq!(calls.iter().filter(|c| **c == "transcribe").count(), 2, "{calls:?}");
+    assert!(log.last("render") < log.first("transcribe"), "every render runs before the first Whisper call: {calls:?}");
 }
 
 #[test]
