@@ -21,7 +21,7 @@
 //! ```text
 //! set JEUVOICE_WHISPER_MODEL=C:\...\ggml-large-v3-turbo.bin
 //! set JEUVOICE_INPAINT_OUT=D:\MLProjelerim\tts_lab\outputs\inpaint_rust_tr3
-//! scripts\cargo.cmd oxide test -- -p jeuvoice-omnivoice --features cuda-kernels --release ^
+//! scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels --release ^
 //!     --test inpaint_gpu -- --ignored --nocapture --test-threads 1
 //! ```
 #![cfg(feature = "cuda-kernels")]
