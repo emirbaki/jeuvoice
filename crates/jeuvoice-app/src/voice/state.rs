@@ -113,6 +113,18 @@ pub enum VoiceStatus {
     Failed(String),
 }
 
+/// What the Voice play bar shows: Play, Pause or Resume.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum VoiceTransport {
+    /// Nothing plays and the playhead sits at the start or the end: the Play icon.
+    #[default]
+    Stopped,
+    /// The sound moves the playhead: the Pause icon.
+    Playing,
+    /// Paused part-way: the Play icon and "Resume", which continues from here.
+    Paused,
+}
+
 /// The times of one render, for the line under the status.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RenderStats {
@@ -412,6 +424,8 @@ pub struct VoiceTab {
     timeline_in_player: bool,
     was_playing: bool,
     synced_playhead: f64,
+    /// What the play bar shows: Play, Pause or Resume.
+    transport: VoiceTransport,
 }
 
 impl VoiceTab {
@@ -485,6 +499,7 @@ impl VoiceTab {
             timeline_in_player: false,
             was_playing: false,
             synced_playhead: 0.0,
+            transport: VoiceTransport::Stopped,
         }
     }
 
@@ -700,6 +715,7 @@ impl VoiceTab {
         self.synced_playhead = 0.0;
         self.timeline_in_player = false;
         self.was_playing = false;
+        self.transport = VoiceTransport::Stopped;
         self.active_para = None;
         self.picked_take = None;
         self.retake_regions.clear();
@@ -807,6 +823,7 @@ impl VoiceTab {
         self.timeline = Some(VoiceTimeline { audio, words, language: "tr".into(), peaks, duration });
         self.stretch = None;
         self.timeline_in_player = false;
+        self.transport = VoiceTransport::Stopped;
         self.project = Some(project);
         self.refresh_diff();
         self.refresh_bursts();
@@ -2033,8 +2050,32 @@ impl VoiceTab {
         });
     }
 
+    /// What the play bar shows: Play, Pause or Resume.
+    pub fn transport(&self) -> VoiceTransport {
+        self.transport
+    }
+
+    /// How long the timeline runs, in seconds.
+    pub fn duration(&self) -> f64 {
+        self.timeline.as_ref().map_or(0.0, |t| t.duration)
+    }
+
+    /// Whether a timeline with sound is ready to play.
+    pub fn can_play(&self) -> bool {
+        self.timeline.as_ref().is_some_and(|t| !t.audio.samples.is_empty())
+    }
+
     pub fn toggle_play(&mut self, player: &mut SharedPlayer) {
-        if self.timeline.as_ref().is_none_or(|t| t.audio.samples.is_empty()) {
+        if !self.can_play() {
+            return;
+        }
+        if self.transport == VoiceTransport::Playing {
+            if player.owner() == Some(PlayerOwner::Voice)
+                && let Some(pb) = player.player(PlayerOwner::Voice)
+            {
+                pb.pause();
+            }
+            self.transport = VoiceTransport::Paused;
             return;
         }
         // Generate stores the timeline but does not load it into the shared
@@ -2045,21 +2086,81 @@ impl VoiceTab {
             // A failed device leaves no playback; try again on the next press.
             self.timeline_in_player = player.player(PlayerOwner::Voice).is_some();
         }
-        let at = self.view.playhead;
+        // From a stopped bar or the end, Play starts over; Resume keeps the place.
+        let duration = self.duration();
+        let at = if self.transport == VoiceTransport::Stopped || self.view.playhead >= duration - 0.01 {
+            0.0
+        } else {
+            self.view.playhead
+        };
+        self.view.playhead = at;
         if let Some(pb) = player.player(PlayerOwner::Voice) {
-            if pb.is_playing() {
-                pb.pause();
-            } else {
-                pb.seek(at);
-                pb.play();
-            }
+            pb.seek(at);
+            pb.play();
         } else if let Some(e) = player.take_error() {
             self.notice = Some(e);
+        }
+        // The bar follows the press even when the device is off or missing. A live
+        // device corrects it in `follow_playback` when the sound stops.
+        self.transport = VoiceTransport::Playing;
+        self.was_playing = true;
+        self.synced_playhead = at;
+    }
+
+    /// Stop the sound and put the playhead at the start of the timeline.
+    pub fn stop(&mut self, player: &mut SharedPlayer) {
+        if player.owner() == Some(PlayerOwner::Voice)
+            && let Some(pb) = player.player(PlayerOwner::Voice)
+        {
+            pb.pause();
+            pb.seek(0.0);
+        }
+        self.view.playhead = 0.0;
+        self.synced_playhead = 0.0;
+        self.was_playing = false;
+        self.transport = VoiceTransport::Stopped;
+    }
+
+    /// Move the playhead `delta` seconds, keeping the sound with it. Clamped to the timeline.
+    pub fn nudge(&mut self, delta: f64, player: &mut SharedPlayer) {
+        if !self.can_play() {
+            return;
+        }
+        self.seek_to(self.view.playhead + delta, player);
+    }
+
+    /// Put the playhead at `t` seconds (clamped) and move the sound to it. A seek while
+    /// playing keeps playing from the new place; the end stops.
+    pub fn seek_to(&mut self, t: f64, player: &mut SharedPlayer) {
+        if !self.can_play() {
+            return;
+        }
+        let duration = self.duration();
+        let to = if t.is_finite() { t.clamp(0.0, duration) } else { 0.0 };
+        self.view.playhead = to;
+        self.synced_playhead = to;
+        if player.owner() == Some(PlayerOwner::Voice)
+            && let Some(pb) = player.player(PlayerOwner::Voice)
+        {
+            pb.seek(to);
+        }
+        if to >= duration {
+            // The end stops the sound; Play then starts over.
+            if player.owner() == Some(PlayerOwner::Voice)
+                && let Some(pb) = player.player(PlayerOwner::Voice)
+            {
+                pb.pause();
+            }
+            self.was_playing = false;
+            self.transport = VoiceTransport::Stopped;
+        } else if self.transport != VoiceTransport::Playing {
+            // A moved playhead away from the start is paused part-way: Resume continues here.
+            self.transport = if to > 0.0 { VoiceTransport::Paused } else { VoiceTransport::Stopped };
         }
     }
 
     pub fn is_playing(&self, player: &SharedPlayer) -> bool {
-        player.is_playing_for(PlayerOwner::Voice)
+        self.transport == VoiceTransport::Playing && player.is_playing_for(PlayerOwner::Voice)
     }
 
     /// Seek to the start of word `i` of the timeline.
@@ -2071,6 +2172,11 @@ impl VoiceTab {
 
     /// Keep the playhead and playback together (mirrors the Transcribe tab).
     pub fn follow_playback(&mut self, player: &mut SharedPlayer, tx: &mut Tx) -> bool {
+        // Another tab took the player: this bar shows stopped.
+        if player.owner() != Some(PlayerOwner::Voice) {
+            self.transport = VoiceTransport::Stopped;
+            return false;
+        }
         let Some(pb) = player.player(PlayerOwner::Voice) else { return false };
         if self.timeline.is_none() {
             return false;
@@ -2079,6 +2185,10 @@ impl VoiceTab {
             pb.seek(self.view.playhead);
         }
         let playing = pb.is_playing();
+        if !playing && self.transport == VoiceTransport::Playing {
+            // The sound reached the end (or stopped): the bar shows Play again.
+            self.transport = VoiceTransport::Stopped;
+        }
         let changed = playing || self.was_playing;
         if changed {
             self.view.playhead = pb.position();

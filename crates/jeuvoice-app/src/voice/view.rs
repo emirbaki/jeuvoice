@@ -28,27 +28,51 @@ pub fn view(s: &App) -> El {
             .center()
             .child(text(tr!("The voice engine does not run on this Mac yet.", "Ses motoru bu Mac'te henüz çalışmıyor.")).font(type_::BODY).color(crate::style::theme().text));
     }
-    row()
+    col()
         .w_full()
         .grow(1.0)
         .min_h(0.0)
         .gap(space::S3)
         .padding(space::S3)
-        .child(crate::style::glass_blur("glass-voice-takes", side_column(s).padding(space::S3)))
         .child(
-            col()
+            row()
+                .w_full()
                 .grow(1.0)
-                .min_w(0.0)
-                .h_full()
+                .min_h(0.0)
                 .gap(space::S3)
-                .child(crate::style::glass_blur("glass-voice-editor", main_column(s).w_full().padding(space::S3)).grow(1.0).min_h(0.0))
-                .child(crate::style::glass_blur("glass-voice-play", play_bar(s))),
+                .child(crate::style::glass_blur("glass-voice-takes", side_column(s).padding(space::S3)))
+                .child(
+                    crate::style::glass_blur("glass-voice-editor", main_column(s).w_full().padding(space::S3))
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .h_full()
+                        .min_h(0.0),
+                ),
         )
+        .child(crate::style::glass_blur("glass-voice-play", play_bar(s)))
         .on_key(|s: &mut App, ev: &KeyEvent, _tx: &mut Tx| {
             if voice_field_focused(s) {
                 return false;
             }
             match &ev.key {
+                Key::Text(space_key) if space_key == " " && !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => {
+                    if !s.voice.can_play() {
+                        return false;
+                    }
+                    let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+                    voice.toggle_play(transcribe.player_mut());
+                    true
+                }
+                Key::Left => {
+                    let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+                    voice.nudge(-5.0, transcribe.player_mut());
+                    true
+                }
+                Key::Right => {
+                    let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+                    voice.nudge(5.0, transcribe.player_mut());
+                    true
+                }
                 Key::Command('z') if ev.mods.cmd && !ev.mods.shift => {
                     s.voice.undo();
                     true
@@ -983,19 +1007,38 @@ fn status_color(status: &VoiceStatus) -> Color {
     }
 }
 
+/// The player bar at the bottom of the tab: back 5 s, play/pause/resume, stop,
+/// forward 5 s and the time read-out.
 fn play_bar(s: &App) -> El {
     let t = crate::style::theme();
     let duration = s.voice.timeline.as_ref().map_or(0.0, |l| l.duration);
-    let label = if s.voice.is_playing(s.transcribe.player()) { tr!("Pause", "Duraklat") } else { tr!("Play", "Çal") };
+    let ready = s.voice.can_play();
     row()
         .w_full()
         .center_y()
         .gap(space::S2)
         .padding(space::S2)
-        .child(crate::style::play_button("voice-play", label, s.voice.timeline.is_some(), |s, _| {
+        .child(transport_button("voice-player-back", tr!("Back 5 seconds", "5 saniye geri"), &ICON_BACK, t.text, ready, |s, _| {
             let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
-            voice.toggle_play(transcribe.player_mut())
+            voice.nudge(-5.0, transcribe.player_mut());
         }))
+        .child(play_button(s, ready))
+        .child(transport_button("voice-player-stop", tr!("Stop", "Durdur"), &ICON_STOP, t.text, ready, |s, _| {
+            let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+            voice.stop(transcribe.player_mut());
+        }))
+        .child(transport_button(
+            "voice-player-forward",
+            tr!("Forward 5 seconds", "5 saniye ileri"),
+            &ICON_FORWARD,
+            t.text,
+            ready,
+            |s, _| {
+                let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+                voice.nudge(5.0, transcribe.player_mut());
+            },
+        ))
+        .child(el().grow(1.0))
         .child(
             text(format!("{} / {}", clock(s.voice.view.playhead), clock(duration)))
                 .key("voice-time")
@@ -1003,6 +1046,95 @@ fn play_bar(s: &App) -> El {
                 .color(t.text),
         )
 }
+
+/// The one teal button of the bar: Play, Pause or Resume, with its icon first.
+fn play_button(s: &App, ready: bool) -> El {
+    let p = crate::style::palette();
+    let (label, icon) = match s.voice.transport() {
+        crate::voice::state::VoiceTransport::Playing => (tr!("Pause", "Duraklat"), &ICON_PAUSE),
+        crate::voice::state::VoiceTransport::Paused => (tr!("Resume", "Devam et"), &ICON_PLAY),
+        crate::voice::state::VoiceTransport::Stopped => (tr!("Play", "Çal"), &ICON_PLAY),
+    };
+    let b = el()
+        .key("voice-play")
+        .role("button")
+        .label(label)
+        .focusable(ready)
+        .disabled(!ready)
+        .cursor(if ready { rune::Cursor::Pointer } else { rune::Cursor::Default })
+        .center_y()
+        .gap(6.0)
+        .px(space::S3)
+        .py(space::S2)
+        .radius(999.0)
+        .fill(p.teal)
+        .opacity(if ready { 1.0 } else { 0.45 });
+    let b = if ready {
+        b.hover(p.teal.mix(rune::Color::WHITE, 0.18)).on_press_tx(|s: &mut App, _| {
+            let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+            voice.toggle_play(transcribe.player_mut());
+        })
+    } else {
+        b
+    };
+    b.child(rune::icon(icon, 13.0).color(p.teal_text))
+        .child(text(label).font(type_::LABEL).color(p.teal_text))
+}
+
+/// A gray icon button of the bar. `label` is its tooltip and its name for a screen reader.
+fn transport_button(
+    key: &str,
+    label: &str,
+    icon: &'static rune::Icon,
+    ink: Color,
+    enabled: bool,
+    on: impl Fn(&mut App, &mut Tx) + 'static,
+) -> El {
+    let b = el()
+        .key(key)
+        .role("button")
+        .label(label)
+        .help(label)
+        .focusable(enabled)
+        .disabled(!enabled)
+        .cursor(if enabled { rune::Cursor::Pointer } else { rune::Cursor::Default })
+        .size(30.0, 28.0)
+        .center()
+        .radius(999.0)
+        .fill(crate::style::white_fill(0.08))
+        .border(1.0, crate::style::palette().glass_border)
+        .opacity(if enabled { 1.0 } else { 0.45 });
+    let b = if enabled { b.hover(crate::style::normal_hover()).on_press_tx(on) } else { b };
+    b.child(rune::icon(icon, 15.0).color(ink))
+}
+
+// The bar's icons. The app ships no icon set, so these are small inline vectors in the
+// same 16-point grid rune draws its own icons on.
+static ICON_PLAY: rune::Icon = rune::Icon {
+    name: "voice-player-play",
+    view: 16.0,
+    body: r#"<path d="M5 2.9L13 8L5 13.1Z" fill="currentColor"/>"#,
+};
+static ICON_PAUSE: rune::Icon = rune::Icon {
+    name: "voice-player-pause",
+    view: 16.0,
+    body: r#"<rect x="4" y="2.75" width="3" height="10.5" rx="0.8" fill="currentColor"/><rect x="9" y="2.75" width="3" height="10.5" rx="0.8" fill="currentColor"/>"#,
+};
+static ICON_STOP: rune::Icon = rune::Icon {
+    name: "voice-player-stop",
+    view: 16.0,
+    body: r#"<rect x="3.5" y="3.5" width="9" height="9" rx="1.5" fill="currentColor"/>"#,
+};
+static ICON_BACK: rune::Icon = rune::Icon {
+    name: "voice-player-back",
+    view: 16.0,
+    body: r#"<path d="M7.5 3L2.5 8L7.5 13Z" fill="currentColor"/><path d="M13.5 3L8.5 8L13.5 13Z" fill="currentColor"/>"#,
+};
+static ICON_FORWARD: rune::Icon = rune::Icon {
+    name: "voice-player-forward",
+    view: 16.0,
+    body: r#"<path d="M8.5 3L13.5 8L8.5 13Z" fill="currentColor"/><path d="M2.5 3L7.5 8L2.5 13Z" fill="currentColor"/>"#,
+};
 
 /// `m:ss.d`
 fn clock(t: f64) -> String {
