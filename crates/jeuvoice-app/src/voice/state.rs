@@ -2764,7 +2764,9 @@ fn run_inpaint_takes(
     }
     let ov = project.render.overrides.get(&plan.para).cloned().unwrap_or_default();
     let mut next_id = project.paragraphs.iter().flat_map(|p| p.takes.iter().map(|t| t.id)).max().unwrap_or(0) + 1;
-    let mut done: Vec<(usize, Take)> = Vec::new();
+    // Render every candidate first, then transcribe them all: Whisper and the voice model do not
+    // fit on the card together, so a transcription after each candidate swapped the card twice.
+    let mut rendered: Vec<InpaintDraft> = Vec::new();
     // The take the word sits in, and its words: the rebuild keeps the parts the fix does not
     // touch, and the words after the new part move by the length change.
     let old_audio = match audio::decode(&plan.take) {
@@ -2829,8 +2831,11 @@ fn run_inpaint_takes(
         match wait_job(&api, &job, Duration::from_secs(1800)) {
             JobEnd::Done => {}
             JobEnd::Cancelled => {
-                if !done.is_empty() {
-                    say(VoiceEvent::TakesDone { takes: done, stretch: Some(word.clone()), full: true });
+                if !rendered.is_empty() {
+                    match transcribe_inpaints(rendered, &old_words, transcriber.as_ref(), &language, use_gpu, &say) {
+                        Ok(done) => say(VoiceEvent::TakesDone { takes: done, stretch: Some(word.clone()), full: true }),
+                        Err(e) => return fail(e),
+                    }
                 }
                 return say(VoiceEvent::Stopped);
             }
@@ -2909,22 +2914,13 @@ fn run_inpaint_takes(
             Err(_) => return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into()),
         };
 
-        // Transcribe the new part, then put its words in the take: the words before the part
-        // stay, and the words after it move by the length change.
-        let data = audio::to_whisper(&Audio { samples: waves[at].clone(), rate: 24_000 });
-        let opts = TranscribeOptions { language: language.clone(), use_gpu };
-        let part_words = match transcriber.transcribe(&data, &opts, &mut |_| {}) {
-            Ok(t) => t.words,
-            Err(e) => return fail(e.to_string()),
-        };
-        let shifted: Vec<Word> = part_words
-            .iter()
-            .map(|w| Word { start: w.start + part_start, end: w.end + part_start, ..w.clone() })
-            .collect();
-        let words = take_parts::merge_words(&old_words, part_start, part_end, delta, &shifted);
-        done.push((
-            plan.para,
-            Take {
+        rendered.push(InpaintDraft {
+            para: plan.para,
+            part_wave: waves[at].clone(),
+            part_start,
+            part_end,
+            delta,
+            take: Take {
                 id: take_id,
                 seed: base,
                 guidance: ov.guidance.unwrap_or(project.render.guidance),
@@ -2942,16 +2938,59 @@ fn run_inpaint_takes(
                     })
                     .collect(),
                 file,
-                words,
+                words: Vec::new(),
             },
-        ));
+        });
     }
+    let done = match transcribe_inpaints(rendered, &old_words, transcriber.as_ref(), &language, use_gpu, &say) {
+        Ok(done) => done,
+        Err(e) => return fail(e),
+    };
     let dir = projects_dir.join(&project.name);
     if jeuvoice_core::project::save(&project, &dir).is_err() {
         return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
     }
     let _ = std::fs::remove_dir_all(dir.join(TAKE_PREFIX).join(".parts"));
     say(VoiceEvent::TakesDone { takes: done, stretch: Some(word), full: true });
+}
+
+/// One rendered word fix that still needs its words.
+struct InpaintDraft {
+    para: usize,
+    take: Take,
+    /// The new part, at 24 kHz.
+    part_wave: Vec<f32>,
+    part_start: f64,
+    part_end: f64,
+    delta: f64,
+}
+
+/// Transcribe the new part of each word fix in one pass, then put its words in the take: the
+/// words before the part stay, and the words after it move by the length change.
+fn transcribe_inpaints(
+    rendered: Vec<InpaintDraft>,
+    old_words: &[Word],
+    transcriber: &dyn Transcriber,
+    language: &str,
+    use_gpu: bool,
+    say: &impl Fn(VoiceEvent),
+) -> Result<Vec<(usize, Take)>, String> {
+    let opts = TranscribeOptions { language: language.to_string(), use_gpu };
+    let mut done = Vec::with_capacity(rendered.len());
+    for draft in rendered {
+        let InpaintDraft { para, mut take, part_wave, part_start, part_end, delta } = draft;
+        let id = take.id;
+        say(VoiceEvent::Progress(crate::i18n::trf!("Checking take {id}…", "Çekim {id} kontrol ediliyor…")));
+        let data = audio::to_whisper(&Audio { samples: part_wave, rate: 24_000 });
+        let part_words = transcriber.transcribe(&data, &opts, &mut |_| {}).map_err(|e| e.to_string())?.words;
+        let shifted: Vec<Word> = part_words
+            .iter()
+            .map(|w| Word { start: w.start + part_start, end: w.end + part_start, ..w.clone() })
+            .collect();
+        take.words = take_parts::merge_words(old_words, part_start, part_end, delta, &shifted);
+        done.push((para, take));
+    }
+    Ok(done)
 }
 
 /// How a waited engine job ended.
