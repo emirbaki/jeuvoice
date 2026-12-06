@@ -2632,105 +2632,59 @@ fn run_retakes(
     say: impl Fn(VoiceEvent) + Send + 'static,
 ) {
     let fail = |e: String| say(VoiceEvent::Failed(e));
-    say(VoiceEvent::Progress(crate::i18n::tr!("Preparing the voice model…", "Ses modeli hazırlanıyor…").into()));
-    // The encoder and the main model share the card.
-    if let Err(e) = crate::services::clone_prompt::release() {
+    let builder = TakeBuilder::new(api, transcriber, preset, ref_audio, ref_prompt, language, use_gpu, projects_dir);
+    let progress = |m: &str| say(VoiceEvent::Progress(m.to_string()));
+    if let Err(e) = builder.prepare(&settings, store.as_ref(), &progress) {
         return fail(e);
     }
-    let adapter_dir = match resolved_adapter(&api, &preset, &settings, store.as_ref()) {
+    let audio_dir = match builder.make_audio_dir(&project) {
         Ok(dir) => dir,
         Err(e) => return fail(e),
     };
-    say(VoiceEvent::Progress(crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into()));
-    let load = match api.load(&preset.model.base, adapter_dir.as_deref(), preset.adapter_strength(), "auto") {
-        Ok(job) => job,
-        Err(e) => return fail(e.to_string()),
-    };
-    if wait_job(&api, &load, Duration::from_secs(600)) != JobEnd::Done {
-        return fail(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
-    }
-    let audio_dir = projects_dir.join(&project.name).join(TAKE_PREFIX);
-    if std::fs::create_dir_all(&audio_dir).is_err() {
-        return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
-    }
-    let mut next_id = project.paragraphs.iter().flat_map(|p| p.takes.iter().map(|t| t.id)).max().unwrap_or(0) + 1;
+    let mut next_id = pipeline::next_take_id(&project);
     // Render every take first, then transcribe them all. Whisper and the voice model do not fit
     // on the card together, so a transcription after each take swapped the card twice per take.
-    let mut rendered: Vec<(usize, Take, PathBuf)> = Vec::new();
+    let mut rendered: Vec<Source> = Vec::new();
     for &(para_no, _) in &regions {
         let ov = project.render.overrides.get(&para_no).cloned().unwrap_or_default();
         for _ in 0..count {
             let take_id = next_id;
             next_id += 1;
             let base = ov.seed.unwrap_or_else(|| project.render.base_seed + 1000 * take_id as u64);
-            let mut wire = match serde_json::from_value::<crate::services::engine_api::Preset>(
-                jeuvoice_core::preset::to_engine_json(&preset, None, None),
-            ) {
-                Ok(w) => w,
-                Err(_) => return fail(crate::i18n::tr!("The preset is broken. Make it again in the preset editor.", "Hazır ayar bozuk. Hazır ayar düzenleyicide yeniden oluşturun.").into()),
-            };
-            wire.guidance = ov.guidance.unwrap_or(project.render.guidance);
-            wire.tr_rule = project.render.tr_rule;
-            wire.ref_audio = ref_audio.clone();
-            wire.ref_prompt = ref_prompt.clone();
-            wire.ref_text = preset.ref_text.clone();
-            let req = crate::services::engine_api::RenderRequest {
-                script: project.script.clone(),
-                paragraphs: Some(vec![para_no]),
-                preset: wire,
-                terms: project.terms.clone(),
-                base_seed: base,
-                part_overrides: Default::default(),
-                out_dir: PathBuf::from(
-                    projects_dir.join(&project.name).join(TAKE_PREFIX).join(".parts").to_string_lossy().into_owned(),
-                ),
+            let guidance = ov.guidance.unwrap_or(project.render.guidance);
+            let req = match builder.render_request(&project, Some(vec![para_no]), base, guidance) {
+                Ok(req) => req,
+                Err(e) => return fail(e),
             };
             say(VoiceEvent::Progress(crate::i18n::trf!("Take {take_id}…", "Çekim {take_id}…")));
-            let job = match api.render(&req) {
-                Ok(job) => job,
-                Err(e) => return fail(e.to_string()),
-            };
-            match wait_job(&api, &job, Duration::from_secs(1800)) {
-                JobEnd::Done => {}
-                JobEnd::Cancelled => {
+            let result = match builder.render(&req, &|_| {}, &progress) {
+                Ok(r) => r,
+                Err(Stop::Cancelled) => {
                     if !rendered.is_empty() {
-                        match transcribe_takes(rendered, transcriber.as_ref(), &language, use_gpu, &say) {
+                        match builder.transcribe_all(rendered, &progress) {
                             Ok(done) => say(VoiceEvent::TakesDone { takes: done, stretch: stretch.clone(), full: false }),
                             Err(e) => return fail(e),
                         }
                     }
                     return say(VoiceEvent::Stopped);
                 }
-                JobEnd::Failed => {
+                Err(Stop::Failed(_)) => {
                     return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
                 }
-            }
-            let result = match api.job(&job).ok().and_then(|s| s.render_result()) {
-                Some(r) => r,
-                None => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
             };
             let mut parts: Vec<_> = result.parts.iter().filter(|pt| pt.paragraph == para_no).collect();
             parts.sort_by_key(|pt| pt.index);
             if parts.is_empty() {
                 return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
             }
-            let mut items: Vec<(usize, Vec<f32>)> = Vec::with_capacity(parts.len());
-            for pt in &parts {
-                match read_part(&pt.file) {
-                    Some(wave) => items.push((0, wave)),
-                    None => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
-                }
-            }
-            let samples = join_parts(&items, project.render.pause as f32, project.render.pause as f32, 24_000);
-            let file = format!("p{para_no:02}_t{take_id}.wav");
-            if write_wav_16(&audio_dir.join(&file), &Audio { samples, rate: 24_000 }).is_err() {
-                return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
-            }
-            let path = audio_dir.join(&file);
+            let waves: Vec<Vec<f32>> = match parts.iter().map(|pt| pipeline::part_wave(pt)).collect::<Option<Vec<_>>>() {
+                Some(w) => w,
+                None => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
+            };
             let drafts: Vec<NewPart<'_>> = parts
                 .iter()
-                .zip(&items)
-                .map(|(pt, (_, wave))| NewPart {
+                .zip(&waves)
+                .map(|(pt, wave)| NewPart {
                     index: pt.index,
                     text: pt.text.clone(),
                     language: pt.language.clone(),
@@ -2738,64 +2692,32 @@ fn run_retakes(
                     tokens: pt.tokens_file.clone().map(PathBuf::from),
                 })
                 .collect();
-            if take_parts::save_take(&path, &drafts, project.render.pause, 24_000).is_err() {
-                return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
-            }
-            rendered.push((
-                para_no,
-                Take {
+            let built = match builder.build(&audio_dir, para_no, take_id, &drafts, project.render.pause) {
+                Ok(built) => built,
+                Err(e) => return fail(e),
+            };
+            rendered.push(Source::Take {
+                para: para_no,
+                take: Take {
                     id: take_id,
                     seed: base,
-                    guidance: ov.guidance.unwrap_or(project.render.guidance),
-                    parts: parts
-                        .iter()
-                        .map(|pt| {
-                            jeuvoice_core::project::TakePart {
-                                index: pt.index,
-                                file: pt.file.clone(),
-                                language: pt.language.clone(),
-                                text: pt.text.clone(),
-                                audio_s: pt.audio_s,
-                            }
-                        })
-                        .collect(),
-                    file,
+                    guidance,
+                    parts: pipeline::take_parts_of(&parts),
+                    file: built.file.clone(),
                     words: Vec::new(),
                 },
-                path,
-            ));
+                path: built.path,
+            });
         }
     }
-    let done = match transcribe_takes(rendered, transcriber.as_ref(), &language, use_gpu, &say) {
+    let done = match builder.transcribe_all(rendered, &progress) {
         Ok(done) => done,
         Err(e) => return fail(e),
     };
-    let dir = projects_dir.join(&project.name);
-    if jeuvoice_core::project::save(&project, &dir).is_err() {
-        return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
+    if let Err(e) = builder.finish(&project) {
+        return fail(e);
     }
-    let _ = std::fs::remove_dir_all(dir.join(TAKE_PREFIX).join(".parts"));
     say(VoiceEvent::TakesDone { takes: done, stretch, full: false });
-}
-
-/// Transcribe rendered takes in one pass, so Whisper takes the card once for all of them.
-fn transcribe_takes(
-    rendered: Vec<(usize, Take, PathBuf)>,
-    transcriber: &dyn Transcriber,
-    language: &str,
-    use_gpu: bool,
-    say: &impl Fn(VoiceEvent),
-) -> Result<Vec<(usize, Take)>, String> {
-    let opts = TranscribeOptions { language: language.to_string(), use_gpu };
-    let mut done = Vec::with_capacity(rendered.len());
-    for (para_no, mut take, path) in rendered {
-        let id = take.id;
-        say(VoiceEvent::Progress(crate::i18n::trf!("Checking take {id}…", "Çekim {id} kontrol ediliyor…")));
-        let data = audio::decode(&path).map(|a| audio::to_whisper(&a)).map_err(|e| crate::core_text::audio_error(&e))?;
-        take.words = transcriber.transcribe(&data, &opts, &mut |_| {}).map_err(|e| e.to_string())?.words;
-        done.push((para_no, take));
-    }
-    Ok(done)
 }
 
 /// The inpaint worker: one inpaint job per seed, one rebuilt take each, scored on `word`.

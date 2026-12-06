@@ -170,6 +170,10 @@ impl CallLog {
         self.calls.lock().unwrap().clone()
     }
 
+    fn clear(&self) {
+        self.calls.lock().unwrap().clear();
+    }
+
     /// The index of the first `name` call, or the length when there is none.
     fn first(&self, name: &str) -> usize {
         self.calls().iter().position(|c| *c == name).unwrap_or(usize::MAX)
@@ -627,6 +631,27 @@ fn generate_renders_every_paragraph_before_whisper_runs() {
     rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
     let calls = log.calls();
     assert_eq!(calls.iter().filter(|c| **c == "transcribe").count(), 2, "{calls:?}");
+    assert!(log.last("render") < log.first("transcribe"), "every render runs before the first Whisper call: {calls:?}");
+}
+
+#[test]
+fn retakes_render_every_take_before_whisper_runs() {
+    let log = Arc::new(CallLog::default());
+    let engine = Arc::new(Ordered { inner: FakeEngineApi::new(), log: log.clone() });
+    let mut rig = Rig::with_all(engine, Arc::new(OrderEar { log: log.clone() }));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    let before = rig.rt.state.voice.project.as_ref().unwrap().paragraphs[0].takes.len();
+    log.clear();
+    drag_wave(&mut rig, 0.3, 0.8);
+    rig.tap("voice-retake");
+    rig.until("three takes appear", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == before + 3) && !s.voice.is_busy()
+    });
+    let calls = log.calls();
+    assert_eq!(calls.iter().filter(|c| **c == "render").count(), 3, "{calls:?}");
+    assert_eq!(calls.iter().filter(|c| **c == "transcribe").count(), 3, "{calls:?}");
     assert!(log.last("render") < log.first("transcribe"), "every render runs before the first Whisper call: {calls:?}");
 }
 
