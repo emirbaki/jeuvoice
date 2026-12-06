@@ -1228,6 +1228,12 @@ fn prune_picks(dir: &Path, cap: u64, keep: &[PathBuf]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    use jeuvoice_core::project::TakePart;
+
+    use crate::services::jobs::{JobEnd, wait_job};
+    use crate::voice::state::write_wav_16;
 
     fn word(text: &str, start: f64, end: f64) -> Word {
         Word { text: text.into(), start, end, prob: 1.0 }
