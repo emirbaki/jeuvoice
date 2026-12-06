@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use jeuvoice_gpu::Gpu;
 use jeuvoice_gpu::blas::Blas;
@@ -15,7 +16,7 @@ use crate::TtsError;
 use crate::audio_decode::{decode_wave, post_process};
 use crate::audio_weights::AudioWeights;
 use crate::config::OmniVoiceConfig;
-use crate::decode::{Inpaint, Params, Tokens, decode, decode_inpaint};
+use crate::decode::{Inpaint, Params, Tokens, decode, decode_inpaint, decode_inpaint_timed};
 use crate::duration::{TrLength, estimate_frames_for};
 use crate::parts::{Part, seed_for};
 use crate::prompt_file::ClonePrompt;
@@ -103,6 +104,20 @@ pub struct RenderedPart {
     pub seconds: f64,
 }
 
+/// The stages of one token render, for a benchmark.
+///
+/// The app never reads these: they exist so `examples/bench.rs` can say where a render spent its
+/// time. `decode_s` holds the whole step loop, including the graph capture of a new shape.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TokenStages {
+    /// The duration estimate and the text layout of the request.
+    pub prep_s: f64,
+    /// The decode step loop.
+    pub decode_s: f64,
+    /// The two forward passes of every step, when the caller asked for them.
+    pub steps: crate::decode::StepTimes,
+}
+
 /// A loaded voice: the main model, its text tokenizer and the audio decoder.
 pub struct Voice {
     gpu: Gpu,
@@ -178,10 +193,25 @@ impl Voice {
 
     /// The main model: the text and the prompt in, the `[8, T]` ids out.
     pub fn render_tokens(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize), cancel: Option<&AtomicBool>) -> Result<Tokens> {
+        self.render_tokens_timed(req, progress, cancel, false).map(|(tokens, _)| tokens)
+    }
+
+    /// The main model, with the time of the text prep and of the decode step loop.
+    ///
+    /// `per_step` also fills the two forward passes of every step. A timed decode synchronises
+    /// after each pass, which costs a little, so the app's own render leaves it off.
+    pub fn render_tokens_timed(
+        &self,
+        req: &PartRequest,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+        per_step: bool,
+    ) -> Result<(Tokens, TokenStages)> {
         let (ref_text, prompt_ids, prompt_len) = match req.prompt {
             Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
             None => (None, &[][..], 0),
         };
+        let started = Instant::now();
         // The duration estimate reads the prompt only when the prompt text says something.
         let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
         let frames = estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr);
@@ -197,7 +227,29 @@ impl Voice {
             prompt_len,
             frames,
         )?;
-        decode(&self.weights, &self.cfg, &self.gpu, &self.blas, &layout, prompt_len, frames, &req.params, progress, cancel)
+        let prep_s = started.elapsed().as_secs_f64();
+        let started = Instant::now();
+        let mut steps = crate::decode::StepTimes::default();
+        let tokens = if per_step {
+            decode_inpaint_timed(
+                &self.weights,
+                &self.cfg,
+                &self.gpu,
+                &self.blas,
+                &layout,
+                prompt_len,
+                frames,
+                &req.params,
+                None,
+                progress,
+                cancel,
+                &mut steps,
+            )?
+        } else {
+            decode(&self.weights, &self.cfg, &self.gpu, &self.blas, &layout, prompt_len, frames, &req.params, progress, cancel)?
+        };
+        let decode_s = started.elapsed().as_secs_f64();
+        Ok((tokens, TokenStages { prep_s, decode_s, steps }))
     }
 
     /// The audio decoder and the post-process: the ids in, a finished 24 kHz part out.
@@ -219,6 +271,21 @@ impl Voice {
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&AtomicBool>,
     ) -> Result<PartAudio> {
+        self.render_inpaint_timed(req, progress, cancel, false).map(|(audio, _)| audio)
+    }
+
+    /// [`Self::render_inpaint`] with the stages of the render, for the bench tool.
+    ///
+    /// `per_step` also fills the two forward passes of every step, as
+    /// [`Self::render_tokens_timed`] does.
+    pub fn render_inpaint_timed(
+        &self,
+        req: &InpaintRequest,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+        per_step: bool,
+    ) -> Result<(PartAudio, TokenStages)> {
+        let mut stages = TokenStages::default();
         // A window that covers the whole part is the old path: one post-process on the whole
         // wave keeps the sound the user already accepted.
         let window = req.window.clone().filter(|w| {
@@ -232,8 +299,10 @@ impl Voice {
             && let Some(part) = req.take_samples
             && !part.is_empty()
         {
-            return self.render_inpaint_window(req, window, part, progress, cancel);
+            let audio = self.render_inpaint_window(req, window, part, progress, cancel, per_step, &mut stages)?;
+            return Ok((audio, stages));
         }
+        let started = Instant::now();
         let target = crate::inpaint::build_target(req.known, req.span.clone(), req.new_frames, req.tail)?;
         let codebooks = self.cfg.num_audio_codebook;
         let (ref_text, prompt_ids, prompt_len) = match req.prompt {
@@ -252,20 +321,40 @@ impl Voice {
             prompt_len,
             target.len,
         )?;
+        stages.prep_s = started.elapsed().as_secs_f64();
         let input = Inpaint { known: &target.known, span: target.span.clone() };
-        let tokens = decode_inpaint(
-            &self.weights,
-            &self.cfg,
-            &self.gpu,
-            &self.blas,
-            &layout,
-            prompt_len,
-            target.len,
-            &req.params,
-            Some(&input),
-            progress,
-            cancel,
-        )?;
+        let started = Instant::now();
+        let tokens = if per_step {
+            decode_inpaint_timed(
+                &self.weights,
+                &self.cfg,
+                &self.gpu,
+                &self.blas,
+                &layout,
+                prompt_len,
+                target.len,
+                &req.params,
+                Some(&input),
+                progress,
+                cancel,
+                &mut stages.steps,
+            )?
+        } else {
+            decode_inpaint(
+                &self.weights,
+                &self.cfg,
+                &self.gpu,
+                &self.blas,
+                &layout,
+                prompt_len,
+                target.len,
+                &req.params,
+                Some(&input),
+                progress,
+                cancel,
+            )?
+        };
+        stages.decode_s = started.elapsed().as_secs_f64();
         // The wave of the target, before the post-process, so the tail samples cut cleanly.
         let mut wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
         if target.tail_frames > 0 {
@@ -275,7 +364,7 @@ impl Voice {
         let wave = post_process(&wave, req.prompt.map(|p| p.rms));
         // The tail frames described samples that are no longer in the wave: leave them out.
         let tokens = crate::inpaint::strip_tail(&tokens, target.tail_frames);
-        Ok(PartAudio { wave, tokens: Some(tokens) })
+        Ok((PartAudio { wave, tokens: Some(tokens) }, stages))
     }
 
     /// The short-context path: decode the window around the span and splice it into the part.
@@ -290,7 +379,10 @@ impl Voice {
         part: &[f32],
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&AtomicBool>,
+        per_step: bool,
+        stages: &mut TokenStages,
     ) -> Result<PartAudio> {
+        let started = Instant::now();
         let known = crate::inpaint::slice_tokens(req.known, window.clone())?;
         let span = req.span.start - window.start..req.span.end - window.start;
         let target = crate::inpaint::build_target(&known, span, req.new_frames, req.tail)?;
@@ -311,20 +403,40 @@ impl Voice {
             prompt_len,
             target.len,
         )?;
+        stages.prep_s = started.elapsed().as_secs_f64();
         let input = Inpaint { known: &target.known, span: target.span.clone() };
-        let tokens = decode_inpaint(
-            &self.weights,
-            &self.cfg,
-            &self.gpu,
-            &self.blas,
-            &layout,
-            prompt_len,
-            target.len,
-            &req.params,
-            Some(&input),
-            progress,
-            cancel,
-        )?;
+        let started = Instant::now();
+        let tokens = if per_step {
+            decode_inpaint_timed(
+                &self.weights,
+                &self.cfg,
+                &self.gpu,
+                &self.blas,
+                &layout,
+                prompt_len,
+                target.len,
+                &req.params,
+                Some(&input),
+                progress,
+                cancel,
+                &mut stages.steps,
+            )?
+        } else {
+            decode_inpaint(
+                &self.weights,
+                &self.cfg,
+                &self.gpu,
+                &self.blas,
+                &layout,
+                prompt_len,
+                target.len,
+                &req.params,
+                Some(&input),
+                progress,
+                cancel,
+            )?
+        };
+        stages.decode_s = started.elapsed().as_secs_f64();
         let mut wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
         if target.tail_frames > 0 {
             let cut = crate::silence::silence_samples().min(wave.len());

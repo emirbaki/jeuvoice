@@ -37,6 +37,10 @@ pub struct Params {
     /// 0 means greedy; the engine's product mode uses a top-k filter with a temperature.
     pub class_temperature: f32,
     pub seed: u64,
+    /// The steps that run the guidance: `(start, end)`, half open. Outside the range a step runs
+    /// the conditioned row alone, so it costs half a pass and the unconditioned row is never
+    /// computed. `None` is the app of 2026-12-06: guidance on every step.
+    pub cfg_steps: Option<(usize, usize)>,
 }
 
 impl Default for Params {
@@ -50,7 +54,56 @@ impl Default for Params {
             position_temperature: 0.0,
             class_temperature: 0.0,
             seed: 42,
+            cfg_steps: None,
         }
+    }
+}
+
+impl Params {
+    /// True when step `step` mixes the two rows. A step outside `cfg_steps` runs the conditioned
+    /// row alone: no unconditioned pass, and the guidance scale is 0 for that step.
+    pub fn guides(&self, step: usize) -> bool {
+        self.cfg_steps.is_none_or(|(start, end)| step >= start && step < end)
+    }
+
+    /// The guidance scale of step `step`: the scale on a guided step, 0 on a conditioned-only one.
+    pub fn guidance_at(&self, step: usize) -> f32 {
+        if self.guides(step) { self.guidance } else { 0.0 }
+    }
+}
+
+/// The time of one decode step, split into its two forward passes.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct StepTime {
+    /// The conditioned pass: the whole layout of `seq` positions.
+    pub cond_s: f64,
+    /// The unconditioned pass: the target frames alone. Zero on a conditioned-only step.
+    pub uncond_s: f64,
+    /// True when the step mixed the two rows, so `uncond_s` is a real pass.
+    pub guided: bool,
+}
+
+/// The times of one decode, one row per step, in order. The bench tool reads these to report the
+/// share of a render that goes to the unconditioned pass.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct StepTimes {
+    pub steps: Vec<StepTime>,
+}
+
+impl StepTimes {
+    /// The seconds of every conditioned pass.
+    pub fn cond_s(&self) -> f64 {
+        self.steps.iter().map(|s| s.cond_s).sum()
+    }
+
+    /// The seconds of every unconditioned pass.
+    pub fn uncond_s(&self) -> f64 {
+        self.steps.iter().map(|s| s.uncond_s).sum()
+    }
+
+    /// The seconds of the whole step loop.
+    pub fn total_s(&self) -> f64 {
+        self.cond_s() + self.uncond_s()
     }
 }
 
@@ -376,12 +429,13 @@ pub fn select_positions_with_noise(scores: &[f32], masked: &[bool], temperature:
     pick_positions(&noised, masked, k)
 }
 #[cfg(feature = "cuda-kernels")]
-pub use gpu::{decode, decode_inpaint};
+pub use gpu::{decode, decode_inpaint, decode_inpaint_timed};
 
 #[cfg(feature = "cuda-kernels")]
 mod gpu {
     use super::*;
     use std::sync::atomic::Ordering;
+    use std::time::Instant;
 
     use crate::{Result, TtsError};
     use jeuvoice_gpu::blas::Blas;
@@ -415,7 +469,7 @@ mod gpu {
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<Tokens> {
-        decode_inpaint(w, cfg, gpu, blas, layout, prompt_len, target_len, params, None, progress, cancel)
+        decode_inpaint_impl(w, cfg, gpu, blas, layout, prompt_len, target_len, params, None, progress, cancel, None)
     }
 
     /// Runs the masked decode with an optional inpaint input.
@@ -436,6 +490,46 @@ mod gpu {
         inpaint: Option<&Inpaint<'_>>,
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<Tokens> {
+        decode_inpaint_impl(w, cfg, gpu, blas, layout, prompt_len, target_len, params, inpaint, progress, cancel, None)
+    }
+
+    /// The inpaint decode with the time of every step in `times`.
+    ///
+    /// A timed decode synchronises after each pass, so the time of the conditioned row and of the
+    /// unconditioned row are apart. The tokens are the same as [`decode_inpaint`] gives.
+    #[allow(clippy::too_many_arguments)]
+    pub fn decode_inpaint_timed(
+        w: &OmniVoiceWeights,
+        cfg: &OmniVoiceConfig,
+        gpu: &Gpu,
+        blas: &Blas,
+        layout: &Layout,
+        prompt_len: usize,
+        target_len: usize,
+        params: &Params,
+        inpaint: Option<&Inpaint<'_>>,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+        times: &mut StepTimes,
+    ) -> Result<Tokens> {
+        decode_inpaint_impl(w, cfg, gpu, blas, layout, prompt_len, target_len, params, inpaint, progress, cancel, Some(times))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn decode_inpaint_impl(
+        w: &OmniVoiceWeights,
+        cfg: &OmniVoiceConfig,
+        gpu: &Gpu,
+        blas: &Blas,
+        layout: &Layout,
+        prompt_len: usize,
+        target_len: usize,
+        params: &Params,
+        inpaint: Option<&Inpaint<'_>>,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+        mut times: Option<&mut StepTimes>,
     ) -> Result<Tokens> {
         if params.num_step == 0 {
             return Err(TtsError::Render("the decode needs at least one step".into()));
@@ -546,40 +640,53 @@ mod gpu {
             crate::inputs::check(&ids[..codebooks * seq], &mask[..seq], 1, seq, limits, None)?;
             w.arena.upload(gpu, &w.act.ids.prefix_as(&[codebooks, seq]), &ids[..codebooks * seq])?;
             w.arena.upload(gpu, &w.act.mask.prefix_as(&[1, seq]), &mask[..seq])?;
+            let started = Instant::now();
             cond_graph.launch(gpu).map_err(|e| TtsError::Render(e.to_string()))?;
-
-            // 2. The unconditioned row: the target frames alone, no padding to `seq`. It writes
-            //    rows 0..target_len, so the conditioned target rows at `target..` stay intact.
-            for c in 0..codebooks {
-                ids[c * target_len..(c + 1) * target_len].copy_from_slice(&tokens[c * target_len..(c + 1) * target_len]);
+            // A timed decode waits for the pass, so its time is the pass and not the launch. An
+            // untimed decode keeps the app's path: one sync per step, after both launches.
+            let cond_s = match times.is_some() {
+                true => {
+                    gpu.stream().synchronize().map_err(|e| TtsError::Render(e.to_string()))?;
+                    started.elapsed().as_secs_f64()
+                }
+                false => 0.0,
+            };
+            // A step outside `cfg_steps` runs the conditioned row alone: the guidance scale is 0,
+            // so the unconditioned row cannot change the pick, and the pass is skipped.
+            let guided = params.guides(step);
+            let guidance = params.guidance_at(step);
+            let mut uncond_s = 0.0;
+            if guided {
+                // 2. The unconditioned row: the target frames alone, no padding to `seq`. It writes
+                //    rows 0..target_len, so the conditioned target rows at `target..` stay intact.
+                for c in 0..codebooks {
+                    ids[c * target_len..(c + 1) * target_len].copy_from_slice(&tokens[c * target_len..(c + 1) * target_len]);
+                }
+                mask[..target_len].fill(1);
+                crate::inputs::check(&ids[..codebooks * target_len], &mask[..target_len], 1, target_len, limits, None)?;
+                w.arena.upload(gpu, &w.act.ids.prefix_as(&[codebooks, target_len]), &ids[..codebooks * target_len])?;
+                w.arena.upload(gpu, &w.act.mask.prefix_as(&[1, target_len]), &mask[..target_len])?;
+                let started = Instant::now();
+                uncond_graph.launch(gpu).map_err(|e| TtsError::Render(e.to_string()))?;
+                if times.is_some() {
+                    gpu.stream().synchronize().map_err(|e| TtsError::Render(e.to_string()))?;
+                    uncond_s = started.elapsed().as_secs_f64();
+                }
             }
-            mask[..target_len].fill(1);
-            crate::inputs::check(&ids[..codebooks * target_len], &mask[..target_len], 1, target_len, limits, None)?;
-            w.arena.upload(gpu, &w.act.ids.prefix_as(&[codebooks, target_len]), &ids[..codebooks * target_len])?;
-            w.arena.upload(gpu, &w.act.mask.prefix_as(&[1, target_len]), &mask[..target_len])?;
-            uncond_graph.launch(gpu).map_err(|e| TtsError::Render(e.to_string()))?;
+            if let Some(times) = times.as_deref_mut() {
+                times.steps.push(StepTime { cond_s, uncond_s, guided });
+            }
 
             if let Some((top_arena, tconf, tids, tvals)) = &topk {
                 // Only the top-k ids and values cross the bus. The engine's Philox stream cannot
                 // be reproduced, so the host applies our seeded Gumbel noise to these values.
                 let pairs = codebooks * target_len;
                 let c_plane = w.act.logits.rows_unaligned(target, target_len);
-                let u_plane = w.act.logits.rows_unaligned(uncond_write.0, target_len);
+                // A conditioned-only step has no unconditioned row: `(1 + 0)·c - 0·u` is `c`, so
+                // the conditioned plane stands in for `u` and the scale is 0.
+                let u_plane = if guided { w.act.logits.rows_unaligned(uncond_write.0, target_len) } else { c_plane.clone() };
                 product_topk(
-                    gpu,
-                    &w.arena,
-                    &c_plane,
-                    &u_plane,
-                    top_arena,
-                    tconf,
-                    tids,
-                    tvals,
-                    pairs,
-                    width,
-                    vocab,
-                    codebooks,
-                    mask_id,
-                    params.guidance,
+                    gpu, &w.arena, &c_plane, &u_plane, top_arena, tconf, tids, tvals, pairs, width, vocab, codebooks, mask_id, guidance,
                     top_k,
                 )?;
                 let conf_values = top_arena.download::<f32>(gpu, tconf)?;
@@ -614,22 +721,11 @@ mod gpu {
                 //    logit planes stay on the device, so a step moves 13.4 KiB to the host.
                 let pairs = codebooks * target_len;
                 let c_plane = w.act.logits.rows_unaligned(target, target_len);
-                let u_plane = w.act.logits.rows_unaligned(uncond_write.0, target_len);
+                let u_plane = if guided { w.act.logits.rows_unaligned(uncond_write.0, target_len) } else { c_plane.clone() };
                 let conf = w.act.conf.prefix_as(&[pairs]);
                 let pick = w.act.pick.prefix_as(&[pairs]);
                 jeuvoice_gpu::ops::guide_peak(
-                    gpu,
-                    &w.arena,
-                    &c_plane,
-                    &u_plane,
-                    &conf,
-                    &pick,
-                    pairs,
-                    width,
-                    vocab,
-                    codebooks,
-                    mask_id,
-                    params.guidance,
+                    gpu, &w.arena, &c_plane, &u_plane, &conf, &pick, pairs, width, vocab, codebooks, mask_id, guidance,
                 )?;
                 let conf_values: Vec<f32> = w.arena.download::<f32>(gpu, &conf)?;
                 let pick_values: Vec<i32> = w.arena.download::<i32>(gpu, &pick)?;
@@ -737,6 +833,50 @@ mod tests {
             let frame = flat % target_len;
             assert!(span.contains(&frame), "frame {frame} is outside the span");
         }
+    }
+
+    #[test]
+    fn the_guidance_schedule_defaults_to_every_step() {
+        // Today's engine guides on every step. A default decode must keep that.
+        let params = Params { num_step: 32, guidance: 2.5, ..Params::default() };
+        assert_eq!(params.cfg_steps, None);
+        for step in 0..params.num_step {
+            assert!(params.guides(step), "step {step}");
+            assert_eq!(params.guidance_at(step), 2.5, "step {step}");
+        }
+        // `None` has no end, so even a step index that never runs is guided.
+        assert!(params.guides(params.num_step));
+    }
+
+    #[test]
+    fn the_cfg_range_guides_only_its_steps() {
+        let params = Params { num_step: 32, guidance: 2.5, cfg_steps: Some((4, 24)), ..Params::default() };
+        let guided: Vec<usize> = (0..32).filter(|&s| params.guides(s)).collect();
+        assert_eq!(guided, (4..24).collect::<Vec<_>>());
+        assert_eq!(params.guidance_at(3), 0.0, "a step before the range runs the conditioned row alone");
+        assert_eq!(params.guidance_at(4), 2.5, "the range starts at its first step");
+        assert_eq!(params.guidance_at(23), 2.5, "the range ends before its end step");
+        assert_eq!(params.guidance_at(24), 0.0);
+        // The whole range is today's behavior.
+        let today = Params { num_step: 32, guidance: 2.5, ..Params::default() };
+        let full = Params { cfg_steps: Some((0, 32)), ..today };
+        for step in 0..32 {
+            assert_eq!(full.guidance_at(step), today.guidance_at(step), "step {step}");
+            assert_eq!(full.guides(step), today.guides(step), "step {step}");
+        }
+    }
+
+    #[test]
+    fn the_step_times_add_up() {
+        let times = StepTimes {
+            steps: vec![StepTime { cond_s: 0.5, uncond_s: 0.2, guided: true }, StepTime { cond_s: 0.4, uncond_s: 0.0, guided: false }],
+        };
+        assert!((times.cond_s() - 0.9).abs() < 1e-12);
+        assert!((times.uncond_s() - 0.2).abs() < 1e-12);
+        assert!((times.total_s() - 1.1).abs() < 1e-12);
+        // A conditioned-only step spent nothing on the unconditioned row.
+        assert_eq!(times.steps[1].uncond_s, 0.0);
+        assert!(!times.steps[1].guided);
     }
 
     #[test]

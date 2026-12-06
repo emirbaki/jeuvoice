@@ -145,6 +145,7 @@ fn app_params(position_temperature: f32) -> Params {
         position_temperature,
         class_temperature: 0.0,
         seed: SEED,
+        cfg_steps: None,
     }
 }
 
