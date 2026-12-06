@@ -2571,7 +2571,9 @@ fn run_retakes(
         return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
     }
     let mut next_id = project.paragraphs.iter().flat_map(|p| p.takes.iter().map(|t| t.id)).max().unwrap_or(0) + 1;
-    let mut done: Vec<(usize, Take)> = Vec::new();
+    // Render every take first, then transcribe them all. Whisper and the voice model do not fit
+    // on the card together, so a transcription after each take swapped the card twice per take.
+    let mut rendered: Vec<(usize, Take, PathBuf)> = Vec::new();
     for &(para_no, _) in &regions {
         let ov = project.render.overrides.get(&para_no).cloned().unwrap_or_default();
         for _ in 0..count {
@@ -2608,8 +2610,11 @@ fn run_retakes(
             match wait_job(&api, &job, Duration::from_secs(1800)) {
                 JobEnd::Done => {}
                 JobEnd::Cancelled => {
-                    if !done.is_empty() {
-                        say(VoiceEvent::TakesDone { takes: done, stretch: stretch.clone(), full: false });
+                    if !rendered.is_empty() {
+                        match transcribe_takes(rendered, transcriber.as_ref(), &language, use_gpu, &say) {
+                            Ok(done) => say(VoiceEvent::TakesDone { takes: done, stretch: stretch.clone(), full: false }),
+                            Err(e) => return fail(e),
+                        }
                     }
                     return say(VoiceEvent::Stopped);
                 }
@@ -2653,16 +2658,7 @@ fn run_retakes(
             if take_parts::save_take(&path, &drafts, project.render.pause, 24_000).is_err() {
                 return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
             }
-            let data = match audio::decode(&path) {
-                Ok(a) => audio::to_whisper(&a),
-                Err(e) => return fail(crate::core_text::audio_error(&e)),
-            };
-            let opts = TranscribeOptions { language: language.clone(), use_gpu };
-            let words = match transcriber.transcribe(&data, &opts, &mut |_| {}) {
-                Ok(t) => t.words,
-                Err(e) => return fail(e.to_string()),
-            };
-            done.push((
+            rendered.push((
                 para_no,
                 Take {
                     id: take_id,
@@ -2681,17 +2677,42 @@ fn run_retakes(
                         })
                         .collect(),
                     file,
-                    words,
+                    words: Vec::new(),
                 },
+                path,
             ));
         }
     }
+    let done = match transcribe_takes(rendered, transcriber.as_ref(), &language, use_gpu, &say) {
+        Ok(done) => done,
+        Err(e) => return fail(e),
+    };
     let dir = projects_dir.join(&project.name);
     if jeuvoice_core::project::save(&project, &dir).is_err() {
         return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
     }
     let _ = std::fs::remove_dir_all(dir.join(TAKE_PREFIX).join(".parts"));
     say(VoiceEvent::TakesDone { takes: done, stretch, full: false });
+}
+
+/// Transcribe rendered takes in one pass, so Whisper takes the card once for all of them.
+fn transcribe_takes(
+    rendered: Vec<(usize, Take, PathBuf)>,
+    transcriber: &dyn Transcriber,
+    language: &str,
+    use_gpu: bool,
+    say: &impl Fn(VoiceEvent),
+) -> Result<Vec<(usize, Take)>, String> {
+    let opts = TranscribeOptions { language: language.to_string(), use_gpu };
+    let mut done = Vec::with_capacity(rendered.len());
+    for (para_no, mut take, path) in rendered {
+        let id = take.id;
+        say(VoiceEvent::Progress(crate::i18n::trf!("Checking take {id}…", "Çekim {id} kontrol ediliyor…")));
+        let data = audio::decode(&path).map(|a| audio::to_whisper(&a)).map_err(|e| crate::core_text::audio_error(&e))?;
+        take.words = transcriber.transcribe(&data, &opts, &mut |_| {}).map_err(|e| e.to_string())?.words;
+        done.push((para_no, take));
+    }
+    Ok(done)
 }
 
 /// The inpaint worker: one inpaint job per seed, one rebuilt take each, scored on `word`.
