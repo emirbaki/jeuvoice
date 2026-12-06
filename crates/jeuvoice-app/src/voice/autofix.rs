@@ -3,15 +3,16 @@
 //!
 //! The loop has two phases so the 4 GB card holds one model at a time:
 //!
-//! 1. The voice model loads once. Every flagged word gets two inpaint candidates with different
-//!    seeds. The candidate audio stays in memory, and the voice model is not touched.
+//! 1. The voice model loads once. Every flagged word gets three inpaint candidates with
+//!    different seeds. The candidate audio stays in memory, and the voice model is not touched.
 //! 2. The voice model is freed. Whisper runs on a short window around each candidate word to
 //!    check the text. The detector then scores the candidate word, and the best candidate that
 //!    passes the keep rule replaces its part. Every changed paragraph is transcribed once for
 //!    the new word times.
 //!
-//! The keep rule is `jeuvoice_core::burst::keep_candidate`: the word text must match, and the
-//! probability must fall under the threshold or by at least 0.15.
+//! The picker ranks the candidates by the word's mel band-0 max, lowest first. The automatic
+//! rule is `jeuvoice_core::burst::keep_band`: the word text must match, the band-0 max must be
+//! the lowest of the candidates, and it must sit at least 3 dB under the original word.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,13 +21,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use jeuvoice_core::audio::{self, Audio};
-use jeuvoice_core::burst::{BurstDetector, TakeFeatures, WordScore, keep_strong};
+use jeuvoice_core::burst::{BurstDetector, MEL_BAND0_MAX, TakeFeatures, WordScore, keep_band};
 use jeuvoice_core::project::{Project, Take, TakePart};
 use jeuvoice_core::transcript::Word;
 use jeuvoice_omnivoice::inpaint::{CONTEXT_S, PAD_S, TimedWord, context_window, pick_span, take_frames};
 use jeuvoice_omnivoice::join::join_parts;
 use jeuvoice_omnivoice::token_file;
 use jeuvoice_whisper::{TranscribeOptions, Transcriber};
+use serde::Serialize;
 
 use crate::services::engine_api::{EngineApi, JobId};
 use crate::voice::state::{JobEnd, read_part, resolved_adapter, wait_job, write_wav_16};
@@ -148,6 +150,19 @@ pub enum AutofixEvent {
     Failed(String),
 }
 
+/// One scored candidate take of a picker word.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickCandidate {
+    pub take: u32,
+    pub prob: f32,
+    /// The word's mel band-0 maximum in dB: the picker rank.
+    pub band0: f32,
+    /// The inpaint seed that made this take.
+    pub seed: u64,
+    /// The 129 v1 features of the candidate word, for the training log.
+    pub features: Vec<f32>,
+}
+
 /// The candidate takes of one flagged word, for the burst picker.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BurstPick {
@@ -157,25 +172,48 @@ pub struct BurstPick {
     pub word: String,
     pub occurrence: usize,
     pub old_p: f32,
-    /// The take id and its burst probability, in the order the takes are listed.
-    pub scores: Vec<(u32, f32)>,
+    /// The original word's band-0 max, the bar of the automatic rule.
+    pub old_band0: f32,
+    /// The 129 v1 features of the original word, for the training log.
+    pub old_features: Vec<f32>,
+    /// The takes in the order the loop scored them.
+    pub candidates: Vec<PickCandidate>,
     /// The take that was in use before the run.
     pub before_take: u32,
     pub before_words: Vec<Word>,
 }
 
+/// The picker rank of a candidate: the word's band-0 max, lowest first. The probability breaks
+/// a tie, so the order is total.
+pub fn rank_key(c: &PickCandidate) -> (f32, f32) {
+    (c.band0, c.prob)
+}
+
+/// The picker order: the lowest band-0 max first.
+pub fn rank_cmp(a: &PickCandidate, b: &PickCandidate) -> std::cmp::Ordering {
+    let (ab, ap) = rank_key(a);
+    let (bb, bp) = rank_key(b);
+    ab.total_cmp(&bb).then(ap.total_cmp(&bp))
+}
+
 impl BurstPick {
-    /// The take with the lowest burst probability.
+    /// The take with the lowest band-0 max.
     pub fn best(&self) -> Option<u32> {
-        self.scores
-            .iter()
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|&(id, _)| id)
+        self.candidates.iter().min_by(|a, b| rank_cmp(a, b)).map(|c| c.take)
     }
 
     /// The score of `take`, or `None` when the take is not in this pick.
     pub fn score(&self, take: u32) -> Option<f32> {
-        self.scores.iter().find(|&&(id, _)| id == take).map(|&(_, p)| p)
+        self.candidate(take).map(|c| c.prob)
+    }
+
+    /// The band-0 max of `take`, or `None` when the take is not in this pick.
+    pub fn band0(&self, take: u32) -> Option<f32> {
+        self.candidate(take).map(|c| c.band0)
+    }
+
+    pub fn candidate(&self, take: u32) -> Option<&PickCandidate> {
+        self.candidates.iter().find(|c| c.take == take)
     }
 }
 
@@ -299,6 +337,15 @@ pub fn run(
             Err(e) => return fail(e),
         };
         let old_p = work.features_score(local, &detector);
+        let old_score = WordScore {
+            text: target.word.clone(),
+            start: work.words[local].start,
+            end: work.words[local].end,
+            index: local,
+            total: work.words.len(),
+        };
+        let old_features = detector.features(&work.features, &old_score);
+        let old_band0 = old_features.get(MEL_BAND0_MAX).copied().unwrap_or(0.0);
         let mut candidates = Vec::new();
         let mut cancelled = false;
         for seed in seeds {
@@ -356,6 +403,7 @@ pub fn run(
                 part_samples,
                 tokens,
                 old_p,
+                seed,
                 window_start: (work.words[local].start - GUARD_PAD_S).max(0.0),
                 window_dur: work.words[local].end - work.words[local].start + 2.0 * GUARD_PAD_S,
                 guard16: Vec::new(),
@@ -382,12 +430,21 @@ pub fn run(
         } else {
             stats.whole += candidates.len();
         }
-        planned.push(Planned { para: target.para, local, word: target.word.clone(), occurrence: target.occurrence, candidates });
+        planned.push(Planned {
+            para: target.para,
+            local,
+            word: target.word.clone(),
+            occurrence: target.occurrence,
+            old_features,
+            old_band0,
+            candidates,
+        });
     }
 
     // Phase 2: free the voice. Whisper gives the word time in each candidate, the detector
-    // scores it, and the automatic mode keeps the best candidate that passes the strong rule.
-    // A picker run keeps every candidate as a take, scored, for the user.
+    // scores it, and the automatic mode keeps the candidate with the lowest band-0 max when it
+    // also sits 3 dB under the original word. A picker run keeps every candidate as a take,
+    // scored, for the user.
     let mut chosen: Vec<Chosen> = Vec::new();
     let mut picks: Vec<BurstPick> = Vec::new();
     if !stopped {
@@ -404,8 +461,9 @@ pub fn run(
                 "Checking {shown} of {total}: {word}…",
                 "{shown}/{total} denetleniyor: {word}…"
             )));
-            let mut best: Option<Chosen> = None;
-            let mut scores: Vec<(u32, f32)> = Vec::new();
+            let mut best: Option<(Chosen, f32)> = None;
+            let mut lowest = f32::INFINITY;
+            let mut candidates: Vec<PickCandidate> = Vec::new();
             for cand in &planned_word.candidates {
                 let opts = TranscribeOptions { language: language.clone(), use_gpu };
                 let heard = transcriber.transcribe(&cand.guard16, &opts, &mut |_| {}).ok();
@@ -428,20 +486,23 @@ pub fn run(
                     index: planned_word.local,
                     total: work.words.len(),
                 };
-                let features = detector.prepare(&cand.candidate16);
-                let mut new_p = detector.probability(&features, &score);
+                let take = detector.prepare(&cand.candidate16);
+                let features = detector.features(&take, &score);
+                let band0 = features.get(MEL_BAND0_MAX).copied().unwrap_or(f32::INFINITY);
+                let mut new_p = detector.probability_of(&features);
                 if heard_word.is_none() {
                     // A word that Whisper did not hear in the candidate is the worst take.
                     new_p = 1.0;
                 }
+                lowest = lowest.min(band0);
                 if pick {
                     let words = candidate_words(work, cand, planned_word.local, (start, end), heard_word.is_some());
                     if let Some(id) = save_pick_take(&mut project, &audio_dir, work, cand, words, pause) {
-                        scores.push((id, new_p));
+                        candidates.push(PickCandidate { take: id, prob: new_p, band0, seed: cand.seed, features });
                     }
                     continue;
                 }
-                if heard_word.is_some() && keep_strong(cand.old_p, new_p, detector.threshold(), true) {
+                if heard_word.is_some() {
                     let chosen_word = Chosen {
                         para: planned_word.para,
                         local: planned_word.local,
@@ -456,24 +517,27 @@ pub fn run(
                         old_p: cand.old_p,
                         new_p,
                     };
-                    if best.as_ref().is_none_or(|b| new_p < b.new_p) {
-                        best = Some(chosen_word);
+                    if best.as_ref().is_none_or(|&(_, b)| band0 < b) {
+                        best = Some((chosen_word, band0));
                     }
                 }
             }
-            if pick && !scores.is_empty() {
+            if pick && !candidates.is_empty() {
                 picks.push(BurstPick {
                     para: planned_word.para,
                     local: planned_word.local,
                     word: planned_word.word.clone(),
                     occurrence: planned_word.occurrence,
                     old_p: planned_word.candidates.first().map(|c| c.old_p).unwrap_or(1.0),
-                    scores,
+                    old_band0: planned_word.old_band0,
+                    old_features: planned_word.old_features.clone(),
+                    candidates,
                     before_take: work.take_id,
                     before_words: work.words.clone(),
                 });
-            }
-            if let Some(best) = best {
+            } else if let Some((best, band0)) = best
+                && keep_band(planned_word.old_band0, band0, band0 <= lowest, true)
+            {
                 chosen.push(best);
             }
         }
@@ -647,6 +711,7 @@ struct Candidate {
     part_samples: Vec<f32>,
     tokens: Option<PathBuf>,
     old_p: f32,
+    seed: u64,
     window_start: f64,
     window_dur: f64,
     guard16: Vec<f32>,
@@ -658,6 +723,8 @@ struct Planned {
     local: usize,
     word: String,
     occurrence: usize,
+    old_features: Vec<f32>,
+    old_band0: f32,
     candidates: Vec<Candidate>,
 }
 
@@ -1003,12 +1070,325 @@ fn para_word_at(project: &Project, mut i: usize) -> Option<(usize, usize)> {
     None
 }
 
+/// One picker decision, for the training log.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PickChoice {
+    /// The user kept the original word.
+    Skip,
+    /// The user used this candidate take.
+    Take(u32),
+}
+
+/// The pad of a training clip around the word: 0.3 s on each side.
+const PICK_PAD_S: f64 = 0.3;
+/// The training clips folder stays under this size; the oldest files go first.
+const PICKS_CAP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// One line of `burst_picks.jsonl`.
+#[derive(Serialize)]
+struct PickLine {
+    /// Seconds since the Unix epoch.
+    time: f64,
+    /// The project name, the project id of this app.
+    project: String,
+    word: String,
+    /// The word index in the joined timeline.
+    word_index: usize,
+    para: usize,
+    local: usize,
+    /// A candidate take id as text, or "skip" / "original".
+    chosen: String,
+    original: PickWord,
+    candidates: Vec<PickWord>,
+}
+
+/// One word of a pick: the candidate or the original.
+#[derive(Serialize)]
+struct PickWord {
+    /// A take id as text, or "original".
+    take: String,
+    /// The 129 v1 detector features.
+    features: Vec<f32>,
+    /// The v1 burst probability.
+    prob: f32,
+    /// The mel band-0 maximum in dB.
+    band0_max: f32,
+    seed: u64,
+    /// The copied 16 kHz word clip.
+    audio: String,
+}
+
+/// Write one picker decision to `<root>/burst_picks.jsonl` and copy the word clips into
+/// `<root>/burst_picks/`. A failure is a log line, never a dialog: the pick already happened.
+pub fn log_pick(root: &Path, project: &Project, projects_dir: &Path, pick: &BurstPick, chosen: PickChoice) {
+    if let Err(e) = log_pick_to(root, project, projects_dir, pick, chosen) {
+        eprintln!("the burst pick log line is not written: {e}");
+    }
+}
+
+/// The blocking form of [`log_pick`], for tests and the press path.
+pub fn log_pick_to(
+    root: &Path,
+    project: &Project,
+    projects_dir: &Path,
+    pick: &BurstPick,
+    chosen: PickChoice,
+) -> Result<PathBuf, String> {
+    let dir = root.join("burst_picks");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    let millis = (time * 1000.0) as u64;
+    let audio_dir = projects_dir.join(&project.name).join("audio");
+    let para = project
+        .paragraphs
+        .iter()
+        .find(|p| p.index == pick.para)
+        .ok_or_else(|| "the pick paragraph is not in the project".to_string())?;
+    let base = para.takes.iter().find(|t| t.id == pick.before_take);
+    let chosen = match chosen {
+        PickChoice::Skip => "skip".to_string(),
+        PickChoice::Take(id) if id == pick.before_take => "original".to_string(),
+        PickChoice::Take(id) => id.to_string(),
+    };
+    let mut keep: Vec<PathBuf> = Vec::new();
+    let base_file = base.map(|t| audio_dir.join(&t.file));
+    let base_word = pick.before_words.get(pick.local);
+    let original = clip_record(
+        &dir,
+        &format!("{millis}_{}_{}_original.wav", pick.para, pick.local),
+        base_file.as_deref(),
+        base_word,
+        pick.old_features.clone(),
+        pick.old_p,
+        pick.old_band0,
+        base.map(|t| t.seed).unwrap_or(0),
+        "original",
+        &mut keep,
+    );
+    let mut candidates = Vec::with_capacity(pick.candidates.len());
+    for cand in &pick.candidates {
+        let take = para.takes.iter().find(|t| t.id == cand.take);
+        let words = take.filter(|t| !t.words.is_empty()).map(|t| t.words.as_slice()).unwrap_or(&pick.before_words);
+        candidates.push(clip_record(
+            &dir,
+            &format!("{millis}_{}_{}_t{}.wav", pick.para, pick.local, cand.take),
+            take.map(|t| audio_dir.join(&t.file)).as_deref(),
+            words.get(pick.local),
+            cand.features.clone(),
+            cand.prob,
+            cand.band0,
+            cand.seed,
+            &cand.take.to_string(),
+            &mut keep,
+        ));
+    }
+    let line = PickLine {
+        time,
+        project: project.name.clone(),
+        word: pick.word.clone(),
+        word_index: timeline_word_index(project, pick.para, pick.local).unwrap_or(pick.local),
+        para: pick.para,
+        local: pick.local,
+        chosen,
+        original,
+        candidates,
+    };
+    let text = serde_json::to_string(&line).map_err(|e| e.to_string())?;
+    let log = root.join("burst_picks.jsonl");
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(&log).map_err(|e| e.to_string())?;
+    writeln!(file, "{text}").map_err(|e| e.to_string())?;
+    prune_picks(&dir, PICKS_CAP_BYTES, &keep);
+    Ok(log)
+}
+
+/// The word index in the joined timeline of a paragraph word.
+fn timeline_word_index(project: &Project, para: usize, local: usize) -> Option<usize> {
+    let mut index = 0;
+    for p in &project.paragraphs {
+        if p.index == para {
+            return Some(index + local.min(p.words.len().saturating_sub(1)));
+        }
+        index += p.words.len();
+    }
+    None
+}
+
+/// One pick word record with its 16 kHz clip: the word span plus 0.3 s on each side.
+#[allow(clippy::too_many_arguments)]
+fn clip_record(
+    dir: &Path,
+    name: &str,
+    take_file: Option<&Path>,
+    word: Option<&Word>,
+    features: Vec<f32>,
+    prob: f32,
+    band0: f32,
+    seed: u64,
+    take: &str,
+    keep: &mut Vec<PathBuf>,
+) -> PickWord {
+    let audio = take_file
+        .zip(word)
+        .and_then(|(file, word)| Some((audio::to_whisper(&audio::decode(file).ok()?), word)))
+        .and_then(|(samples, word)| {
+            let a = ((word.start - PICK_PAD_S).max(0.0) * 16000.0) as usize;
+            let b = (((word.end + PICK_PAD_S).max(0.0)) * 16000.0) as usize;
+            let a = a.min(samples.len().saturating_sub(1));
+            let b = b.min(samples.len()).max((a + 1).min(samples.len()));
+            let clip = Audio { samples: samples.get(a..b)?.to_vec(), rate: 16000 };
+            let path = dir.join(name);
+            crate::voice::state::write_wav_16(&path, &clip).ok()?;
+            Some(path)
+        });
+    if let Some(path) = &audio {
+        keep.push(path.clone());
+    }
+    PickWord {
+        take: take.to_string(),
+        features,
+        prob,
+        band0_max: band0,
+        seed,
+        audio: audio.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
+    }
+}
+
+/// Delete the oldest clips until the folder fits the cap. The clips of this pick stay.
+fn prune_picks(dir: &Path, cap: u64, keep: &[PathBuf]) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else { continue };
+        if !meta.is_file() {
+            continue;
+        }
+        total += meta.len();
+        files.push((meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len(), path));
+    }
+    if total <= cap {
+        return;
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    for (_, size, path) in files {
+        if total <= cap {
+            break;
+        }
+        if keep.contains(&path) {
+            continue;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(size);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn word(text: &str, start: f64, end: f64) -> Word {
         Word { text: text.into(), start, end, prob: 1.0 }
+    }
+
+    fn take(id: u32, file: &str, seed: u64, words: Vec<Word>) -> Take {
+        Take { id, seed, guidance: 2.5, parts: vec![], file: file.into(), words }
+    }
+
+    #[test]
+    fn the_picker_ranks_the_lowest_band0_first() {
+        let candidate = |take, band0, prob| PickCandidate { take, prob, band0, seed: 101, features: Vec::new() };
+        let mut list = vec![candidate(2, -6.0, 0.9), candidate(3, -9.0, 0.8), candidate(4, -7.0, 0.2)];
+        list.sort_by(rank_cmp);
+        assert_eq!(list.iter().map(|c| c.take).collect::<Vec<_>>(), vec![3, 4, 2], "the lowest band 0 first");
+        assert_eq!(rank_key(&list[0]), (-9.0, 0.8));
+    }
+
+    #[test]
+    fn the_pick_log_line_has_every_field_and_a_16k_clip() {
+        let tmp = tempfile::tempdir().unwrap();
+        let projects = tmp.path().join("projects");
+        let audio_dir = projects.join("p").join("audio");
+        std::fs::create_dir_all(&audio_dir).unwrap();
+        for (name, level) in [("p00_t1.wav", 0.02f32), ("p00_t2.wav", 0.01)] {
+            crate::voice::state::write_wav_16(&audio_dir.join(name), &Audio { samples: vec![level; 48_000], rate: RATE }).unwrap();
+        }
+        let words = vec![word("bir", 0.5, 1.0)];
+        let project = Project {
+            version: 1,
+            name: "p".into(),
+            script: "bir".into(),
+            preset: String::new(),
+            terms: Default::default(),
+            render: Default::default(),
+            paragraphs: vec![jeuvoice_core::project::Paragraph {
+                index: 0,
+                text: "bir".into(),
+                takes: vec![take(1, "p00_t1.wav", 7, words.clone()), take(2, "p00_t2.wav", 1, words.clone())],
+                base_take: 0,
+                splices: vec![],
+                words: words.clone(),
+            }],
+        };
+        let mut features = vec![0.0f32; 129];
+        features[MEL_BAND0_MAX] = -9.0;
+        let mut old_features = vec![0.0f32; 129];
+        old_features[MEL_BAND0_MAX] = -5.0;
+        let pick = BurstPick {
+            para: 0,
+            local: 0,
+            word: "bir".into(),
+            occurrence: 0,
+            old_p: 0.9,
+            old_band0: -5.0,
+            old_features,
+            candidates: vec![PickCandidate { take: 2, prob: 0.3, band0: -9.0, seed: 101, features }],
+            before_take: 1,
+            before_words: words,
+        };
+        let log = log_pick_to(tmp.path(), &project, &projects, &pick, PickChoice::Take(2)).unwrap();
+        let first = std::fs::read_to_string(&log).unwrap();
+        let v: serde_json::Value = serde_json::from_str(first.lines().next().unwrap()).unwrap();
+        assert!(v["time"].as_f64().unwrap() > 0.0, "the pick has a time");
+        assert_eq!(v["project"], "p");
+        assert_eq!(v["word"], "bir");
+        assert_eq!(v["word_index"], 0);
+        assert_eq!(v["chosen"], "2");
+        assert_eq!(v["original"]["take"], "original");
+        assert_eq!(v["original"]["band0_max"], -5.0);
+        assert_eq!(v["original"]["seed"], 7);
+        assert_eq!(v["original"]["features"].as_array().unwrap().len(), 129);
+        assert_eq!(v["candidates"][0]["take"], "2");
+        assert_eq!(v["candidates"][0]["seed"], 101);
+        assert_eq!(v["candidates"][0]["features"].as_array().unwrap().len(), 129);
+        let clip = v["candidates"][0]["audio"].as_str().expect("the clip path");
+        let reader = hound::WavReader::open(clip).unwrap();
+        assert_eq!(reader.spec().sample_rate, 16_000);
+        let secs = f64::from(reader.len()) / 16_000.0;
+        assert!((secs - 1.1).abs() < 0.05, "the word span plus 0.3 s on each side: {secs}");
+        // A skip is a second line in the same file, and the old word is the original take.
+        log_pick_to(tmp.path(), &project, &projects, &pick, PickChoice::Skip).unwrap();
+        let second = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(second.lines().count(), 2);
+        let v: serde_json::Value = serde_json::from_str(second.lines().nth(1).unwrap()).unwrap();
+        assert_eq!(v["chosen"], "skip");
+    }
+
+    #[test]
+    fn the_pick_folder_drops_the_oldest_files_over_the_cap() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        std::fs::write(dir.join("old.wav"), vec![0u8; 1000]).unwrap();
+        std::fs::write(dir.join("new.wav"), vec![0u8; 1000]).unwrap();
+        let keep = vec![dir.join("new.wav")];
+        prune_picks(dir, 1000, &keep);
+        assert!(!dir.join("old.wav").exists(), "the old file goes at the cap");
+        assert!(dir.join("new.wav").exists(), "the clip of this pick stays");
     }
 
     #[test]

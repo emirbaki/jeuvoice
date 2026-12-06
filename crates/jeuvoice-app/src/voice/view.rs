@@ -242,8 +242,8 @@ fn takes_list(s: &App) -> El {
         .filter(|p| takes.first().is_some_and(|&(para, _)| p.para == para))
         .cloned();
     if let Some(p) = &burst {
-        takes.sort_by(|a, b| match (p.score(a.1), p.score(b.1)) {
-            (Some(x), Some(y)) => x.total_cmp(&y),
+        takes.sort_by(|a, b| match (p.candidate(a.1), p.candidate(b.1)) {
+            (Some(x), Some(y)) => crate::voice::autofix::rank_cmp(x, y),
             (Some(_), None) => std::cmp::Ordering::Less,
             (None, Some(_)) => std::cmp::Ordering::Greater,
             (None, None) => std::cmp::Ordering::Equal,
@@ -294,10 +294,10 @@ fn takes_list(s: &App) -> El {
                 voice.play_take(transcribe.player_mut(), para, id)
             })
             .child(text(trf!("▶ Take {id}", "▶ Çekim {id}")).font(type_::BODY).color(t.text).grow(1.0).min_w(0.0));
-        if let Some(p) = burst.as_ref().and_then(|p| p.score(id).map(|s| (p, s))) {
-            let score = p.1;
-            let best = p.0.best() == Some(id);
-            let value = trf!("burst {score:.2}", "patlama {score:.2}");
+        if let Some((p, c)) = burst.as_ref().and_then(|p| p.candidate(id).map(|c| (p, c))) {
+            let best = p.best() == Some(id);
+            let (score, band) = (c.prob, c.band0);
+            let value = trf!("burst {score:.2} · {band:.1} dB", "patlama {score:.2} · {band:.1} dB");
             row = row.child(
                 text(if best { format!("★ {value}") } else { value })
                     .key(format!("take-score-{id}"))
@@ -654,6 +654,7 @@ fn advanced_block(s: &App) -> El {
         ))
         .child(tr_rule_switch(s.voice.adv_tr_rule))
         .child(auto_fix_switch(s.settings.voice_auto_fix))
+        .child(picks_switch(s.settings.burst_save_picks))
         .child(adv_text(s, "voice-en", tr!("English terms (,)", "İngilizce terimler (,)"), |s| &s.voice.adv_en, |s| &mut s.voice.adv_en))
         .child(adv_text(s, "voice-quote", tr!("Quote terms (,)", "Tırnaklı terimler (,)"), |s| &s.voice.adv_quote, |s| &mut s.voice.adv_quote))
         .child(adv_text(s, "voice-respell", tr!("Respell OLD=NEW (,)", "Okunuş ESKİ=YENİ (,)"), |s| &s.voice.adv_respell, |s| &mut s.voice.adv_respell))
@@ -782,9 +783,15 @@ fn burst_pick_panel(s: &App, pick: &crate::voice::autofix::BurstPick, n: usize, 
         "Patlama {n}/{count}: {word} ({old:.2} → {best:.2}). Bir çekim seçin."
     );
     let mut plays = row().w_full().gap(space::S2).flex_wrap();
-    for &(id, p) in &pick.scores {
+    let mut ranked: Vec<&crate::voice::autofix::PickCandidate> = pick.candidates.iter().collect();
+    ranked.sort_by(|a, b| crate::voice::autofix::rank_cmp(a, b));
+    for c in ranked {
         let para = pick.para;
-        let label = trf!("▶ take {id} · {p:.2}", "▶ çekim {id} · {p:.2}");
+        let (id, p, b) = (c.take, c.prob, c.band0);
+        let label = trf!(
+            "▶ take {id} · p {p:.2} · {b:.1} dB",
+            "▶ çekim {id} · p {p:.2} · {b:.1} dB"
+        );
         plays = plays.child(button(&format!("voice-burst-play-{id}"), &label, true, move |s, _| {
             let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
             voice.play_take(transcribe.player_mut(), para, id)
@@ -927,6 +934,35 @@ fn auto_fix_switch(on: bool) -> El {
         .gap(space::S2)
         .child(track.cursor(rune::Cursor::Pointer).on_press(move |s: &mut App| s.set_voice_auto_fix(!on)).child(knob))
         .child(text(tr!("Fix bursts after render", "Render sonrası otomatik düzelt")).key("voice-auto-fix-label").font(type_::LABEL).color(t.text_secondary))
+}
+
+/// The "Save my picks for training" switch. On by default and saved with the settings.
+fn picks_switch(on: bool) -> El {
+    let t = crate::style::theme();
+    let knob = el().w(18.0).h(18.0).radius(9.0).fill(t.text);
+    let track = el()
+        .key("voice-save-picks")
+        .role("switch")
+        .checked(on)
+        .label(tr!("Save my picks for training", "Seçimlerimi eğitim için kaydet"))
+        .focusable(true)
+        .w(44.0)
+        .h(24.0)
+        .padding(3.0)
+        .radius(12.0)
+        .fill(if on { crate::style::palette().accent } else { t.control_track })
+        .hover(if on { crate::style::palette().accent.mix(rune::Color::WHITE, 0.14) } else { crate::style::hover_fill() });
+    let track = if on { track.justify_end() } else { track.justify_start() };
+    row()
+        .center_y()
+        .gap(space::S2)
+        .child(track.cursor(rune::Cursor::Pointer).on_press(move |s: &mut App| s.set_burst_save_picks(!on)).child(knob))
+        .child(
+            text(tr!("Save my picks for training", "Seçimlerimi eğitim için kaydet"))
+                .key("voice-save-picks-label")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
 }
 
 fn status_text(status: &VoiceStatus) -> String {

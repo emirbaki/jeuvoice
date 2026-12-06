@@ -287,6 +287,8 @@ pub struct VoiceDeps {
     pub transcriber: Arc<dyn Transcriber>,
     pub presets_dir: PathBuf,
     pub projects_dir: PathBuf,
+    /// `<app data>`, the folder of the burst pick training log.
+    pub picks_dir: PathBuf,
 }
 
 /// `Documents/JeuVoice`, or a temp folder when the system has no Documents folder.
@@ -363,6 +365,8 @@ pub struct VoiceTab {
     pub burst_walk: Option<BurstWalk>,
     /// The next picker result adds to the current word instead of replacing the session.
     pub burst_merge: bool,
+    /// Log the picker decisions for training. Read from the setting when a run starts.
+    log_picks: bool,
     /// True while an autofix run works. The Cancel button shows then.
     pub autofixing: bool,
     /// The engine job in hand, for Cancel.
@@ -441,6 +445,7 @@ impl VoiceTab {
             preload_started: false,
             burst_walk: None,
             burst_merge: false,
+            log_picks: true,
             autofixing: false,
             autofix_job: None,
             autofix_cancel: Arc::new(AtomicBool::new(false)),
@@ -963,9 +968,21 @@ impl VoiceTab {
         self.status = VoiceStatus::Ready;
     }
 
-    /// After a burst take is used: record the change for A/B and move to the next word.
+    /// After a burst take is used: log the pick, record the change for A/B and move to the next
+    /// word.
     fn burst_after_use(&mut self, take_id: u32) {
         let Some(pick) = self.burst_walk.as_ref().and_then(|w| w.current()).cloned() else { return };
+        if self.log_picks
+            && let Some(project) = self.project.as_ref()
+        {
+            autofix::log_pick(
+                &self.deps.picks_dir,
+                project,
+                &self.deps.projects_dir,
+                &pick,
+                autofix::PickChoice::Take(take_id),
+            );
+        }
         let local = self
             .project
             .as_ref()
@@ -1232,6 +1249,12 @@ impl VoiceTab {
 
     /// Leave the current burst word as it is and move to the next one.
     pub fn burst_skip(&mut self) {
+        if self.log_picks
+            && let Some(project) = self.project.as_ref()
+            && let Some(pick) = self.burst_walk.as_ref().and_then(|w| w.current()).cloned()
+        {
+            autofix::log_pick(&self.deps.picks_dir, project, &self.deps.projects_dir, &pick, autofix::PickChoice::Skip);
+        }
         self.burst_advance();
     }
 
@@ -1266,7 +1289,7 @@ impl VoiceTab {
         force_cpu: bool,
     ) {
         let Some((pick, group)) = self.burst_walk.as_ref().and_then(|w| {
-            w.current().map(|p| (p.clone(), w.picks.get(w.step).map(|p| p.scores.len() / 3).unwrap_or(0)))
+            w.current().map(|p| (p.clone(), w.picks.get(w.step).map(|p| p.candidates.len() / 3).unwrap_or(0)))
         }) else {
             return;
         };
@@ -1323,6 +1346,7 @@ impl VoiceTab {
         let projects_dir = self.deps.projects_dir.clone();
         let language = settings.whisper_language.clone();
         let use_gpu = settings.use_gpu && !force_cpu;
+        self.log_picks = settings.burst_save_picks;
         let worker_settings = settings.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         self.autofix_cancel = cancel.clone();
@@ -2087,8 +2111,10 @@ impl VoiceTab {
                             && cur.word == first.word
                         {
                             if let Some(step) = walk.picks.get_mut(walk.step) {
-                                step.scores.extend(first.scores.iter().copied());
+                                step.candidates.extend(first.candidates.iter().cloned());
                                 step.old_p = cur.old_p;
+                                step.old_band0 = cur.old_band0;
+                                step.old_features = cur.old_features.clone();
                             }
                         } else {
                             self.burst_walk = Some(BurstWalk { picks: picks.clone(), step: 0 });
@@ -2110,8 +2136,8 @@ impl VoiceTab {
                             .into()
                         } else if kept == 0 {
                             crate::i18n::tr!(
-                                "No burst fix passed the strong rule. The words stay flagged.",
-                                "Hiçbir patlama düzeltmesi güçlü kuralı geçmedi. Sözcükler işaretli kalır."
+                                "No take sat 3 dB under the word and was the lowest. The words stay flagged.",
+                                "Hiçbir çekim sözcüğün 3 dB altında ve en düşük değildi. Sözcükler işaretli kalır."
                             )
                             .into()
                         } else {

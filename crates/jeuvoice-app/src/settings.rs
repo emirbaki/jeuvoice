@@ -93,6 +93,14 @@ pub struct Settings {
     /// Fix the burst words right after a render. Off by default.
     #[serde(default)]
     pub voice_auto_fix: bool,
+    /// Save the burst picker decisions to `<app data>/burst_picks.jsonl` for training. On by
+    /// default.
+    #[serde(default = "picks_on")]
+    pub burst_save_picks: bool,
+}
+
+fn picks_on() -> bool {
+    true
 }
 
 fn default_ui_language() -> String {
@@ -115,6 +123,7 @@ impl Default for Settings {
             active_kaggle_profile: None,
             ui_language: default_ui_language(),
             voice_auto_fix: false,
+            burst_save_picks: true,
         }
     }
 }
@@ -173,6 +182,7 @@ mod tests {
             active_kaggle_profile: Some("work".into()),
             ui_language: "tr".into(),
             voice_auto_fix: false,
+            burst_save_picks: true,
         };
         s.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), s);
@@ -199,6 +209,7 @@ mod tests {
                 active_kaggle_profile: None,
                 ui_language: "en".into(),
                 voice_auto_fix: false,
+                burst_save_picks: true,
             }
         );
     }
@@ -219,6 +230,7 @@ mod tests {
                 active_kaggle_profile: None,
                 ui_language: "en".into(),
                 voice_auto_fix: false,
+                burst_save_picks: true,
             }
         );
     }

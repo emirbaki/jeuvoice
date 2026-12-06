@@ -302,3 +302,75 @@ The release build is `target\release\jeuvoice-app.exe`.
 - `build_layout` still gets the whole part text for a window decode. The window has 3.5 s of
   context on each side, so the test sound is continuous, but a very short part with a long
   text may need the window text instead.
+
+# Update 2026-12-06: band-0 ranking, the 3 dB rule and the pick log
+
+The finding in `tts_lab/docs/burst_dedektor_v2.md` (sections 1 and 8) is that the user's bursts
+are mostly a low-frequency energy peak: the word maximum of mel band 0 alone separates two takes
+of the same word with pair AUC 0.838, and no trained model beats it. The v1 detector already
+computes this value as feature 80 (the max block, band 0). The v1 detector still finds the burst
+words; v2 is not ported.
+
+## 1. Ranking
+
+- The burst picker now sorts the candidate takes by the word's mel band-0 max, lowest first.
+  The v1 probability is still shown next to it.
+- The rank key is one function, `autofix::rank_key`: `(band0, prob)`. The probability breaks a
+  tie, so the order is total. `autofix::rank_cmp` sorts with it. `BurstPick::best` and the star
+  in the takes panel use the same key.
+- `PickCandidate` holds the take id, probability, band-0 max, inpaint seed and the 129 v1
+  features. `BurstPick::candidates` replaces the old `(take, probability)` score pairs.
+
+## 2. Automatic mode
+
+- `jeuvoice_core::burst::keep_band` is the rule. The candidate must be heard as the same word,
+  must be the lowest of the candidates, and its band-0 max must sit at least
+  `BAND0_DROP_DB` = 3.0 dB under the original word's band-0 max. A word that does not pass
+  stays flagged. The old `keep_strong` (probability drop 0.25) is removed from the automatic
+  loop.
+
+## 3. Pick log
+
+- Every `Use this take` and `Skip` in the picker appends one JSON line to
+  `<app data>/burst_picks.jsonl` (on this machine
+  `C:\Users\emir-\AppData\Roaming\Jeu\JeuVoice\data\burst_picks.jsonl`).
+- The line has `time` (Unix seconds), `project`, `word`, `word_index`, `para`, `local`,
+  `chosen` (a candidate take id as text, `skip` or `original`), `original` and `candidates`.
+  Each of the last two carries the 129 v1 `features`, `prob`, `band0_max`, `seed` and `audio`.
+- The word audio (word span plus 0.3 s on each side, 16 kHz WAV) is copied to
+  `<app data>/burst_picks/`. A skip still copies the original word, so the pair trains. The
+  folder is capped at 2 GB; the oldest clips go first.
+- Advanced panel: `Save my picks for training` / `Seçimlerimi eğitim için kaydet`, on by
+  default, saved in `settings.json` as `burst_save_picks`.
+- The writer is synchronous on the press: four to seven short take decodes. A log failure is a
+  stderr line, never a dialog.
+
+## 4. Reader
+
+`tts_lab/scripts/read_burst_picks.py` loads the log into same-word pairs (chosen against one
+not-chosen word of the same decision) and prints the decision count, the pair count and the
+pair AUC of `band0_max` and of `prob`. A `skip` counts as the original chosen; `--no-skip`
+leaves those decisions out. Default path is the app data folder on Windows.
+
+## 5. Tests
+
+- `jeuvoice-core`: 60 unit tests pass, including `the_band_rule_needs_three_db_under_and_the_lowest`.
+- `jeuvoice-app`: 295 tests pass, 21 ignored. New tests:
+  `the_picker_ranks_the_lowest_band0_first`, `the_pick_log_line_has_every_field_and_a_16k_clip`,
+  `the_pick_folder_drops_the_oldest_files_over_the_cap` and
+  `the_pick_log_setting_is_on_by_default_and_shows_in_advanced`. The picker test now checks that
+  `Use this take` writes one line.
+- The Python reader was run on a three-decision fake log: 4 pairs, band-0 AUC 0.75, v1
+  probability AUC 0.50, and `--no-skip` gave 3 pairs.
+
+## 6. Files
+
+- `crates/jeuvoice-core/src/burst.rs`: `BAND0_DROP_DB`, `MEL_BAND0_MAX`, `probability_of`,
+  `keep_band`.
+- `crates/jeuvoice-app/src/voice/autofix.rs`: rank key, `PickCandidate`, the 3 dB loop and
+  `log_pick_to`.
+- `crates/jeuvoice-app/src/voice/state.rs`: `burst_use` / `burst_skip` log the pick; the log
+  setting is read when a run starts.
+- `crates/jeuvoice-app/src/voice/view.rs`: sorting, the dB labels and the new switch.
+- `crates/jeuvoice-app/src/settings.rs`: `burst_save_picks`, default true.
+
