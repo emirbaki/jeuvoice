@@ -152,10 +152,10 @@ impl BurstDetector {
         {
             match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|text| Self::from_json(&text)) {
                 Ok(detector) => {
-                    eprintln!("the burst detector v2 loads from {}", path.display());
+                    log::info!("the burst detector v2 loads from {}", path.display());
                     return detector;
                 }
-                Err(e) => eprintln!("the burst detector v2 is ignored, v1 stays: {e}"),
+                Err(e) => log::warn!("the burst detector v2 is ignored, v1 stays: {e}"),
             }
         }
         Self::embedded()

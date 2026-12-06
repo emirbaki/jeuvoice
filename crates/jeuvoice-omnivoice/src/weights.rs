@@ -345,11 +345,11 @@ impl OmniVoiceWeights {
             if path.is_file() {
                 match Self::from_cache_file(gpu, cfg, &path, &key, keep_host, started) {
                     Ok((weights, host)) => {
-                        eprintln!("the voice weights load from the disk cache in {:.1} s", weights.load_seconds);
+                        log::info!("the voice weights load from the disk cache in {:.1} s", weights.load_seconds);
                         return Ok((weights, host));
                     }
                     Err(e) => {
-                        eprintln!("the voice weight cache is ignored and removed: {e}");
+                        log::warn!("the voice weight cache is ignored and removed: {e}");
                         let _ = std::fs::remove_file(&path);
                     }
                 }
@@ -410,7 +410,7 @@ impl OmniVoiceWeights {
         let mut writer = cache_dir.and_then(|dir| match CacheWriter::create(dir, &key, planned.len()) {
             Ok(w) => Some(w),
             Err(e) => {
-                eprintln!("the voice weight cache is not written: {e}");
+                log::warn!("the voice weight cache is not written: {e}");
                 None
             }
         });
@@ -461,8 +461,8 @@ impl OmniVoiceWeights {
 
         if let Some(w) = writer {
             match w.finish() {
-                Ok(path) => eprintln!("the voice weights are cached at {}", path.display()),
-                Err(e) => eprintln!("the voice weight cache is not written: {e}"),
+                Ok(path) => log::info!("the voice weights are cached at {}", path.display()),
+                Err(e) => log::warn!("the voice weight cache is not written: {e}"),
             }
         }
         let host = host_entries.map(|entries| HostWeights { key: key.clone(), entries });
