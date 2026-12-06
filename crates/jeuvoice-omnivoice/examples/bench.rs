@@ -62,7 +62,7 @@ fn usage() -> String {
     text.push_str("usage:\n");
     text.push_str("  bench render  --sentences <jsonl> --variant <name> --out <dir> [knobs] [--limit N] [--ids a,b]\n");
     text.push_str(
-        "  bench inpaint --take <wav> --tokens <file> --text <part text> --words <json> --redo i,j --variant <name> --out <dir> [knobs]\n",
+        "  bench inpaint --take <wav> --tokens <file> --text-file <txt> --words <json> --redo i,j --variant <name> --out <dir> [knobs]\n",
     );
     text.push_str("  bench golden  <out.bin> [--preset <dir>]\n");
     text.push_str("knobs: --num-step N --t-shift X --guidance G --cfg-steps a..b --weights f16|int8 --batch-candidates N\n");
@@ -541,7 +541,12 @@ fn inpaint_command(argv: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::new(argv);
     let take = PathBuf::from(args.get("--take").ok_or("inpaint needs --take <part wav>")?);
     let tokens_path = PathBuf::from(args.get("--tokens").ok_or("inpaint needs --tokens <part tokens>")?);
-    let part_text = args.str("--text").ok_or("inpaint needs --text <the part text>")?;
+    let part_text = match args.str("--text-file") {
+        // A Turkish text on the PowerShell command line can reach the program in the console
+        // code page, so a file is the safe way to hand over the take's text.
+        Some(file) => std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?,
+        None => args.str("--text").ok_or("inpaint needs --text <the part text> or --text-file <path>")?,
+    };
     let words_path = PathBuf::from(args.get("--words").ok_or("inpaint needs --words <json>")?);
     let redo: Vec<usize> = args
         .str("--redo")
