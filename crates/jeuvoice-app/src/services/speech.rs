@@ -93,6 +93,7 @@ pub enum ServiceEvent {
 pub struct SpeechJobHandle {
     ticket: JobTicket,
     updates: Receiver<Update>,
+    #[cfg_attr(not(test), allow(dead_code))]
     cancel: Arc<AtomicBool>,
 }
 
@@ -108,6 +109,7 @@ impl SpeechJobHandle {
 
     /// Stop the job. A job that still waits for the card never takes it. A running
     /// transcription stops at the next progress step and frees the model.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::SeqCst);
     }
@@ -349,11 +351,13 @@ impl WhisperService {
     }
 
     /// A service for tests: every device loads this transcriber and no card is involved.
+    #[cfg(test)]
     pub fn for_tests(transcriber: Arc<dyn Transcriber>) -> Arc<Self> {
         Self::for_tests_with(transcriber, None, None)
     }
 
     /// A test service that also keeps the real model download and file cache.
+    #[cfg(test)]
     pub fn for_tests_with(
         transcriber: Arc<dyn Transcriber>,
         ensure_model: Option<EnsureModel>,
