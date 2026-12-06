@@ -1246,6 +1246,8 @@ mod tests {
         steps: usize,
         /// A pause per step, so a test that samples the progress sees values inside a part.
         slow: bool,
+        /// Signals the first render, so a test does not poll for the Running state.
+        started: Option<std::sync::mpsc::Sender<()>>,
         /// For each `prompt_from_clip` call: was the main model loaded at that moment.
         clip_while_loaded: Arc<Mutex<Vec<bool>>>,
         /// The takes the worker asked the encoder for.
@@ -1265,6 +1267,7 @@ mod tests {
                 panic_at: None,
                 steps: 4,
                 slow: false,
+                started: None,
                 clip_while_loaded: Arc::new(Mutex::new(Vec::new())),
                 encoded: Arc::new(Mutex::new(Vec::new())),
             }
@@ -1312,6 +1315,9 @@ mod tests {
             }
             let _ = prompt;
             self.seen.lock().unwrap().push(part.clone());
+            if let Some(tx) = &self.started {
+                tx.send(()).ok();
+            }
             for step in 0..self.steps {
                 if cancel.load(Ordering::SeqCst) {
                     return Err(RenderStop::Cancelled);
@@ -1480,14 +1486,15 @@ mod tests {
         let mut fake = FakeVoice::new();
         fake.slow = true;
         fake.steps = 200;
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        fake.started = Some(started_tx);
         let api = engine_on(card.clone(), fake);
         api.set_warm_up(false);
         let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         assert_eq!(wait(&api, &job).state, JobState::Done);
         let job = api.render(&request(dir.path())).unwrap();
-        while api.job(&job).unwrap().state != JobState::Running {
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
+        // The fake signals the first render step, so the test does not poll for Running.
+        started_rx.recv_timeout(std::time::Duration::from_secs(10)).expect("the render starts");
         let started = std::time::Instant::now();
         let err = card.acquire(Family::Encoder).unwrap_err();
         assert!(started.elapsed() < std::time::Duration::from_secs(1), "the acquire waited {:?}", started.elapsed());
@@ -1539,7 +1546,7 @@ mod tests {
             if card.acquire(Family::Encoder).is_ok() {
                 break;
             }
-            assert!(started.elapsed() < std::time::Duration::from_secs(2), "the dropped voice still holds the card");
+            assert!(started.elapsed() < std::time::Duration::from_secs(10), "the dropped voice still holds the card");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }

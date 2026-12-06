@@ -298,11 +298,13 @@ mod tests {
             }
         }
 
-        let slow = Arc::new(Slow(Arc::new(AtomicBool::new(true)), Duration::from_millis(60)));
+        // The one timing test of the wait loop: the unload frees the card after 150 ms, and the
+        // owner must not return before 120 ms of that. The 30 ms slack absorbs a slow machine.
+        let slow = Arc::new(Slow(Arc::new(AtomicBool::new(true)), Duration::from_millis(150)));
         let owner = CardOwner::new(vec![slow]);
         let started = Instant::now();
         owner.acquire(Family::Voice).unwrap();
-        assert!(started.elapsed() >= Duration::from_millis(55), "the owner did not wait: {:?}", started.elapsed());
+        assert!(started.elapsed() >= Duration::from_millis(120), "the owner did not wait: {:?}", started.elapsed());
     }
 
     #[test]
@@ -328,10 +330,14 @@ mod tests {
 
     #[test]
     fn holder_answers_while_an_acquire_waits_for_an_unload() {
-        // A family whose unload takes 300 ms, as the voice does when it finishes a step. The
-        // voice worker reads `holder()` in its own load step, so `holder()` must not wait for
-        // the unload: else the worker and the owner wait for each other.
-        struct Slow(Arc<AtomicBool>);
+        // A family whose unload blocks until the test releases it. The voice worker reads
+        // `holder()` in its own load step, so `holder()` must not wait for the unload: else the
+        // worker and the owner wait for each other.
+        struct Slow {
+            loaded: Arc<AtomicBool>,
+            unloading: std::sync::mpsc::Sender<()>,
+            release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+        }
 
         impl CardFamily for Slow {
             fn family(&self) -> Family {
@@ -339,31 +345,46 @@ mod tests {
             }
 
             fn holds_card(&self) -> bool {
-                self.0.load(Ordering::SeqCst)
+                self.loaded.load(Ordering::SeqCst)
             }
 
             fn unload(&self) -> Result<(), String> {
-                std::thread::sleep(Duration::from_millis(300));
-                self.0.store(false, Ordering::SeqCst);
+                self.unloading.send(()).ok();
+                let _ = self.release.lock().unwrap().recv();
+                self.loaded.store(false, Ordering::SeqCst);
                 Ok(())
             }
         }
 
-        let owner = Arc::new(CardOwner::new(vec![Arc::new(Slow(Arc::new(AtomicBool::new(true))))]));
+        let (unloading_tx, unloading_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let loaded = Arc::new(AtomicBool::new(true));
+        let slow = Arc::new(Slow { loaded, unloading: unloading_tx, release: std::sync::Mutex::new(release_rx) });
+        let owner = Arc::new(CardOwner::new(vec![slow]));
         let o = owner.clone();
         let t = std::thread::spawn(move || o.acquire(Family::Encoder));
-        std::thread::sleep(Duration::from_millis(50));
-        let started = Instant::now();
-        let _ = owner.holder();
-        assert!(started.elapsed() < Duration::from_millis(100), "holder() waited {:?} for the unload", started.elapsed());
+        // The acquire is now inside the blocked unload.
+        unloading_rx.recv_timeout(Duration::from_secs(10)).expect("the unload starts");
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let o = owner.clone();
+        let h = std::thread::spawn(move || {
+            let _ = o.holder();
+            done_tx.send(()).ok();
+        });
+        done_rx.recv_timeout(Duration::from_secs(5)).expect("holder() waited for the unload");
+        release_tx.send(()).ok();
         t.join().unwrap().unwrap();
+        h.join().unwrap();
         assert_eq!(owner.holder(), Some(Family::Encoder));
     }
 
     #[test]
     fn a_family_registers_while_an_acquire_waits() {
         // The `families` list is not locked during an unload, so a new family can register.
-        struct Slow;
+        struct Slow {
+            unloading: std::sync::mpsc::Sender<()>,
+            release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+        }
 
         impl CardFamily for Slow {
             fn family(&self) -> Family {
@@ -375,18 +396,27 @@ mod tests {
             }
 
             fn unload(&self) -> Result<(), String> {
-                std::thread::sleep(Duration::from_millis(200));
+                self.unloading.send(()).ok();
+                let _ = self.release.lock().unwrap().recv();
                 Err("busy".into())
             }
         }
 
-        let owner = Arc::new(CardOwner::new(vec![Arc::new(Slow)]));
+        let (unloading_tx, unloading_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let owner = Arc::new(CardOwner::new(vec![Arc::new(Slow { unloading: unloading_tx, release: std::sync::Mutex::new(release_rx) })]));
         let o = owner.clone();
         let t = std::thread::spawn(move || o.acquire(Family::Encoder));
-        std::thread::sleep(Duration::from_millis(50));
-        let started = Instant::now();
-        owner.register(Fake::new(Family::Whisper, false));
-        assert!(started.elapsed() < Duration::from_millis(100), "register waited {:?}", started.elapsed());
+        unloading_rx.recv_timeout(Duration::from_secs(10)).expect("the unload starts");
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let o = owner.clone();
+        let r = std::thread::spawn(move || {
+            o.register(Fake::new(Family::Whisper, false));
+            done_tx.send(()).ok();
+        });
+        done_rx.recv_timeout(Duration::from_secs(5)).expect("register waited for the unload");
+        release_tx.send(()).ok();
+        r.join().unwrap();
         assert!(t.join().unwrap().is_err());
     }
 
