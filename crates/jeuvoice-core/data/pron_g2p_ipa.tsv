@@ -1,0 +1,7496 @@
+# IPA source names. Sources: ipa-dict fr/de/es (MIT unless noted), WikiPron it (CC BY-SA 4.0).
+# de is CC BY-SA 4.0 (german-ipa-dict, Wiktionary). lang<TAB>key<TAB>IPA
+fr	a	a
+fr	abraham	abʁaam
+fr	abribus	abʁibys
+fr	abruzzes	abʁyz
+fr	acadie	akadi
+fr	achille	aʃil
+fr	acropole	akʁɔpɔl
+fr	adac	adak
+fr	adam	adɑ̃
+fr	adams	adɑ̃
+fr	adav	adav
+fr	adelie	adeli
+fr	adonis	adɔnis
+fr	adriatique	adʁijatik
+fr	aerotrain	aeʁɔtʁɛ̃
+fr	afars	afaʁ
+fr	afghanistan	afganistɑ̃
+fr	afnor	afnɔʁ
+fr	afpa	afpa
+fr	afrique	afʁik
+fr	agnes	aɲɛs
+fr	agro	agʁo
+fr	aides	ɛd
+fr	ains	aiɛnɛs
+fr	airbag	ɛʁbag
+fr	airbus	ɛʁbys
+fr	ajaccio	aʒaksjo
+fr	alabama	alabama
+fr	alaska	alaska
+fr	albanie	albani
+fr	albion	albjɔ̃
+fr	alceste	alsɛst
+fr	alcootest	alkɔtɛst
+fr	alcotest	alkɔtɛst
+fr	aleoutiennes	aleusjɛn
+fr	alexandre	alɛksɑ̃dʁ
+fr	alexandrie	alɛksɑ̃dʁi
+fr	algeco	alʒeko
+fr	alger	alʒe
+fr	algerie	alʒeʁi
+fr	algonkin	algɔ̃kɛ̃
+fr	algonquin	algɔ̃kɛ̃
+fr	alienor	aljenɔʁ
+fr	allah	ala
+fr	allemagne	almaɲ
+fr	alpes	alp
+fr	alsace	alzas
+fr	altuglas	altyglas
+fr	amazone	amazon
+fr	amazonie	amazoni
+fr	amerique	ameʁik
+fr	amour	amuʁ
+fr	amphitryon	ɑ̃fitʁijɔ̃
+fr	amsterdam	amstɛʁdam
+fr	anatolie	anatɔli
+fr	andalousie	ɑ̃daluzi
+fr	andes	ɑ̃d
+fr	andorre	ɑ̃dɔʁ
+fr	andre	ɑ̃dʁe
+fr	andree	ɑ̃dʁe
+fr	andromaque	ɑ̃dʁɔmak
+fr	andromede	ɑ̃dʁɔmɛd
+fr	angleterre	ɑ̃glətɛʁ
+fr	angola	ɑ̃gɔla
+fr	ankara	ɑ̃kaʁa
+fr	annapurna	anapyʁna
+fr	annonciation	anɔ̃sjasjɔ̃
+fr	antigone	ɑ̃tigon
+fr	antigua	ɑ̃tigwa
+fr	antilles	ɑ̃tij
+fr	antioche	ɑ̃tjɔʃ
+fr	antiope	ɑ̃tjɔp
+fr	antoine	ɑ̃twan
+fr	anvar	ɑ̃vaʁ
+fr	anvers	ɑ̃vɛʁ
+fr	aoste	aost
+fr	apa	apea
+fr	apec	apɛk
+fr	apennin	apenɛ̃
+fr	aphrodite	afʁɔdit
+fr	apollon	apɔlɔ̃
+fr	appalaches	apalaʃ
+fr	arabie	aʁabi
+fr	aral	aʁal
+fr	ararat	aʁaʁat
+fr	arc	aʁk
+fr	archimede	aʁʃimɛd
+fr	argentine	aʁʒɑ̃tin
+fr	argonautes	aʁgɔnot
+fr	ariane	aʁjan
+fr	aristophane	aʁistɔfan
+fr	aristote	aʁistɔt
+fr	arizona	aʁizɔna
+fr	arkansas	aʁkɑ̃sas
+fr	arlequin	aʁləkɛ̃
+fr	armenie	aʁmeni
+fr	armorique	aʁmɔʁik
+fr	artaban	aʁtabɑ̃
+fr	arte	aʁte
+fr	arthur	aʁtyʁ
+fr	arva	aʁva
+fr	asa	aza
+fr	ascii	aski
+fr	asie	azi
+fr	assedic	asedik
+fr	assomption	asɔ̃psjɔ̃
+fr	assouan	aswɑ̃
+fr	assu	asy
+fr	assyrie	asiʁi
+fr	asterix	asteʁiks
+fr	asturies	astyʁi
+fr	athena	atena
+fr	athenes	atɛn
+fr	atlantide	atlɑ̃tid
+fr	atlantique	atlɑ̃tik
+fr	atlas	atlas
+fr	atrides	atʁid
+fr	attac	atak
+fr	attila	atila
+fr	aubusson	obysɔ̃
+fr	audimat	odimat
+fr	auguste	ogyst
+fr	augustin	ogystɛ̃
+fr	aurelien	oʁeljɛ̃
+fr	aurigny	ɔʁiɲi
+fr	australasie	ostʁalazi
+fr	australie	ostʁali
+fr	auteuil	otœj
+fr	auto	oto
+fr	autriche	otʁiʃ
+fr	auvergne	ovɛʁɲ
+fr	ave	ave
+fr	aventin	avɑ̃tɛ̃
+fr	avignon	aviɲɔ̃
+fr	avoriaz	avɔʁjaz
+fr	azerbaidjan	azɛʁbajdʒɑ̃
+fr	açores	asɔʁ
+fr	b	be
+fr	babel	babɛl
+fr	babylone	babilɔn
+fr	bac	bak
+fr	baccarat	bakaʁa
+fr	bacchus	bakys
+fr	bach	bak
+fr	bafa	bafa
+fr	bagdad	bagdad
+fr	bahamas	baamas
+fr	bahrayn	baʁajn
+fr	baikal	baikal
+fr	bakelite	bakelit
+fr	bakou	baku
+fr	bal	bal
+fr	balance	balɑ̃s
+fr	bale	bal
+fr	baleares	baleaʁ
+fr	bali	bali
+fr	balkans	balkɑ̃
+fr	balthazar	baltazaʁ
+fr	bangkok	bɑ̃kɔk
+fr	bangladesh	bɑ̃gladɛʃ
+fr	barbade	baʁbad
+fr	barberousse	baʁbəʁus
+fr	barbes	baʁbɛs
+fr	barbizon	baʁbizɔ̃
+fr	barcelone	baʁsəlɔn
+fr	barents	baʁɛnts
+fr	bassora	basɔʁa
+fr	baviere	bavjɛʁ
+fr	beaubourg	bobuʁ
+fr	beaufort	bofɔʁ
+fr	beaujolais	boʒɔlɛ
+fr	beauvau	bovo
+fr	becassine	bekasin
+fr	beethoven	betɔvɛn
+fr	behring	beʁiŋ
+fr	beijing	bɛjʒiŋ
+fr	belarus	belaʁys
+fr	belgique	bɛlʒik
+fr	belgrade	bɛlgʁad
+fr	belier	belje
+fr	belize	beliz
+fr	belleville	bɛlvil
+fr	belzebuth	bɛlzebyt
+fr	benelux	benelyks
+fr	bengale	bɛ̃gal
+fr	benin	benɛ̃
+fr	benoit	bənwa
+fr	bercy	bɛʁsi
+fr	berd	bɛʁd
+fr	berezina	beʁezina
+fr	bergame	bɛʁgam
+fr	bering	beʁiŋ
+fr	berlin	bɛʁlɛ̃
+fr	bermudes	bɛʁmyd
+fr	berne	bɛʁn
+fr	bethleem	bɛtleɛm
+fr	bethsabee	bɛtsabe
+fr	beurette	bœʁɛt
+fr	beyrouth	beʁut
+fr	biafra	bjafʁa
+fr	bic	bik
+fr	bielorussie	bjelɔʁysi
+fr	bienne	bjɛn
+fr	bikini	bikini
+fr	bird	bœʁd
+fr	birmanie	biʁmani
+fr	blizzard	blizaʁ
+fr	boccace	bɔkas
+fr	bochiman	bɔʃimɑ̃
+fr	boer	buʁ
+fr	bof	bɔf
+fr	bogota	bɔgɔta
+fr	boheme	bɔɛm
+fr	bolivie	bɔlivi
+fr	bologne	bɔlɔɲ
+fr	bombay	bɔ̃bɛ
+fr	bonn	bɔn
+fr	bordeaux	bɔʁdo
+fr	bordelais	bɔʁdəlɛ
+fr	borneo	bɔʁneo
+fr	bosnie	bɔsni
+fr	bosphore	bɔsfɔʁ
+fr	boston	bɔstɔ̃
+fr	bottin	bɔtɛ̃
+fr	bouddha	buda
+fr	bourbon	buʁbɔ̃
+fr	bourgogne	buʁgɔɲ
+fr	bourse	buʁs
+fr	bovary	bɔvaʁi
+fr	brabant	bʁabɑ̃
+fr	brabançonne	bʁabɑ̃sɔn
+fr	brandebourg	bʁɑ̃dbuʁ
+fr	brasilia	bʁazilja
+fr	bresil	bʁezil
+fr	bretagne	bʁətaɲ
+fr	brogniart	bʁɔɲaʁ
+fr	browser	bʁaʊzœʁ
+fr	brunei	bʁynei
+fr	brushing	bʁœʃiŋ
+fr	bruxelles	bʁysɛl
+fr	bucarest	bykaʁɛst
+fr	budapest	bydapɛst
+fr	bulgarie	bylgaʁi
+fr	bunsen	bœ̃zɛn
+fr	bureautique	byʁotik
+fr	burger	bœʁgœʁ
+fr	burkina	byʁkina
+fr	burundi	buʁundi
+fr	byzance	bizɑ̃s
+fr	c	se
+fr	cac	kak
+fr	cachemire	kaʃmiʁ
+fr	caddie	kadi
+fr	caf	kaf
+fr	cain	kaɛ̃
+fr	caire	kɛʁ
+fr	calabre	kalabʁ
+fr	calais	kalɛ
+fr	calcutta	kalkyta
+fr	californie	kalifɔʁni
+fr	caligula	kaligyla
+fr	camargue	kamaʁg
+fr	cambodge	kɑ̃bɔdʒ
+fr	cambronne	kɑ̃bʁɔn
+fr	cameroun	kamʁun
+fr	camescope	kameskɔp
+fr	camus	kamy
+fr	canada	kanada
+fr	canadair	kanadɛʁ
+fr	canaries	kanaʁi
+fr	canberra	kɑ̃bɛʁa
+fr	cancer	kɑ̃sɛʁ
+fr	canebiere	kanbjɛʁ
+fr	cannes	kan
+fr	canson	kɑ̃sɔ̃
+fr	cantorbery	kɑ̃tɔʁbeʁi
+fr	cap	kap
+fr	capes	kapɛs
+fr	capet	kapɛ
+fr	capharnaüm	kafaʁnaɔm
+fr	capitole	kapitɔl
+fr	capricorne	kapʁikɔʁn
+fr	carabosse	kaʁabɔs
+fr	caracas	kaʁakas
+fr	caraibe	kaʁaib
+fr	caraibes	kaʁaib
+fr	caravage	kaʁavaʒ
+fr	caravelle	kaʁavɛl
+fr	carnac	kaʁnak
+fr	caroline	kaʁɔlin
+fr	carpates	kaʁpat
+fr	carre	kaʁe
+fr	carthage	kaʁtaʒ
+fr	caspienne	kaspjɛn
+fr	cassandre	kasɑ̃dʁ
+fr	cassiopee	kasjɔpe
+fr	castille	kastij
+fr	catalogne	katalɔɲ
+fr	cataphote	katafɔt
+fr	catherine	katʁin
+fr	caton	katɔ̃
+fr	caucase	kokaz
+fr	cayenne	kajɛn
+fr	cb	sibi
+fr	ceca	seka
+fr	cedex	sedɛks
+fr	cegep	seʒɛp
+fr	cellophane	selɔfan
+fr	celsius	sɛlsjys
+fr	cendrillon	sɑ̃dʁijɔ̃
+fr	centrale	sɑ̃tʁal
+fr	cerbere	sɛʁbɛʁ
+fr	cern	sɛʁn
+fr	cervin	sɛʁvɛ̃
+fr	cesar	sezaʁ
+fr	ceylan	selɑ̃
+fr	chaillot	ʃajo
+fr	chaldee	kalde
+fr	champagne	ʃɑ̃paɲ
+fr	chandeleur	ʃɑ̃dlœʁ
+fr	charlemagne	ʃaʁləmaɲ
+fr	charles	ʃaʁl
+fr	charlot	ʃaʁlo
+fr	charon	kaʁɔ̃
+fr	charybde	kaʁibd
+fr	cheyenne	ʃejɛn
+fr	chicago	ʃikago
+fr	chili	ʃili
+fr	chine	ʃin
+fr	christ	kʁist
+fr	chrome	kʁom
+fr	chronopost	kʁɔnɔpɔst
+fr	chypre	ʃipʁ
+fr	ciceron	siseʁɔ̃
+fr	cid	sid
+fr	cidex	sidɛks
+fr	cidunati	sidynati
+fr	cinemascope	sinemaskɔp
+fr	circe	siʁse
+fr	cisjordanie	sisʒɔʁdani
+fr	claude	klod
+fr	cleopatre	kleɔpatʁ
+fr	cles	klɛs
+fr	clovis	klɔvis
+fr	clytemnestre	klitɛmnɛstʁ
+fr	cmu	seɛmy
+fr	cnam	knam
+fr	cnes	knɛs
+fr	cnil	knil
+fr	cnit	knit
+fr	cnossos	knɔsos
+fr	cnuced	knysɛd
+fr	cob	kɔb
+fr	coca	kɔka
+fr	cochinchine	kɔʃɛ̃ʃin
+fr	code	kɔd
+fr	codevi	kɔdevi
+fr	coface	kɔfas
+fr	cola	kɔla
+fr	colisee	kɔlize
+fr	colissimo	kɔlisimo
+fr	colomb	kɔlɔ̃
+fr	colombie	kɔlɔ̃bi
+fr	colorado	kɔlɔʁado
+fr	colysee	kɔlize
+fr	comanche	kɔmɑ̃ʃ
+fr	come	kom
+fr	comecon	kɔmekɔn
+fr	comes	kɔmɛs
+fr	commit	kɔmi
+fr	comores	kɔmɔʁ
+fr	confucius	kɔ̃fysjys
+fr	congo	kɔ̃go
+fr	connecticut	kɔnɛktikœt
+fr	constantin	kɔ̃stɑ̃tɛ̃
+fr	constantine	kɔ̃stɑ̃tin
+fr	constantinople	kɔ̃stɑ̃tinɔpl
+fr	copenhague	kɔpənag
+fr	copernic	kɔpɛʁnik
+fr	coran	kɔʁɑ̃
+fr	cordoue	kɔʁdu
+fr	coree	kɔʁe
+fr	corfou	kɔʁfu
+fr	cornouailles	kɔʁnwaj
+fr	corogne	kɔʁɔɲ
+fr	correge	kɔʁɛʒ
+fr	corse	kɔʁs
+fr	cosette	kozɛt
+fr	coue	kwe
+fr	crds	seɛʁdeɛs
+fr	creps	kʁɛps
+fr	cresus	kʁezys
+fr	crete	kʁɛt
+fr	crimee	kʁime
+fr	croatie	kʁɔasi
+fr	croisette	kʁwazɛt
+fr	crous	kʁus
+fr	crédif	kʁedif
+fr	cuba	kyba
+fr	cubitainer	kybitenɛʁ
+fr	cupidon	kypidɔ̃
+fr	cv	seve
+fr	cyclades	siklad
+fr	cyrus	siʁys
+fr	cythere	sitɛʁ
+fr	d	de
+fr	dab	deabe
+fr	dacca	daka
+fr	dakar	dakaʁ
+fr	dakota	dakɔta
+fr	dalloz	daloz
+fr	dalmatie	dalmasi
+fr	damas	damas
+fr	dame	dam
+fr	damocles	damɔklɛs
+fr	danemark	danmaʁk
+fr	danube	danyb
+fr	dardanelles	daʁdanɛl
+fr	datar	dataʁ
+fr	david	david
+fr	davis	devis
+fr	dawha	dɔa
+fr	ddass	das
+fr	de	de
+fr	decameron	dekameʁɔ̃
+fr	dedale	dedal
+fr	defense	defɑ̃s
+fr	delaware	dəlawaʁ
+fr	delco	dɛlko
+fr	delhi	deli
+fr	delphes	dɛlf
+fr	demeter	demetɛʁ
+fr	democrite	demɔkʁit
+fr	detroit	detʁwa
+fr	deug	dœg
+fr	deust	dœst
+fr	deuteronome	døteʁɔnɔm
+fr	diane	djan
+fr	dictaphone	diktafɔn
+fr	diogene	djɔʒɛn
+fr	dionysos	djɔnizos
+fr	diu	deiy
+fr	dj	didʒi
+fr	djakarta	dʒakaʁta
+fr	djedda	dʒɛda
+fr	djibouti	dʒibuti
+fr	doc	dɔk
+fr	docker	dɔkɛʁ
+fr	dolby	dɔlbi
+fr	dolomites	dɔlɔmit
+fr	dom	dɔm
+fr	dominique	dɔminik
+fr	domitien	dɔmisjɛ̃
+fr	don	dɔn
+fr	doppler	dɔplɛʁ
+fr	dordogne	dɔʁdɔɲ
+fr	dos	dɔs
+fr	dostoievski	dɔstɔjɛfski
+fr	dota	dɔta
+fr	douvres	duvʁ
+fr	dresde	dʁɛzd
+fr	dreyfus	dʁɛfys
+fr	ds	deɛs
+fr	dubayy	dybaj
+fr	dublin	dyblɛ̃
+fr	dunkerque	dœ̃kɛʁk
+fr	durendal	dyʁɑ̃dal
+fr	durit	dyʁit
+fr	e	ø
+fr	ecclesiaste	eklezjast
+fr	eiffel	efɛl
+fr	eire	ɛʁ
+fr	elbe	ɛlb
+fr	eldorado	ɛldɔʁado
+fr	email	emaj
+fr	emmaüs	emays
+fr	empire	ɑ̃piʁ
+fr	ena	ena
+fr	ensa	ɛnsa
+fr	ensad	ɛnsad
+fr	ensam	ɛnsam
+fr	enset	ɛnsɛt
+fr	ensi	ɛnsi
+fr	escalator	ɛskalatɔʁ
+fr	escalators	ɛskalatɔʁ
+fr	escaut	ɛsko
+fr	eschyle	eʃil
+fr	espagne	ɛspaɲ
+fr	esquimau	ɛskimo
+fr	essec	esɛk
+fr	estonie	ɛstɔni
+fr	etna	ɛtna
+fr	euclide	øklid
+fr	euphrate	øfʁat
+fr	eurasie	øʁazi
+fr	euripide	øʁipid
+fr	eurl	øyɛʁɛl
+fr	europe	øʁɔp
+fr	eurostar	øʁɔstaʁ
+fr	eurotunnel	øʁɔtynɛl
+fr	eurovision	øʁɔvizjɔ̃
+fr	everest	evʁɛst
+fr	exploit	ɛksplwa
+fr	f	ɛf
+fr	fab	fab
+fr	face	fas
+fr	fahrenheit	faʁɛnajt
+fr	falkland	folklɑ̃d
+fr	faq	fak
+fr	fauchon	foʃɔ̃
+fr	fbi	ɛfbiaj
+fr	fen	fɛn
+fr	feroe	feʁɔe
+fr	fes	fɛz
+fr	fiac	fjak
+fr	fidji	fidʒi
+fr	fifa	fifa
+fr	figaro	figaʁo
+fr	finistere	finistɛʁ
+fr	finlande	fɛ̃lɑ̃d
+fr	fip	fip
+fr	fis	fis
+fr	fiv	fiv
+fr	fivete	fivɛt
+fr	flandre	flɑ̃dʁ
+fr	fle	flə
+fr	florence	flɔʁɑ̃s
+fr	floride	flɔʁid
+fr	fnac	fnak
+fr	fnef	fnɛf
+fr	fob	fɔb
+fr	formica	fɔʁmika
+fr	formose	fɔʁmoz
+fr	forpronu	fɔʁpʁɔny
+fr	france	fʁɑ̃s
+fr	francfort	fʁɑ̃kfɔʁ
+fr	françois	fʁɑ̃swa
+fr	françoise	fʁɑ̃swaz
+fr	frederic	fʁedeʁik
+fr	fresnes	fʁɛn
+fr	frigidaire	fʁiʒidɛʁ
+fr	frisbee	fʁizbi
+fr	frise	fʁiz
+fr	futuroscope	fytyʁɔskɔp
+fr	führer	fyʁœʁ
+fr	g	ʒe
+fr	gabon	gabɔ̃
+fr	galapagos	galapagos
+fr	galice	galis
+fr	galicie	galisi
+fr	galilee	galile
+fr	galles	gal
+fr	galliera	galjeʁa
+fr	gambie	gɑ̃bi
+fr	gand	gɑ̃
+fr	gange	gɑ̃ʒ
+fr	garde	gaʁd
+fr	gardenal	gaʁdenal
+fr	gargantua	gaʁgɑ̃tɥa
+fr	garnier	gaʁnje
+fr	gascogne	gaskɔɲ
+fr	gaspar	gaspaʁ
+fr	gaspard	gaspaʁ
+fr	gates	gat
+fr	gatt	gat
+fr	gaule	gol
+fr	gaveau	gavo
+fr	gaza	gaza
+fr	geiger	ʒeʒɛʁ
+fr	gemeaux	ʒemo
+fr	genes	ʒɛn
+fr	geneve	ʒənɛv
+fr	georges	ʒɔʁʒ
+fr	georgie	ʒeɔʁʒi
+fr	germanie	ʒɛʁmani
+fr	gestapo	gɛstapo
+fr	ghana	gana
+fr	gibraltar	ʒibʁaltaʁ
+fr	gironde	ʒiʁɔ̃d
+fr	gobelins	gɔblɛ̃
+fr	gobi	gɔbi
+fr	golfe	gɔlf
+fr	golgi	gɔlgi
+fr	gomina	gɔmina
+fr	gomorrhe	gɔmɔʁ
+fr	goncourt	gɔ̃kuʁ
+fr	gorki	gɔʁki
+fr	gotha	gɔta
+fr	goths	go
+fr	graal	gʁal
+fr	graces	gʁas
+fr	gracques	gʁak
+fr	gram	gʁam
+fr	grand	gʁɑ̃
+fr	grece	gʁɛs
+fr	greco	gʁeko
+fr	greenwich	gʁinwitʃ
+fr	gregoire	gʁegwaʁ
+fr	grenade	gʁənad
+fr	grenoble	gʁənɔbl
+fr	greta	gʁeta
+fr	grevin	gʁevɛ̃
+fr	grisons	gʁizɔ̃
+fr	groenland	gʁɔɛnlɑ̃d
+fr	guadeloupe	gwadlup
+fr	guatemala	gwatemala
+fr	guernesey	gɛʁnəzɛ
+fr	guillaume	gijom
+fr	guimet	gimɛ
+fr	guinee	gine
+fr	gustave	gystav
+fr	guyana	gɥijana
+fr	guyane	gɥijan
+fr	h	aʃ
+fr	habsbourg	ʼabzbuʁ
+fr	had	aʃade
+fr	hadrien	adʁijɛ̃
+fr	haendel	ʼɛndɛl
+fr	hague	ʼag
+fr	hainaut	ʼɛno
+fr	haiti	aiti
+fr	halo	ʼalo
+fr	hambourg	ʼɑ̃buʁ
+fr	hannibal	anibal
+fr	hanoi	anɔj
+fr	hanovre	ʼanɔvʁ
+fr	hanse	ʼɑ̃s
+fr	hardware	ʼaʁdwɛʁ
+fr	haussmann	osman
+fr	havane	ʼavan
+fr	havre	ʼavʁ
+fr	hawaii	awaj
+fr	haydn	ajdən
+fr	haye	ʼɛ
+fr	hebrides	ebʁid
+fr	helios	eljos
+fr	heloise	elɔiz
+fr	helsinki	ʼɛlsinki
+fr	helvetie	ɛlvesi
+fr	henri	ɑ̃ʁi
+fr	hephaistos	efaistos
+fr	hera	eʁa
+fr	heracles	eʁaklɛs
+fr	heraclite	eʁaklit
+fr	hercule	ɛʁkyl
+fr	hermes	ɛʁmɛs
+fr	herode	eʁɔd
+fr	hesiode	ezjɔd
+fr	hesperides	ɛspeʁid
+fr	himalaya	imalaja
+fr	hindoustan	ɛ̃dustɑ̃
+fr	hippocrate	ipɔkʁat
+fr	hiroshima	iʁɔʃima
+fr	hodgkin	ʼɔdʒkin
+fr	hollande	ʼɔlɑ̃d
+fr	homere	ɔmɛʁ
+fr	honduras	ʼɔ̃dyʁas
+fr	hongkong	ʼɔ̃gkɔ̃g
+fr	hongrie	ʼɔ̃gʁi
+fr	horace	ɔʁas
+fr	hormuz	ɔʁmuz
+fr	horn	ʼɔʁn
+fr	hs	ʼaʃɛs
+fr	hudson	ytsɔn
+fr	hun	ʼœ̃
+fr	hydre	idʁ
+fr	hygiaphone	iʒjafɔn
+fr	hygiaphones	iʒjafɔn
+fr	i	i
+fr	icare	ikaʁ
+fr	idaho	idao
+fr	idhec	idɛk
+fr	iena	jena
+fr	ifop	ifɔp
+fr	ignace	iɲas
+fr	igp	iʒepe
+fr	iliade	iljad
+fr	illinois	ilinwa
+fr	ima	ima
+fr	ina	ina
+fr	inde	ɛ̃d
+fr	indes	ɛ̃d
+fr	indiana	indjana
+fr	indianapolis	indjanapɔlis
+fr	indochine	ɛ̃dɔʃin
+fr	indonesie	ɛ̃dɔnezi
+fr	ined	inɛd
+fr	influencer	ɛ̃flyɑ̃se
+fr	infographie	ɛ̃fogʁafi
+fr	innocent	inɔsɑ̃
+fr	inox	inɔks
+fr	inra	inʁa
+fr	insead	insead
+fr	insee	inse
+fr	inserm	insɛʁm
+fr	internationale	ɛ̃tɛʁnasjɔnal
+fr	internet	ɛ̃tɛʁnɛt
+fr	interphone	ɛ̃tɛʁfɔn
+fr	interpol	ɛ̃tɛʁpɔl
+fr	iowa	ajɔwa
+fr	iphigenie	ifiʒeni
+fr	ipsos	ipsos
+fr	ira	iʁa
+fr	irak	iʁak
+fr	iran	iʁɑ̃
+fr	iraq	iʁak
+fr	irlande	iʁlɑ̃d
+fr	irm	iɛʁɛm
+fr	isaac	izaak
+fr	isaie	izai
+fr	iseut	izø
+fr	isis	izis
+fr	islam	islam
+fr	islande	islɑ̃d
+fr	ispahan	ispaɑ̃
+fr	israel	isʁaɛl
+fr	istanbul	istɑ̃bul
+fr	italie	itali
+fr	j	ʒi
+fr	jacob	ʒakɔb
+fr	jacuzzi	ʒakuzi
+fr	jakarta	dʒakaʁta
+fr	jamaique	ʒamaik
+fr	japon	ʒapɔ̃
+fr	jardinerie	ʒaʁdinʁi
+fr	java	ʒava
+fr	javel	ʒavɛl
+fr	jean	ʒɑ̃
+fr	jeanne	ʒan
+fr	jeep	dʒip
+fr	jehovah	ʒeɔva
+fr	jeremie	ʒeʁemi
+fr	jersey	ʒɛʁzɛ
+fr	jerusalem	ʒeʁyzalɛm
+fr	jesus	ʒezy
+fr	jezabel	ʒezabɛl
+fr	jivaro	ʒivaʁo
+fr	job	ʒɔb
+fr	jobs	dʒɔb
+fr	jocaste	ʒɔkast
+fr	joconde	ʒɔkɔ̃d
+fr	johannesburg	ʒɔanɛsbuʁ
+fr	jonas	ʒɔnas
+fr	jordanie	ʒɔʁdani
+fr	joseph	ʒɔzef
+fr	josephine	ʒɔzefin
+fr	josue	ʒɔzɥe
+fr	jourdain	ʒuʁdɛ̃
+fr	juda	ʒyda
+fr	judas	ʒyda
+fr	judee	ʒyde
+fr	jules	ʒyl
+fr	junon	ʒynɔ̃
+fr	jupiter	ʒypitɛʁ
+fr	jura	ʒyʁa
+fr	k	ka
+fr	kaboul	kabul
+fr	kabylie	kabili
+fr	kaiser	kajzɛʁ
+fr	kalahari	kalaaʁi
+fr	kandinsky	kɑ̃dinski
+fr	kansas	kɑ̃sas
+fr	kazakhstan	kazakstɑ̃
+fr	kentucky	kɛntyki
+fr	kenya	kenja
+fr	khatchatourian	katʃatuʁjɑ̃
+fr	kheops	keɔps
+fr	khrouchtchev	kʁutʃef
+fr	kilimandjaro	kilimɑ̃dʒaʁo
+fr	kippour	kipuʁ
+fr	kirghizistan	kiʁgizistɑ̃
+fr	klaxon	klaksɔn
+fr	kleenex	klinɛks
+fr	kosovo	kɔsɔvo
+fr	koweit	kɔwɛjt
+fr	kremlin	kʁɛmlɛ̃
+fr	kurdistan	kyʁdistɑ̃
+fr	l	ɛl
+fr	laguiole	lajɔl
+fr	land	lɑ̃
+fr	landes	lɑ̃d
+fr	languedoc	lɑ̃gdɔk
+fr	laos	laos
+fr	laponie	lapɔni
+fr	lassa	lasa
+fr	lausanne	lozan
+fr	lawrence	loʁɑ̃s
+fr	lazare	lazaʁ
+fr	lego	lego
+fr	leman	lemɑ̃
+fr	lenine	lenin
+fr	lesotho	lezɔto
+fr	lettonie	lɛtɔni
+fr	levant	ləvɑ̃
+fr	levitique	levitik
+fr	liban	libɑ̃
+fr	libe	libe
+fr	liberia	libeʁja
+fr	liberty	libɛʁti
+fr	libye	libi
+fr	liechtenstein	liʃtɛnʃtajn
+fr	liege	ljɛʒ
+fr	ligurie	ligyʁi
+fr	lille	lil
+fr	lima	lima
+fr	limousin	limuzɛ̃
+fr	limoux	limu
+fr	lion	ljɔ̃
+fr	lisbonne	lizbɔn
+fr	lituanie	litɥani
+fr	livourne	livuʁn
+fr	loire	lwaʁ
+fr	lombardie	lɔ̃baʁdi
+fr	londres	lɔ̃dʁ
+fr	lorraine	lɔʁɛn
+fr	los angeles	lɔsɑ̃dʒəlɛs
+fr	louis	lwi
+fr	louise	lwiz
+fr	louisiane	lwizjan
+fr	lourdes	luʁd
+fr	louvain	luvɛ̃
+fr	louvre	luvʁ
+fr	lucifer	lysifɛʁ
+fr	lucrece	lykʁɛs
+fr	lutece	lytɛs
+fr	luxembourg	lyksɑ̃buʁ
+fr	lycra	likʁa
+fr	lyon	ljɔ̃
+fr	m	ɛm
+fr	maastricht	mastʁiʃt
+fr	macedoine	masedwan
+fr	machiavel	makjavɛl
+fr	machin	maʃɛ̃
+fr	machine	maʃin
+fr	madagascar	madagaskaʁ
+fr	madame	madam
+fr	mademoiselle	madmwazɛl
+fr	madere	madɛʁ
+fr	madrid	madʁid
+fr	magellan	maʒɛlɑ̃
+fr	maghreb	magʁɛb
+fr	maginot	maʒino
+fr	mahomet	maɔmɛ
+fr	maigret	mɛgʁɛ
+fr	mail	maj
+fr	maine	mɛn
+fr	maizena	maizena
+fr	majeur	maʒœʁ
+fr	majorque	maʒɔʁk
+fr	malacca	malaka
+fr	malaisie	malɛzi
+fr	malawi	malawi
+fr	malaysia	malɛzja
+fr	maldives	maldiv
+fr	mali	mali
+fr	malouines	malwin
+fr	malte	malt
+fr	man	man
+fr	manche	mɑ̃ʃ
+fr	mandchourie	mɑ̃dʃuʁi
+fr	manille	manij
+fr	mans	mɑ̃
+fr	mantoue	mɑ̃tu
+fr	marais	maʁɛ
+fr	marc	maʁk
+fr	marianne	maʁjan
+fr	marie	maʁi
+fr	marignan	maʁiɲɑ̃
+fr	marius	maʁjys
+fr	maroc	maʁɔk
+fr	marquises	maʁkiz
+fr	marrakech	maʁakɛʃ
+fr	mars	maʁs
+fr	marseille	maʁsɛj
+fr	martinique	maʁtinik
+fr	massachusetts	masaʃysɛts
+fr	mathusalem	matyzalɛm
+fr	matif	matif
+fr	matignon	matiɲɔ̃
+fr	matthieu	matjø
+fr	maurice	moʁis
+fr	mauritanie	moʁitani
+fr	max	maks
+fr	maximilien	maksimiljɛ̃
+fr	mayotte	majɔt
+fr	mazarine	mazaʁin
+fr	mcj	emseʒi
+fr	mdr	ɛmdeɛʁ
+fr	mecque	mɛk
+fr	medee	mede
+fr	medef	medɛf
+fr	medicis	medisis
+fr	medine	medin
+fr	mediterranee	meditɛʁane
+fr	medor	medɔʁ
+fr	meduse	medyz
+fr	meeting	mitiŋ
+fr	mekong	mekɔ̃g
+fr	melanesie	melanezi
+fr	melba	mɛlba
+fr	melchior	mɛlkjɔʁ
+fr	mendel	mɛndɛl
+fr	mephistopheles	mefistɔfelɛs
+fr	mercure	mɛʁkyʁ
+fr	mercurochrome	mɛʁkyʁɔkʁɔm
+fr	merlin	mɛʁlɛ̃
+fr	mesdames	medam
+fr	mesopotamie	mezɔpɔtami
+fr	mexico	mɛksiko
+fr	mexique	mɛksik
+fr	michel	miʃɛl
+fr	michelle	miʃɛl
+fr	michigan	miʃigɑ̃
+fr	mickey	mike
+fr	micronesie	mikʁɔnezi
+fr	midem	midɛm
+fr	milan	milɑ̃
+fr	minerve	minɛʁv
+fr	minicassette	minikasɛt
+fr	minidisc	minidisk
+fr	minitel	minitɛl
+fr	minitels	minitɛl
+fr	minnesota	minezɔta
+fr	minnie	mini
+fr	minorque	minɔʁk
+fr	minotaure	minɔtɔʁ
+fr	mirza	miʁza
+fr	mississippi	misisipi
+fr	missouri	misuʁi
+fr	mjd	ɛmʒide
+fr	mme	madam
+fr	mmes	mɛdam
+fr	mobylette	mɔbilɛt
+fr	mogadiscio	mɔgadiʃjo
+fr	mohicans	mɔikɑ̃
+fr	moise	mɔiz
+fr	moldavie	mɔldavi
+fr	moliere	mɔljɛʁ
+fr	molotov	mɔlɔtɔv
+fr	moluques	mɔlyk
+fr	monaco	mɔnako
+fr	monetique	mɔnetik
+fr	mongolie	mɔ̃gɔli
+fr	monopoly	mɔnɔpɔli
+fr	monseigneur	mɔ̃sɛɲœʁ
+fr	monsieur	məsjø
+fr	montenegro	mɔ̃tenegʁo
+fr	montevideo	mɔ̃tevideo
+fr	montparnasse	mɔ̃paʁnas
+fr	montreal	mɔ̃ʁeal
+fr	moravie	mɔʁavi
+fr	morphee	mɔʁfe
+fr	moscou	mɔsku
+fr	moulinette	mulinɛt
+fr	mozambique	mɔzɑ̃bik
+fr	mozart	mɔzaʁ
+fr	mrap	mʁap
+fr	munich	mynik
+fr	mururoa	myʁyʁɔa
+fr	musicassette	myzikasɛt
+fr	mycenes	misɛn
+fr	müller	mylɛʁ
+fr	n	ɛn
+fr	n'djamena	ndʒamena
+fr	nabis	nabi
+fr	nabuchodonosor	nabykɔdɔnɔzɔʁ
+fr	nac	ɛnase
+fr	nagasaki	nagazaki
+fr	nairobi	nɛʁɔbi
+fr	namibie	namibi
+fr	nantes	nɑ̃t
+fr	nap	nap
+fr	naples	napl
+fr	napoleon	napɔleɔ̃
+fr	narcisse	naʁsis
+fr	nasa	naza
+fr	navajos	navaʁo
+fr	navarre	navaʁ
+fr	nazareth	nazaʁɛt
+fr	nebraska	nebʁaska
+fr	nepal	nepal
+fr	neptune	nɛptyn
+fr	neron	neʁɔ̃
+fr	nescafe	nɛskafe
+fr	net	nɛt
+fr	nevada	nevada
+fr	new york	nujɔʁk
+fr	newton	njutɔn
+fr	niagara	njagaʁa
+fr	nicaragua	nikaʁagwa
+fr	nicolas	nikɔla
+fr	niger	niʒɛʁ
+fr	nigeria	niʒeʁja
+fr	nil	nil
+fr	nobel	nɔbel
+fr	noe	nɔe
+fr	noel	nɔɛl
+fr	noels	nɔɛl
+fr	normandie	nɔʁmɑ̃di
+fr	norvege	nɔʁvɛʒ
+fr	notion	nɔsjɔ̃
+fr	notre	notʁ
+fr	noumea	numea
+fr	nrf	ɛnɛʁɛf
+fr	nubie	nybi
+fr	numidie	nymidi
+fr	nylon	nilɔ̃
+fr	o	o
+fr	occitanie	ɔksitani
+fr	oceanie	ɔseani
+fr	office	ɔfis
+fr	ohio	ɔajo
+fr	ok	ɔke
+fr	oklahoma	ɔklaɔma
+fr	olympe	ɔlɛ̃p
+fr	olympie	ɔlɛ̃pi
+fr	oman	ɔman
+fr	ombrie	ɔ̃bʁi
+fr	onisep	ɔnisɛp
+fr	ontario	ɔ̃taʁjo
+fr	onu	ony
+fr	open	ɔpɛn
+fr	opep	ɔpɛp
+fr	opinel	ɔpinɛl
+fr	oracle	ɔʁakl
+fr	orcades	ɔʁkad
+fr	oregon	ɔʁegɔ̃
+fr	oreste	ɔʁɛst
+fr	orion	ɔʁjɔ̃
+fr	ormuz	ɔʁmuz
+fr	orphee	ɔʁfe
+fr	orsay	ɔʁsɛ
+fr	orsec	ɔʁsɛk
+fr	osiris	ɔziʁis
+fr	oslo	ɔslo
+fr	ostrogot	ɔstʁogo
+fr	ostrogote	ɔstʁogɔt
+fr	ostrogoth	ɔstʁogo
+fr	ostrogothe	ɔstʁogɔt
+fr	otan	ɔtɑ̃
+fr	otase	ɔtaz
+fr	ottawa	ɔtawa
+fr	ouessant	wɛsɑ̃
+fr	ouganda	ugɑ̃da
+fr	oural	uʁal
+fr	ourse	uʁs
+fr	ouzbekistan	uzbekistɑ̃
+fr	ovide	ɔvid
+fr	ovni	ɔvni
+fr	p	pe
+fr	pac	pak
+fr	paca	paka
+fr	pacifique	pasifik
+fr	pacs	paks
+fr	padoue	padu
+fr	paf	paf
+fr	pakistan	pakistɑ̃
+fr	pal	pal
+fr	palatin	palatɛ̃
+fr	palatinat	palatina
+fr	palerme	palɛʁm
+fr	palestine	palɛstin
+fr	pan	pɑ̃
+fr	panama	panama
+fr	paname	panam
+fr	pandore	pɑ̃dɔʁ
+fr	pantagruel	pɑ̃tagʁyɛl
+fr	panurge	panyʁʒ
+fr	papeete	papɛt
+fr	papouasie	papwazi
+fr	paque	pak
+fr	paques	pak
+fr	paraguay	paʁagɥɛj
+fr	pare	paʁ
+fr	paris	paʁi
+fr	pariscope	paʁiskɔp
+fr	parkerisation	paʁkeʁizasjɔ̃
+fr	parkinson	paʁkinsɔn
+fr	parme	paʁm
+fr	parnasse	paʁnas
+fr	parque	paʁk
+fr	parthenon	paʁtenɔ̃
+fr	patagonie	patagɔni
+fr	pataugas	patogas
+fr	pater	patɛʁ
+fr	patrick	patʁik
+fr	paul	pɔl
+fr	pavlov	pavlɔf
+fr	pc	pese
+fr	pedalo	pedalo
+fr	pedalos	pedalo
+fr	pee	peəə
+fr	pegase	pegaz
+fr	pekin	pekɛ̃
+fr	pel	pɛl
+fr	pelee	pəle
+fr	peloponnese	pelɔpɔnɛz
+fr	pendjab	pɛndʒab
+fr	penelope	penelɔp
+fr	pennsylvanie	pɛnsilvani
+fr	pentagone	pɛ̃tagɔn
+fr	pentateuque	pɛ̃tatøk
+fr	pentecote	pɑ̃tkot
+fr	pep	pɛp
+fr	pepin	pepɛ̃
+fr	perfecto	pɛʁfɛkto
+fr	perou	peʁu
+fr	perouse	peʁuz
+fr	perse	pɛʁs
+fr	persee	pɛʁse
+fr	persephone	pɛʁsefɔn
+fr	pershing	pɛʁʃiŋ
+fr	persique	pɛʁsik
+fr	perugin	peʁyʒɛ̃
+fr	petrarque	petʁaʁk
+fr	petrone	petʁɔn
+fr	phaeton	faetɔ̃
+fr	phebus	febys
+fr	phedre	fɛdʁ
+fr	phenicie	fenisi
+fr	philadelphie	filadɛlfi
+fr	philippe	filip
+fr	philippines	filipin
+fr	philistins	filistɛ̃
+fr	phoenix	feniks
+fr	photomaton	fɔtɔmatɔ̃
+fr	phrygie	fʁiʒi
+fr	picardie	pikaʁdi
+fr	pie	pi
+fr	piemont	pjemɔ̃
+fr	pierre	pjɛʁ
+fr	pigalle	pigal
+fr	pindare	pɛ̃daʁ
+fr	pinocchio	pinɔkio
+fr	pique	pik
+fr	piree	piʁe
+fr	pise	piz
+fr	placoplatre	plakoplatʁ
+fr	plantagenet	plɑ̃taʒnɛ
+fr	platon	platɔ̃
+fr	plaute	plot
+fr	pleiades	plejad
+fr	plexiglas	plɛksiglas
+fr	pline	plin
+fr	plus	ply
+fr	plutarque	plytaʁk
+fr	pluton	plytɔ̃
+fr	pmr	peɛmɛʁ
+fr	pnud	pnyd
+fr	poissons	pwasɔ̃
+fr	polaire	pɔlɛʁ
+fr	polaroid	pɔlaʁɔid
+fr	polichinelle	pɔliʃinɛl
+fr	pologne	pɔlɔɲ
+fr	polynesie	pɔlinezi
+fr	pomeranie	pɔmeʁani
+fr	pompee	pɔ̃pe
+fr	pompei	pɔ̃pei
+fr	pondichery	pɔ̃diʃeʁi
+fr	porto	pɔʁto
+fr	portugal	pɔʁtygal
+fr	pos	pɔs
+fr	prague	pʁag
+fr	pravda	pʁavda
+fr	prealpes	pʁealp
+fr	pretoria	pʁetɔʁja
+fr	prolog	pʁɔlɔg
+fr	promethee	pʁɔmete
+fr	provence	pʁɔvɑ̃s
+fr	prusse	pʁys
+fr	pse	peɛsø
+fr	ptolemee	ptɔleme
+fr	publiphone	pyblifɔn
+fr	pucelle	pysɛl
+fr	pyrenees	piʁene
+fr	pyrex	piʁɛks
+fr	pythagore	pitagɔʁ
+fr	python	pitɔ̃
+fr	q	ky
+fr	qatar	kataʁ
+fr	quasimodo	kazimɔdo
+fr	quasimodos	kazimɔdo
+fr	quebec	kebɛk
+fr	queensland	kwinslɑ̃d
+fr	quid	kwid
+fr	qwerty	kwɛʁti
+fr	r	ɛʁ
+fr	ra	ʁa
+fr	rabat	ʁaba
+fr	rachmaninov	ʁakmaninɔf
+fr	ram	ʁam
+fr	range	ʁɑ̃ʒ
+fr	raphael	ʁafaɛl
+fr	rastignac	ʁastiɲak
+fr	ravenne	ʁavɛn
+fr	re	ʁɛ
+fr	redemption	ʁedɑ̃psjɔ̃
+fr	redoute	ʁədut
+fr	reims	ʁɛ̃s
+fr	rembrandt	ʁɑ̃bʁɑ̃
+fr	renaissance	ʁənɛsɑ̃s
+fr	renaudot	ʁənodɔ
+fr	restoroute	ʁɛstoʁut
+fr	reunion	ʁeynjɔ̃
+fr	rhenanie	ʁenani
+fr	rhesus	ʁezys
+fr	rhin	ʁɛ̃
+fr	rhodes	ʁɔd
+fr	rhone	ʁon
+fr	rhovyl	ʁɔvil
+fr	rib	ʁib
+fr	ricard	ʁikaʁ
+fr	richard	ʁiʃaʁ
+fr	richter	ʁiʃtɛʁ
+fr	rif	ʁif
+fr	rimmel	ʁimɛl
+fr	rimmels	ʁimɛl
+fr	ring	ʁiŋ
+fr	rio de janeiro	ʁijodədʒanɛʁo
+fr	ripolin	ʁipɔlɛ̃
+fr	ripolins	ʁipɔlɛ̃
+fr	riviera	ʁivjeʁa
+fr	riyad	ʁijad
+fr	rmiste	ɛʁɛmɪst
+fr	rocheuses	ʁɔʃøz
+fr	rodrigue	ʁɔdʁig
+fr	roissy	ʁwasi
+fr	roland	ʁɔlɑ̃
+fr	rolande	ʁɔlɑ̃d
+fr	rom	ʁɔm
+fr	rome	ʁɔm
+fr	romeo	ʁɔmeo
+fr	romulus	ʁɔmylys
+fr	roncevaux	ʁɔ̃svo
+fr	roneo	ʁɔneo
+fr	roneos	ʁɔneo
+fr	ror	ɛʁoɛʁ
+fr	rosette	ʁozɛt
+fr	roumanie	ʁumani
+fr	rtt	ɛʁtete
+fr	rttiste	ɛʁtetist
+fr	ru	ʁy
+fr	ruanda	ʁwɑ̃da
+fr	rubicon	ʁybikɔ̃
+fr	ruhr	ʁuʁ
+fr	russie	ʁysi
+fr	rustine	ʁystin
+fr	rwanda	ʁwɑ̃da
+fr	s	ɛs
+fr	sabin	sabɛ̃
+fr	sabine	sabin
+fr	sacem	sasɛm
+fr	safer	safɛʁ
+fr	sagittaire	saʒitɛʁ
+fr	sahara	saaʁa
+fr	sahel	saɛl
+fr	saintes	sɛ̃t
+fr	salome	salɔme
+fr	salomon	salɔmɔ̃
+fr	salvador	salvadɔʁ
+fr	salzbourg	salzbuʁ
+fr	sam	sam
+fr	samoa	samɔa
+fr	samothrace	samɔtʁas
+fr	samu	samy
+fr	sandow	sɑ̃do
+fr	sandows	sɑ̃do
+fr	sanibroyeur	sanibʁwajœʁ
+fr	sanisette	sanizɛt
+fr	santiago	sɑ̃tjago
+fr	sapho	safo
+fr	sappho	safo
+fr	sarajevo	saʁajevo
+fr	sarcelles	saʁsɛl
+fr	sardaigne	saʁdɛɲ
+fr	sargasses	saʁgas
+fr	sarl	ɛsaɛʁɛl
+fr	sarre	saʁ
+fr	sarrebruck	saʁbʁyk
+fr	satan	satɑ̃
+fr	saturne	satyʁn
+fr	saumur	somyʁ
+fr	savoie	savwa
+fr	saxe	saks
+fr	scandinavie	skɑ̃dinavi
+fr	scanie	skani
+fr	schtroumpf	ʃtʁumf
+fr	schubert	ʃubɛʁ
+fr	scipion	sipjɔ̃
+fr	scorpion	skɔʁpjɔ̃
+fr	scotch	skɔtʃ
+fr	scotchs	skɔtʃ
+fr	scrabble	skʁabl
+fr	scrabbles	skʁabl
+fr	secam	sekam
+fr	secu	seky
+fr	securit	sekyʁit
+fr	seine	sɛn
+fr	seita	seita
+fr	sem	sɛm
+fr	senegal	senegal
+fr	seneque	senɛk
+fr	seoul	seul
+fr	septante	sɛptɑ̃t
+fr	serbie	sɛʁbi
+fr	sernam	sɛʁnam
+fr	seville	sevij
+fr	seychelles	sɛʃɛl
+fr	shanghai	ʃɑ̃gaj
+fr	shetland	ʃɛtlɑ̃d
+fr	siam	sjam
+fr	siberie	sibeʁi
+fr	sicav	sikav
+fr	sicav	sikav
+fr	sicile	sisil
+fr	sicob	sikɔb
+fr	sida	sida
+fr	sienne	sjɛn
+fr	silesie	silezi
+fr	sinai	sinaj
+fr	singapour	sɛ̃gapuʁ
+fr	sion	sjɔ̃
+fr	sirpa	siʁpa
+fr	sisyphe	sizif
+fr	sivom	sivɔm
+fr	sixtine	sikstin
+fr	skai	skaj
+fr	skais	skaj
+fr	slavonie	slavɔni
+fr	slovaquie	slɔvaki
+fr	slovenie	slɔveni
+fr	smag	smag
+fr	smic	smik
+fr	smur	smyʁ
+fr	smyrne	smiʁn
+fr	snes	snɛs
+fr	sni	sni
+fr	socrate	sɔkʁat
+fr	sodome	sɔdɔm
+fr	sofia	sɔfja
+fr	sofres	sɔfʁɛs
+fr	software	sɔftwɛʁ
+fr	solex	sɔlɛks
+fr	soljenitsyne	sɔlʒenitsin
+fr	somalie	sɔmali
+fr	sopalin	sɔpalɛ̃
+fr	sophocle	sɔfɔkl
+fr	sorbonne	sɔʁbɔn
+fr	sorel	sɔʁɛl
+fr	sorlingues	sɔʁlɛ̃g
+fr	sos	ɛsoɛs
+fr	souabe	swab
+fr	soudan	sudɑ̃
+fr	souls	su
+fr	source	suʁs
+fr	spartacus	spaʁtakys
+fr	sparte	spaʁt
+fr	spirou	spiʁu
+fr	spot	spɔt
+fr	spoutnik	sputnik
+fr	square	skwaʁ
+fr	staline	stalin
+fr	stavisky	staviski
+fr	sterling	stɛʁliŋ
+fr	stockholm	stɔkɔlm
+fr	store	stɔʁ
+fr	stravinski	stʁavinski
+fr	stretch	stʁɛtʃ
+fr	studio	stydjo
+fr	sucrette	sykʁɛt
+fr	suede	sɥɛd
+fr	suez	sɥɛz
+fr	suisse	sɥis
+fr	suissesse	sɥisɛs
+fr	sumatra	symatʁa
+fr	superphenix	sypɛʁfeniks
+fr	surinam	syʁinam
+fr	suriname	syʁinam
+fr	swaziland	swazilɑ̃d
+fr	sydney	sidnɛ
+fr	sylvestre	silvɛstʁ
+fr	syrie	siʁi
+fr	t	te
+fr	tacite	tasit
+fr	tacotac	takɔtak
+fr	tadjikistan	tadʒikistɑ̃
+fr	tage	taʒ
+fr	tahiti	taiti
+fr	taiwan	tajwan
+fr	talmud	talmyd
+fr	tamerlan	tamɛʁlɑ̃
+fr	tamise	tamiz
+fr	tananarive	tananaʁiv
+fr	tanger	tɑ̃ʒe
+fr	tantale	tɑ̃tal
+fr	tanzanie	tɑ̃zani
+fr	tartan	taʁtɑ̃
+fr	tartempion	taʁtɑ̃pjɔ̃
+fr	tarzan	taʁzɑ̃
+fr	tasmanie	tasmani
+fr	tati	tati
+fr	taureau	tɔʁo
+fr	taxiphone	taksifɔn
+fr	taxiphones	taksifɔn
+fr	tchad	tʃad
+fr	tchaikovski	tʃajkɔfski
+fr	tchecoslovaquie	tʃekɔslɔvaki
+fr	tchekhov	tʃekɔf
+fr	tchernobyl	tʃɛʁnɔbil
+fr	technicolor	tɛknikɔlɔʁ
+fr	teflon	teflɔ̃
+fr	teflons	teflɔ̃
+fr	teheran	teeʁɑ̃
+fr	teleboutique	telebutik
+fr	telecarte	telekaʁt
+fr	teletel	teletɛl
+fr	teletex	teletɛks
+fr	teletype	teletip
+fr	tenerife	teneʁif
+fr	tennessee	tenesi
+fr	tergal	tɛʁgal
+fr	tergals	tɛʁgal
+fr	tessin	tɛsɛ̃
+fr	texas	tɛksas
+fr	thailande	tajlɑ̃d
+fr	therese	teʁɛz
+fr	thermolactyl	tɛʁmɔlaktil
+fr	thermos	tɛʁmos
+fr	thesee	teze
+fr	thessalonique	tɛsalɔnik
+fr	thomas	tɔma
+fr	ths	teaʃɛs
+fr	tibere	tibɛʁ
+fr	tiberiade	tibeʁjad
+fr	tibet	tibɛ
+fr	tibre	tibʁ
+fr	tigre	tigʁ
+fr	tintoret	tɛ̃tɔʁɛ
+fr	tip	tip
+fr	tir	teiɛʁ
+fr	titan	titɑ̃
+fr	tite	tit
+fr	titicaca	titikaka
+fr	titien	tisjɛ̃
+fr	tms	teɛmɛs
+fr	toc	teose
+fr	togo	tɔgo
+fr	tokyo	tɔkjo
+fr	tolede	tɔlɛd
+fr	tolstoi	tɔlstɔj
+fr	tom	tɔm
+fr	tombouctou	tɔ̃buktu
+fr	tora	tɔʁa
+fr	torah	tɔʁa
+fr	toronto	tɔʁɔ̃to
+fr	toscane	tɔskan
+fr	touraine	tuʁɛn
+fr	tourgueniev	tuʁgenjɛf
+fr	toussaint	tusɛ̃
+fr	toutankhamon	tutɑ̃kamɔ̃
+fr	tpe	tepeø
+fr	transjordanie	tʁɑ̃sʒɔʁdani
+fr	transpac	tʁɑ̃spak
+fr	transylvanie	tʁɑ̃silvani
+fr	trappe	tʁap
+fr	treves	tʁɛv
+fr	trias	tʁijas
+fr	tristan	tʁistɑ̃
+fr	troie	tʁwa
+fr	trotski	tʁɔtski
+fr	troyen	tʁwajɛ̃
+fr	troyenne	tʁwajɛn
+fr	tsf	teɛsɛf
+fr	tuc	tyk
+fr	tunis	tynis
+fr	tunisie	tynizi
+fr	tup	typ
+fr	tupperware	typɛʁwɛʁ
+fr	turkestan	tyʁkɛstɑ̃
+fr	turkmenistan	tyʁkmenistɑ̃
+fr	turquie	tyʁki
+fr	tyrol	tiʁɔl
+fr	u	y
+fr	uap	yape
+fr	ubu	yby
+fr	ukraine	ykʁɛn
+fr	ulster	ylstɛʁ
+fr	ulysse	ylis
+fr	ump	yɛmpe
+fr	unedic	ynedik
+fr	unef	ynɛf
+fr	unesco	ynɛsko
+fr	unicef	ynisɛf
+fr	uranus	yʁanys
+fr	urss	yʁs
+fr	urssaf	yʁsaf
+fr	uruguay	yʁygwɛ
+fr	us	ys
+fr	usp	yɛspe
+fr	utah	yta
+fr	utrecht	ytʁɛkt
+fr	v	ve
+fr	val	val
+fr	valais	valɛ
+fr	valence	valɑ̃s
+fr	valve	valv
+fr	vancouver	vɑ̃kuvɛʁ
+fr	vanuatu	vanwatu
+fr	varsovie	vaʁsɔvi
+fr	vatican	vatikɑ̃
+fr	velcro	vɛlkʁo
+fr	velpeau	vɛlpo
+fr	velux	velyks
+fr	vendredi	vɑ̃dʁədi
+fr	venezuela	venezɥela
+fr	venise	vəniz
+fr	venus	venys
+fr	verdi	vɛʁdi
+fr	verdun	vɛʁdœ̃
+fr	vermont	vɛʁmɔ̃
+fr	veronese	veʁɔnɛz
+fr	versailles	vɛʁsaj
+fr	verseau	vɛʁso
+fr	vesuve	vezyv
+fr	viandox	vjɑ̃dɔks
+fr	vichy	viʃi
+fr	victoria	viktɔʁja
+fr	vidal	vidal
+fr	vienne	vjɛn
+fr	vierge	vjɛʁʒ
+fr	villette	vilɛt
+fr	vilnius	vilnjys
+fr	vip	viajpi
+fr	virgile	viʁʒil
+fr	virginie	viʁʒini
+fr	visa	viza
+fr	visitation	vizitasjɔ̃
+fr	vistule	vistyl
+fr	volga	vɔlga
+fr	voltaire	vɔltɛʁ
+fr	vosges	voʒ
+fr	vtc	vetese
+fr	vtt	vetete
+fr	vulcain	vylkɛ̃
+fr	w	dubləve
+fr	wagner	vagnɛʁ
+fr	walkman	wɔkman
+fr	walkmans	wɔkman
+fr	wallonie	walɔni
+fr	washington	waʃiŋtɔn
+fr	watergate	watœʁgɛt
+fr	web	wɛb
+fr	westphalie	vɛsfali
+fr	wight	wajt
+fr	wisconsin	wiskɔnsin
+fr	wyoming	wajɔmiŋ
+fr	wysiwyg	wiziwig
+fr	x	iks
+fr	xerocopie	gseʁɔkɔpi
+fr	xerographie	gseʁɔgʁafi
+fr	xerxes	gzeʁksɛs
+fr	xylophene	ksilɔfɛn
+fr	y	igʁɛk
+fr	yalta	jalta
+fr	yaounde	jaunde
+fr	yellowstone	jeloston
+fr	yemen	jemɛn
+fr	yeu	jø
+fr	yougoslavie	jugɔslavi
+fr	z	zɛd
+fr	zac	zak
+fr	zacharie	zakaʁi
+fr	zad	zad
+fr	zagreb	zagʁɛb
+fr	zaire	zaiʁ
+fr	zambeze	zɑ̃bɛz
+fr	zambie	zɑ̃bi
+fr	zanzibar	zɑ̃zibaʁ
+fr	zazie	zazi
+fr	zep	zɛp
+fr	zeus	dzøs
+fr	zimbabwe	zimbabwe
+fr	zip	zip
+fr	zodiac	zɔdjak
+fr	zoom	zum
+fr	zoroastre	zɔʁɔastʁ
+fr	zoulouland	zululɑ̃d
+fr	zululand	zululɑ̃d
+fr	zup	zyp
+fr	zurich	zyʁik
+fr	ève	ɛv
+fr	écosse	ekɔs
+fr	édimbourg	edɛ̃buʁ
+fr	édouard	edwaʁ
+fr	égee	eʒe
+fr	église	egliz
+fr	égypte	eʒipt
+fr	élastiss	elastis
+fr	électre	elɛktʁ
+fr	élie	eli
+fr	élisabeth	elizabɛt
+fr	élysee	elize
+fr	éminence	eminɑ̃s
+fr	énee	ene
+fr	éneide	eneid
+fr	éole	eɔl
+fr	éoliennes	eɔljɛn
+fr	éphese	efɛz
+fr	épicure	epikyʁ
+fr	épidaure	epidɔʁ
+fr	équateur	ekwatœʁ
+fr	érasme	eʁasm
+fr	érevan	eʁevɑ̃
+fr	érie	eʁje
+fr	érin	eʁin
+fr	éros	eʁos
+fr	érythree	eʁitʁe
+fr	ésope	ezɔp
+fr	état	eta
+fr	états	eta
+fr	éthiopie	etjɔpi
+fr	étienne	etjɛn
+fr	étrurie	etʁyʁi
+fr	ézechiel	ezekjɛl
+fr	œdipe	edip
+de	aalburg	ˈaːlbʊʁk
+de	abbaufeld	ˈapbaʊ̯ˌfɛlt
+de	abbruchstein	ˈapˌbʁʊxˌʃtaɪ̯n
+de	abenberg	ˈaːbn̩ˌbɛʁk
+de	abensberg	ˈaːbn̩sˌbɛʁk
+de	aberwitz	ˈaːbɐˌvɪt͡s
+de	abfallwirtschaftshof	ˌapfalˈvɪʁtʃaftshoːf
+de	ablaufberg	ˈaplaʊ̯fˌbɛʁk
+de	abschnittsburg	ˈapʃnɪt͡sˌbʊʁk
+de	ackerfeld	ˈakɐˌfɛlt
+de	ackermann	ˈakɐˌman
+de	ackersmann	ˈakɐsˌman
+de	adalmann	ˈaːdalˌman
+de	adlershof	ˈaːdlɐsˌhoːf
+de	adlerstein	ˈaːdlɐˌʃtaɪ̯n
+de	adobe	aˈdoːbə
+de	adorf	ˈaːdoɐ̯f
+de	ahrensburg	ˈaːʁənsbʊʁk
+de	aischbach	ˈaɪ̯ʃˌbax
+de	alaunstein	aˈlaʊ̯nˌʃtaɪ̯n
+de	allensbach	ˈalənsˌbax
+de	allenstein	ˈalənˌʃtaɪ̯n
+de	alpirsbach	ˈalpɪʁsˌbax
+de	alsfeld	ˈalsfɛlt
+de	altbischof	ˈaltˌbɪʃoːf
+de	altdorf	ˈaltˌdɔʁf
+de	altenberg	ˈaltn̩ˌbɛʁk
+de	altenburg	ˈaltn̩ˌbʊʁk
+de	altlandsberg	ˈaltlant͡sbɛʁk
+de	altmannsdorf	ˈaltmansˌdɔʁf
+de	amazon	amaˈt͡soːn
+de	amazonasregenwald	amaˈt͡soːnasˌʁeːɡn̩valt
+de	amberg	ˈambɛʁk
+de	amd	aːʔɛmˈdeː
+de	amorbach	ˈaːmoːɐ̯ˌbax
+de	ampelmann	ˈampl̩ˌman
+de	amselfeld	ˈamzl̩ˌfɛlt
+de	amsterdam	ˌamstɐˈdam
+de	amtmann	ˈamtˌman
+de	amöneburg	aˈmøːnəˌbʊʁk
+de	andenvolks	ˈandn̩ˌfɔlks
+de	android	andʁoˈiːt
+de	angerdorf	ˈaŋɐˌdɔʁf
+de	annaberg	ˈanaˌbɛʁk
+de	annaburg	ˈanaˌbʊʁk
+de	ansbach	ˈansbax
+de	antiwitz	ˈantiˌvɪt͡s
+de	app	ɛp
+de	apple	ˈæpəl
+de	arbeitsfeld	ˈaʁbaɪ̯t͡sˌfɛlt
+de	arbeitsmann	ˈaʁbaɪ̯t͡sˌman
+de	arenberg	ˈaːʁənbɛʁk
+de	arlberg	ˈaʁlˌbɛʁk
+de	arneburg	ˈaʁnəˌbʊʁk
+de	arnsberg	ˈaʁnsˌbɛʁk
+de	arzberg	ˈaʁt͡sˌbɛʁk
+de	arztwitz	ˈaʁt͡stˌvɪt͡s
+de	aschaffenburg	aˈʃafn̩ˌbʊʁk
+de	aschemann	ˈaʃəˌman
+de	aschenbach	ˈaʃn̩ˌbax
+de	asterstein	ˈastɐˌʃtaɪ̯n
+de	atlanta	atˈlanta
+de	atzgersdorf	ˈat͡sɡɐsˌdɔʁf
+de	auerbach	ˈaʊ̯ɐˌbax
+de	auersberg	ˈaʊ̯ɐsˌbɛʁk
+de	augsburg	ˈaʊ̯ksbʊʁk
+de	augustusburg	aʊ̯ˈɡʊstʊsˌbʊʁk
+de	aulendorf	ˈaʊ̯lənˌdɔʁf
+de	auschwitz	ˈaʊ̯ʃvɪt͡s
+de	ausfallhof	ˈaʊ̯sfalhoːf
+de	auto	ˈaʊ̯to
+de	autofriedhof	ˈaʊ̯toˌfʁiːthoːf
+de	auwald	ˈaʊ̯ˌvalt
+de	außenhandelskaufmann	ˈaʊ̯sn̩handl̩sˌkaʊ̯fman
+de	babelsberg	ˈbaːbl̩sˌbɛʁk
+de	bach	bax
+de	backend	ˈbakn̩t
+de	backstein	ˈbakʃtaɪ̯n
+de	bahnhof	ˈbaːnˌhoːf
+de	bahrenfeld	ˈbaːʁənˌfɛlt
+de	baierbrunn	ˌbaɪ̯ɐˈbʁʊn
+de	baiersdorf	ˈbaɪ̯ɐsˌdɔʁf
+de	ballermann	ˈbalɐˌman
+de	bamberg	ˈbambɛʁk
+de	bambuswald	ˈbambʊsˌvalt
+de	bannwald	ˈbanˌvalt
+de	barcelona	ˌbaʁsəˈloːna
+de	barmann	ˈbaːɐ̯ˌman
+de	barsinghausen	ˌbaʁzɪŋˈhaʊ̯zn̩
+de	bauerndorf	ˈbaʊ̯ɐnˌdoʁf
+de	bauernhof	ˈbaʊ̯ɐnˌhoːf
+de	bauersmann	ˈbaʊ̯ɐsˌman
+de	bauhof	ˈbaʊ̯ˌhoːf
+de	baumann	ˈbaʊ̯man
+de	baumwollfeld	ˈbaʊ̯mvɔlˌfɛlt
+de	baustein	ˈbaʊ̯ˌʃtaɪ̯n
+de	bayerwald	ˈbaɪ̯ɐˌvalt
+de	beamtenwitz	bəˈʔamtn̩ˌvɪt͡s
+de	bedienfeld	bəˈdiːnˌfɛlt
+de	bendorf	ˈbɛndɔʁf
+de	benneckenstein	ˈbɛnəkn̩ˌʃtaɪ̯n
+de	bennewitz	ˈbɛnəvɪt͡s
+de	beobachtungsfeld	bəˈʔoːbaxtʊŋsˌfɛlt
+de	berg	bɛʁk
+de	bergdorf	ˈbɛʁkˌdɔʁf
+de	bergfeld	ˈbɛʁɡfɛlt
+de	bergkarabach	ˈbɛʁkkaʁaˌbax
+de	bergmann	ˈbɛʁkˌman
+de	bergvolks	ˈbɛʁkˌfɔlks
+de	berlin	bɛʁˈliːn
+de	bernburg	ˈbɛʁnˌbʊʁk
+de	bernsdorf	ˈbɛʁnsˌdɔʁf
+de	bernstein	ˈbɛʁnˌʃtaɪ̯n
+de	bersenbrück	ˈbɛʁzn̩ˌbʁʏk
+de	berufsfeld	bəˈʁuːfsˌfɛlt
+de	betonstein	beˈtɔŋˌʃtaɪ̯n
+de	betzenstein	ˈbɛt͡sn̩ˌʃtaɪ̯n
+de	bexbach	ˈbɛksˌbax
+de	bezirkshauptmann	bəˈt͡sɪʁksˌhaʊ̯ptman
+de	biberburg	ˈbiːbɐˌbʊʁk
+de	biedermann	ˈbiːdɐˌman
+de	biedermannsdorf	ˈbiːdɐmansˌdɔʁf
+de	bielefeld	ˈbiːləfɛlt
+de	bienenvolks	ˈbiːnənˌfɔlks
+de	bienewitz	ˈbiːnəˌvɪt͡s
+de	biermann	ˈbiːɐ̯ˌman
+de	bildwitz	ˈbɪltˌvɪt͡s
+de	bimsstein	ˈbɪmsˌʃtaɪ̯n
+de	bingerbrück	bɪŋɐˈbʁʏk
+de	birkenwald	ˈbɪʁkn̩ˌvalt
+de	birkwald	ˈbɪʁkˌvalt
+de	bischof	ˈbɪʃoːf
+de	bitburg	ˈbɪtˌbʊʁk
+de	bitterfeld	ˈbɪtɐˌfɛlt
+de	blachfeld	ˈblaxˌfɛlt
+de	blasenstein	ˈblaːzn̩ˌʃtaɪ̯n
+de	blatterwald	ˈblɛtɐˌvalt
+de	blaumann	ˈblaʊ̯ˌman
+de	blickfeld	ˈblɪkˌfɛlt
+de	blizzard	ˈblɪzɐt
+de	blocksberg	ˈblɔksbɛʁk
+de	blondinenwitz	blɔnˈdiːnənˌvɪt͡s
+de	bluetooth	ˈbluːtuːθ
+de	blumenfeld	ˈbluːmənˌfɛlt
+de	blödmann	ˈbløːtˌman
+de	bohnsdorf	ˈboːnsˌdɔʁf
+de	boizenburg	ˈbɔɪ̯t͡sn̩ˌbʊʁk
+de	bootsmann	ˈboːt͡sman
+de	bordeaux	bɔʁˈdoː
+de	bordstein	ˈbɔʁtˌʃtaɪ̯n
+de	borgholzhausen	bɔʁkhɔlt͡sˈhaʊ̯zn̩
+de	brandenburg	ˈbʁandn̩bʊʁk
+de	braubach	ˈbʁaʊ̯ˌbax
+de	braunsdorf	ˈbʁɔɪ̯nsˌdɔʁf
+de	breckerfeld	ˈbʁɛkɐˌfɛlt
+de	brief	bʁiːf
+de	bromberg	ˈbʁɔmbɛʁk
+de	browser	ˈbʁaʊ̯zɐ
+de	brudervolks	ˈbʁuːdɐˌfɔlks
+de	buchenmischwald	ˈbuːxn̩ˌmɪʃvalt
+de	buchenwald	ˈbuːxn̩ˌvalt
+de	buchwald	ˈbuːxˌvalt
+de	buhmann	ˈbuːˌman
+de	bundesfinanzhof	ˈbʊndəsfiˌnant͡shoːf
+de	bundesgerichtshof	ˈbʊndəsɡəˌʁɪçt͡shoːf
+de	bundesrechnungshof	ˈbʊndəsˌʁɛçnʊŋshoːf
+de	bundesvolks	ˈbʊndəsˌfɔlks
+de	buntsandstein	ˈbʊntzantˌʃtaɪ̯n
+de	burg	bʊʁk
+de	burger	ˈbœːɐ̯ɡɐ
+de	burglengenfeld	bʊʁkˈlɛŋənˌfɛlt
+de	busbahnhof	ˈbʊsbaːnˌhoːf
+de	buschmann	ˈbʊʃˌman
+de	buschwald	ˈbʊʃˌvalt
+de	bushof	ˈbʊshoːf
+de	butterberg	ˈbʊtɐˌbɛʁk
+de	butzbach	ˈbʊt͡sˌbax
+de	butzemann	ˈbʊt͡səˌman
+de	böhmerwald	ˈbøːmɐˌvalt
+de	böseckendorf	ˈbøːzɛkn̩ˌdɔʁf
+de	büchmann	ˈbyːçman
+de	bückeburg	ˈbʏkəˌbʊʁk
+de	büdelsdorf	ˈbyːdl̩sˌdɔʁf
+de	calmbach	ˈkalmˌbax
+de	chicago	ʃiˈkaːɡo
+de	chinamann	ˈkiːnaˌman
+de	cloppenburg	ˈklɔpn̩ˌbʊʁk
+de	cloud	klaʊ̯t
+de	clubobmann	ˈklʊpˌɔpman
+de	coburg	ˈkoːbʊʁk
+de	coca	ˈkoːka
+de	code	koːt
+de	codex	ˈkoːdɛks
+de	coesfeld	ˈkoːsˌfɛlt
+de	cola	ˈkoːla
+de	computerfachmann	kɔmˈpjuːtɐˌfaxman
+de	containerdorf	kɔnˈteːnɐˌdɔʁf
+de	copilot	ˈkoːpiloːt
+de	creuzburg	ˈkʁɔɪ̯t͡sˌbʊʁk
+de	cronenberg	ˈkʁoːnənˌbɛʁk
+de	csaterberg	ˈt͡ʃaːtɐˌbɛʁk
+de	cystein	t͡sʏsteˈiːn
+de	czernowitz	ˈt͡ʃɛʁnovɪt͡s
+de	da	daː
+de	dame	ˈdaːmə
+de	datenfeld	ˈdaːtn̩ˌfɛlt
+de	deadline	ˈdɛdlain
+de	deggendorf	ˈdɛɡn̩ˌdɔʁf
+de	delbrück	ˈdɛlˌbʁʏk
+de	delsberg	ˈdeːlsˌbɛʁk
+de	deutschlandsberg	dɔɪ̯t͡ʃˈlant͡sbɛʁk
+de	dialektwitz	diaˈlɛktˌvɪt͡s
+de	dienstmann	ˈdiːnstˌman
+de	dierdorf	ˈdiːɐ̯ˌdɔʁf
+de	dietzenbach	ˈdiːt͡sn̩ˌbax
+de	dillenburg	ˈdɪlənˌbʊʁk
+de	dobermann	ˈdoːbɐˌman
+de	dominostein	ˈdoːminoˌʃtaɪ̯n
+de	dorf	dɔʁf
+de	dorfbach	ˈdɔʁfˌbax
+de	dorfbahnhof	ˈdɔʁfbaːnˌhoːf
+de	dorffriedhof	ˈdɔʁfˌfʁiːthoːf
+de	dorfgasthof	ˈdɔʁfɡastˌhoːf
+de	download	ˈdaʊ̯nloʊd
+de	drahtziehstein	ˈdʁaːtt͡siːˌʃtaɪ̯n
+de	dransfeld	ˈdʁansˌfɛlt
+de	dreiseithof	dʁaɪ̯ˈzaɪ̯thoːf
+de	drogenhochburg	ˈdʁoːɡn̩ˌhoːxbʊʁk
+de	dschungelwald	ˈd͡ʒʊŋl̩ˌvalt
+de	duisburg	ˈdyːsbʊʁk
+de	dunkelfeld	ˈdʊŋkl̩ˌfɛlt
+de	durchschnittsmann	ˈdʊʁçʃnɪt͡sˌman
+de	dünaburg	ˈdyːnabʊʁk
+de	düsseldorf	ˈdʏsl̩ˌdɔʁf
+de	eberbach	ˈeːbɐˌbax
+de	ebersbach	ˈeːbɐsˌbax
+de	eckelmann	ˈɛkl̩ˌman
+de	eckstein	ˈɛkˌʃtaɪ̯n
+de	edelmann	ˈeːdl̩ˌman
+de	edelstein	ˈeːdl̩ˌʃtaɪ̯n
+de	ehemann	ˈeːəˌman
+de	ehrenbreitstein	eːʁənˈbʁaɪ̯tʃtaɪ̯n
+de	ehrenmann	ˈeːʁənˌman
+de	eibenwald	ˈaɪ̯bn̩ˌvalt
+de	eichenwald	ˈaɪ̯çn̩ˌvalt
+de	eichsfeld	ˈaɪ̯çsfɛlt
+de	eichwald	ˈaɪ̯çˌvalt
+de	eiermann	ˈaɪ̯ɐˌman
+de	eifeldorf	ˈaɪ̯fl̩ˌdɔʁf
+de	eilenburg	ˈaɪ̯lənˌbʊʁk
+de	eingabefeld	ˈaɪ̯nɡaːbəˌfɛlt
+de	eingeborenenvolks	ˈaɪ̯nɡəˌboːʁənənˌfɔlks
+de	einstein	ˈaɪ̯nʃtaɪ̯n
+de	einzelberg	ˈaɪ̯nt͡sl̩ˌbɛʁk
+de	einödhof	ˈaɪ̯nʔøːtˌhoːf
+de	eisberg	ˈaɪ̯sˌbɛʁk
+de	eisfeld	ˈaɪ̯sˌfɛlt
+de	eismann	ˈaɪ̯sˌman
+de	elsterberg	ˈɛlstɐˌbɛʁk
+de	ema	ˈeːma
+de	email	eˈmaɪ̯
+de	engelsburg	ˈɛŋəlsbʊʁk
+de	engmann	ˈɛŋˌman
+de	eppstein	ˈɛpˌʃtaɪ̯n
+de	erbach	ˈɛʁbax
+de	erbendorf	ˈɛʁbn̩ˌdɔʁf
+de	erbsenfeld	ˈɛʁpsn̩ˌfɛlt
+de	erdgasfeld	ˈeːɐ̯tɡaːsˌfɛlt
+de	erdmagnetfeld	ˈeːɐ̯tmaˌɡneːtfɛlt
+de	erdmann	ˈeːɐ̯tman
+de	erdölfeld	ˈeːɐ̯tʔøːlˌfɛlt
+de	erlenbach	ˈɛʁlənˌbax
+de	eruptivgestein	eʁʊpˈtiːfɡəˌʃtaɪ̯n
+de	erzbischof	ˈeːɐ̯t͡sˌbɪʃoːf
+de	eschenbach	ˈɛʃn̩ˌbax
+de	eschenwald	ˈɛʃn̩ˌvalt
+de	eukalyptuswald	ɔɪ̯kaˈlʏptʊsˌvalt
+de	exmann	ˈɛksˌman
+de	experimentierfeld	ɛkspeʁimɛnˈtiːɐ̯ˌfɛld
+de	fabrikschornstein	faˈbʁiːkʃɔʁnˌʃtaɪ̯n
+de	facebook	ˈfɛɪ̯sbʊk
+de	fachmann	ˈfaxˌman
+de	fahrensmann	ˈfaːʁənsˌman
+de	fahrerfeld	ˈfaːʁɐˌfɛlt
+de	fahrmann	ˈfɛːɐ̯ˌman
+de	fakalwitz	fɛˈkaːlˌvɪt͡s
+de	falkenberg	ˈfalkn̩ˌbɛʁk
+de	falkenstein	ˈfalkn̩ˌʃtaɪ̯n
+de	feature	ˈfiːt͡ʃɐ
+de	feedback	ˈfiːtbɛk
+de	feld	fɛlt
+de	feldstein	ˈfɛltˌʃtaɪ̯n
+de	fellbach	ˈfɛlbax
+de	felsberg	ˈfɛlsˌbɛʁk
+de	felsgestein	ˈfɛlsɡəˌʃtaɪ̯n
+de	feriendorf	ˈfeːʁiənˌdɔʁf
+de	feuerberg	ˈfɔɪ̯ɐbɛʁk
+de	feuerstein	ˈfɔɪ̯ɐˌʃtaɪ̯n
+de	feuerwehrmann	ˈfɔɪ̯ɐveːɐ̯ˌman
+de	fichtelberg	ˈfɪçtl̩ˌbɛʁk
+de	fichtenwald	ˈfɪçtn̩ˌvalt
+de	firewall	ˈfaɪ̯ɐˌvɔːl
+de	fischerdorf	ˈfɪʃɐˌdɔʁf
+de	flachmann	ˈflaxˌman
+de	flattermann	ˈflatɐˌman
+de	fleischberg	ˈflaɪ̯ʃˌbɛʁk
+de	flensburg	ˈflɛnsbʊʁk
+de	fliegenstein	ˈfliːɡn̩ˌʃtaɪ̯n
+de	flintstein	ˈflɪntˌʃtaɪ̯n
+de	floridsdorf	ˈfloːʁɪt͡sˌdɔʁf
+de	fluchtburg	ˈflʊxtˌbʊʁk
+de	flugzeugfriedhof	ˈfluːkt͡sɔɪ̯kˌfʁiːthoːf
+de	flurstein	ˈfluːɐ̯ˌʃtaɪ̯n
+de	flüchtlingsdorf	ˈflʏçtlɪŋsˌdɔʁf
+de	flüsterwitz	ˈflʏstɐˌvɪt͡s
+de	fohnsdorf	ˈfoːnsˌdɔʁf
+de	follower	ˈfɔloʊɐ
+de	forchtenberg	ˈfɔʁçtn̩ˌbɛʁk
+de	formkaufmann	ˈfɔʁmkaʊ̯fˌman
+de	formstein	ˈfɔʁmˌʃtaɪ̯n
+de	forschungsfeld	ˈfɔʁʃʊŋsˌfɛlt
+de	forstmann	ˈfɔʁstˌman
+de	forward	ˈfoːɐ̯vɐt
+de	frammersbach	ˈfʁamɐsˌbax
+de	frankenberg	ˈfʁaŋkn̩ˌbɛʁk
+de	franzburg	ˈfʁant͡sˌbʊʁk
+de	franzmann	ˈfʁant͡sˌman
+de	frauenfeld	ˈfʁaʊ̯ənˌfɛlt
+de	frauenstein	ˈfʁaʊ̯ənˌʃtaɪ̯n
+de	freiberg	ˈfʁaɪ̯ˌbɛʁk
+de	freiburg	ˈfʁaɪ̯bʊʁk
+de	freiungsstein	ˈfʁaɪ̯ʊŋsˌʃtaɪ̯n
+de	freudenberg	ˈfʁɔɪ̯dn̩ˌbɛʁk
+de	freyburg	ˈfʁaɪ̯ˌbʊʁk
+de	friedberg	ˈfʁiːtˌbɛʁk
+de	friedemann	ˈfʁiːdəman
+de	friedhof	ˈfʁiːtˌhoːf
+de	friedrichsdorf	ˈfʁiːdʁɪçsˌdɔʁf
+de	friedwald	ˈfʁiːtˌvalt
+de	frohburg	ˈfʁoːˌbʊʁk
+de	fronhof	ˈfʁoːnˌhoːf
+de	frontmann	ˈfʁɔntˌman
+de	froschmann	ˈfʁɔʃˌman
+de	fröndenberg	ˈfʁœndn̩ˌbɛʁk
+de	fuhrmann	ˈfuːɐ̯ˌman
+de	fußballfeld	ˈfuːsbalˌfɛlt
+de	fußvolks	ˈfuːsˌfɔlks
+de	föhrenwald	ˈføːʁənˌvalt
+de	fürstbischof	ˌfʏʁstˈbɪʃoːf
+de	gaildorf	ˈɡaɪ̯ldɔʁf
+de	galgenberg	ˈɡalɡn̩ˌbɛʁk
+de	gallenstein	ˈɡalənˌʃtaɪ̯n
+de	gaming	ˈɡɛɪ̯mɪŋ
+de	ganserndorf	ˈɡɛnzɐnˌdɔʁf
+de	ganzenmüller	ˈɡant͡sn̩ˌmʏlɐ
+de	gasfeld	ˈɡaːsˌfɛlt
+de	gasthof	ˈɡastˌhoːf
+de	gates	ɡeːt͡s
+de	gebirgsdorf	ɡəˈbɪʁksˌdɔʁf
+de	gedenkstein	ɡəˈdɛŋkˌʃtaɪ̯n
+de	gefangnishof	ɡəˈfɛŋnɪsˌhoːf
+de	gefolgsmann	ɡəˈfɔlksˌman
+de	geisenfeld	ˈɡaɪ̯zn̩ˌfɛlt
+de	geisterbahnhof	ˈɡaɪ̯stɐbaːnˌhoːf
+de	geleitsmann	ɡəˈlaɪ̯t͡sˌman
+de	gengenbach	ˈɡɛŋənˌbax
+de	gerichtshof	ɡəˈʁɪçt͡sˌhoːf
+de	gernsbach	ˈɡɛʁnsbax
+de	gerolstein	ˈɡeːʁɔlˌʃtaɪ̯n
+de	gerstenfeld	ˈɡɛʁstn̩ˌfɛlt
+de	gersthof	ɡɛʁstˈhoːf
+de	geröllfeld	ɡəˈʁœlˌfɛlt
+de	geröllstein	ɡəˈʁœlˌʃtaɪ̯n
+de	geschaftsmann	ɡəˈʃɛft͡sˌman
+de	gesichtsfeld	ɡəˈzɪçt͡sˌfɛlt
+de	gestein	ɡəˈʃtaɪ̯n
+de	getreidefeld	ɡəˈtʁaɪ̯dəˌfɛlt
+de	gevelsberg	ˈɡeːfl̩sˌbɛʁk
+de	gewahrsmann	ɡəˈvɛːɐ̯sˌman
+de	gewanndorf	ɡəˈvanˌdɔʁf
+de	gewölbestein	ɡəˈvœlbəˌʃtaɪ̯n
+de	gießbach	ˈɡiːsˌbax
+de	gladenbach	ˈɡlaːdn̩ˌbax
+de	glasbaustein	ˈɡlaːsˌbaʊ̯ʃtaɪ̯n
+de	glücksburg	ˈɡlʏksˌbʊʁk
+de	glühbirnenwitz	ˈɡlyːˌbɪʁnənvɪt͡s
+de	goethe	ˈɡøːtə
+de	goldberg	ˈɡɔltˌbɛʁk
+de	goldschmidt	ˈɡɔltˌʃmɪt
+de	google	ˈɡuːɡl̩
+de	gottesmann	ˈɡɔtəsˌman
+de	graberfeld	ˈɡʁɛːbɐˌfɛlt
+de	grabstein	ˈɡʁaːpˌʃtaɪ̯n
+de	grafenberg	ˈɡʁɛːfn̩ˌbɛʁk
+de	granatstein	ɡʁaˈnaːtˌʃtaɪ̯n
+de	gravitationsfeld	ɡʁavitaˈt͡si̯oːnsˌfɛlt
+de	greifswald	ˈɡʁaɪ̯fsvalt
+de	grenzbach	ˈɡʁɛnt͡sˌbax
+de	grenzbahnhof	ˈɡʁɛnt͡sbaːnˌhoːf
+de	grenzdorf	ˈɡʁɛnt͡sˌdɔʁf
+de	grenzstein	ˈɡʁɛnt͡sˌʃtaɪ̯n
+de	grenzvolks	ˈɡʁɛnt͡sˌfɔlks
+de	großbreitenbach	ˌɡʁoːsˈbʁaɪ̯tənbax
+de	großröhrsdorf	ˌɡʁoːsˈʁøːʁsdɔʁf
+de	grundstein	ˈɡʁʊntˌʃtaɪ̯n
+de	grunewald	ˈɡʁuːnəˌvalt
+de	grünberg	ˈɡʁyːnbɛʁk
+de	grünsfeld	ˈɡʁyːnsfɛlt
+de	gundermann	ˈɡʊndɐˌman
+de	guntramsdorf	ˈɡʊntʁamsˌdɔʁf
+de	gunzenhausen	ɡʊnt͡sn̩ˈhaʊ̯zn̩
+de	gutshof	ˈɡuːt͡sˌhoːf
+de	götterberg	ˈɡœtɐˌbɛʁk
+de	günzburg	ˈɡʏnt͡sbʊʁk
+de	güterbahnhof	ˈɡyːtɐˌbaːnhoːf
+de	haarmann	ˈhaːɐ̯ˌman
+de	haberfeld	ˈhaːbɐˌfɛlt
+de	habsburg	ˈhaːpsˌbʊʁk
+de	hachenberg	ˈhaxn̩ˌbɛʁk
+de	hachenburg	ˈhaxn̩ˌbʊʁk
+de	hack	hak
+de	hacker	ˈhakɐ
+de	hafendorf	ˈhaːfn̩ˌdɔʁf
+de	haferfeld	ˈhaːfɐˌfɛlt
+de	hagenbach	ˈhaːɡn̩ˌbax
+de	haiterbach	ˈhaɪ̯tɐˌbax
+de	halbedelstein	ˈhalpʔeːdl̩ˌʃtaɪ̯n
+de	hallenberg	ˈhalənˌbɛʁk
+de	halo	ˈhaːlo
+de	hamburg	ˈhambʊʁk
+de	hammelburg	ˈhaml̩ˌbʊʁk
+de	hampelmann	ˈhampl̩man
+de	handlervolks	ˈhɛndlɐˌfɔlks
+de	handstein	ˈhantˌʃtaɪ̯n
+de	harburg	ˈhaːɐ̯bʊʁk
+de	hardware	ˈhaːɐ̯tvɛːɐ̯
+de	harry	ˈhaʁi
+de	hartmann	ˈhaʁtman
+de	haufendorf	ˈhaʊ̯fn̩ˌdɔʁf
+de	hauptbahnhof	ˈhaʊ̯ptbaːnˌhoːf
+de	hauptbootsmann	ˈhaʊ̯ptˌboːt͡sman
+de	hauptmann	ˈhaʊ̯ptˌman
+de	hausberg	ˈhaʊ̯sˌbɛʁk
+de	hausen	ˈhaʊ̯zn̩
+de	hausmann	ˈhaʊ̯sman
+de	hauswald	ˈhaʊ̯sˌvalt
+de	hauzenberg	ˈhaʊ̯t͡sn̩ˌbɛʁk
+de	heckelmann	ˈhɛkl̩ˌman
+de	heidelberg	ˈhaɪ̯dl̩bɛɐ̯k
+de	heidenreichstein	haɪ̯dn̩ʁaɪ̯çˈʃtaɪ̯n
+de	heiermann	ˈhaɪ̯ɐˌman
+de	heiligenbrunn	ˌhaɪ̯lɪɡn̩ˈbʁʊn
+de	heimatdorf	ˈhaɪ̯matˌdɔʁf
+de	heimbach	ˈhaɪ̯mˌbax
+de	heinemann	ˈhaɪ̯nəman
+de	hellmann	ˈhɛlˌman
+de	hemsbach	ˈhɛmsˌbax
+de	henkelmann	ˈhɛŋkl̩ˌman
+de	hennersdorf	ˈhɛnɐsˌdɔʁf
+de	hennigsdorf	ˈhɛnɪçsˌdɔʁf
+de	henry	ˈhɛnʁi
+de	hermann	ˈhɛʁman
+de	herrenberg	ˈhɛʁənˌbɛʁk
+de	herrenhof	ˈhɛʁənˌhoːf
+de	herrenvolks	ˈhɛʁənˌfɔlks
+de	herrenwitz	ˈhɛʁənˌvɪt͡s
+de	herrmann	ˈhɛʁman
+de	herrschaftsgrenzstein	ˈhɛʁʃaft͡sˌɡʁɛnt͡sʃtaɪ̯n
+de	hersfeld	ˈhɛʁsfɛlt
+de	herzberg	ˈhɛʁt͡sˌbɛʁk
+de	hesselberg	ˈhɛsl̩ˌbɛʁk
+de	heubach	ˈhɔɪ̯bax
+de	heumüller	ˈhɔɪ̯ˌmʏlɐ
+de	hilpoltstein	ˈhɪlpɔltˌʃtaɪ̯n
+de	himberg	ˈhɪmbeɐk
+de	hinkelstein	ˈhɪŋkl̩ˌʃtaɪ̯n
+de	hinterhof	ˈhɪntɐˌhoːf
+de	hintermann	ˈhɪntɐˌman
+de	hirschberg	ˈhɪʁʃˌbɛʁk
+de	hirtenvolks	ˈhɪʁtn̩ˌfɔlks
+de	hochburg	ˈhoːxˌbʊʁk
+de	hochwald	ˈhoːxˌvalt
+de	hof	hoːf
+de	hoffmann	ˈhɔfˌman
+de	hofmann	ˈhoːfˌman
+de	hohenberg	ˈhoːənˌbɛʁk
+de	hohlblockstein	ˈhoːlblɔkˌʃtaɪ̯n
+de	hohnstein	ˈhoːnˌʃtaɪ̯n
+de	hollabrunn	hɔlaˈbʁʊn
+de	hollfeld	ˈhɔlˌfɛlt
+de	holmes	ˈhɔlməs
+de	holstein	ˈhɔlˌʃtaɪ̯n
+de	holzhof	ˈhɔlt͡sˌhoːf
+de	holzmüller	ˈhɔlt͡sˌmʏlɐ
+de	homann	ˈhoːman
+de	homberg	ˈhɔmbɛʁk
+de	homburg	ˈhɔmbʊʁk
+de	hornbach	ˈhɔʁnˌbax
+de	hornberg	ˈhɔʁnˌbɛʁk
+de	hornburg	ˈhɔʁnˌbʊʁk
+de	hugo	ˈhuːɡo
+de	hungerstein	ˈhʊŋɐˌʃtaɪ̯n
+de	höhenburg	ˈhøːənˌbʊʁk
+de	hübnerwald	ˈhyːbnɐˌvalt
+de	hüpfburg	ˈhʏp͡fˌbʊʁk
+de	hütteldorf	ˈhʏtl̩ˌdɔʁf
+de	idafeld	ˈiːdaˌfɛlt
+de	ilsenburg	ˈɪlzn̩ˌbʊʁk
+de	immelmann	ˈɪml̩ˌman
+de	immendorf	ˈɪməndɔʁf
+de	immenhof	ˈɪmənˌhoːf
+de	induktionskochfeld	ɪndʊkˈt͡si̯onsˌkɔxfɛlt
+de	innenhof	ˈɪnənˌhoːf
+de	insiderwitz	ˈɪnsaɪ̯dɐˌvɪt͡s
+de	instmann	ˈɪnstman
+de	inzersdorf	ˈɪnt͡sɐsˌdɔʁf
+de	iphone	ˈaɪ̯foːn
+de	irrenwitz	ˈɪʁənˌvɪt͡s
+de	irrwitz	ˈɪʁˌvɪt͡s
+de	isselburg	ˈɪsl̩ˌbʊʁk
+de	jagersmann	ˈjɛːɡɐsˌman
+de	jakobsberg	ˈjaːkɔpsˌbɛʁk
+de	java	ˈjaːva
+de	javascript	ˈdʒɑːvə skɹɪpt
+de	jeep	d͡ʒiːp
+de	jekaterinburg	jekateˈʁiːnbʊʁk
+de	jennersdorf	ˈjɛnɐsˌdɔʁf
+de	jobs	d͡ʒɔps
+de	johannes	joˈhanəs
+de	john	joːn
+de	joseph	ˈjoːzɛf
+de	judenfriedhof	ˈjuːdn̩ˌfʁiːthoːf
+de	judenwitz	ˈjuːdn̩ˌvɪt͡s
+de	jungvolks	ˈjʊŋˌfɔlks
+de	jungwald	ˈjʊŋˌvalt
+de	jürgen	ˈjʏʁɡn̩
+de	kackstein	ˈkakˌʃtaɪ̯n
+de	kahlenberg	ˈkaːlənˌbɛʁk
+de	kahlenbergerdorf	ˈkaːlənbɛʁɡɐˌdɔʁf
+de	kaiserebersdorf	ˌkaɪ̯zɐˈʔeːbɐsdɔʁf
+de	kalksburg	ˈkalksˌbʊʁk
+de	kalkstein	ˈkalkˌʃtaɪ̯n
+de	kaltregenwald	ˈkaltʁeːɡn̩ˌvalt
+de	kalvarienberg	kalˈvaːʁiənˌbɛʁk
+de	kameramann	ˈkaməʁaˌman
+de	kanamüller	ˈkanaˌmʏlɐ
+de	kannibalenwitz	kaniˈbaːlənˌvɪt͡s
+de	kantstein	ˈkantˌʃtaɪ̯n
+de	kapellenberg	kaˈpɛlənˌbɛʁk
+de	karlmann	ˈkaʁlman
+de	karnevalshochburg	ˈkaʁnəvalsˌhoːxbʊʁk
+de	karpfenstein	ˈkaʁp͡fn̩ˌʃtaɪ̯n
+de	kartoffelfeld	kaʁˈtɔfl̩ˌfɛlt
+de	kasernenhof	kaˈzɛʁnənˌhoːf
+de	kasernenhofwitz	kaˈzɛʁnənhofˌvɪt͡s
+de	kastanienwald	kasˈtaːni̯ənˌvalt
+de	kattowitz	ˈkatovɪt͡s
+de	kaufmann	ˈkaʊ̯fˌman
+de	kaventsmann	kaˈvɛnt͡sˌman
+de	keilstein	ˈkaɪ̯lˌʃtaɪ̯n
+de	kelpwald	ˈkɛlpˌvalt
+de	keltendorf	ˈkɛltn̩ˌdoʁf
+de	kernel	ˈkœːɐ̯nl̩
+de	kiefernwald	ˈkiːfɐnˌvalt
+de	kieselstein	ˈkiːzl̩ˌʃtaɪ̯n
+de	kinderdorf	ˈkɪndɐˌdɔʁf
+de	king	kɪŋ
+de	kirchberg	ˈkɪʁçˌbɛʁk
+de	kirchdorf	ˈkɪʁçˌdɔʁf
+de	kirchenburg	ˈkɪʁçn̩ˌbʊʁk
+de	kirchenmann	ˈkɪʁçn̩ˌman
+de	kirchhof	ˈkɪʁçˌhoːf
+de	klabautermann	klaˈbaʊ̯tɐˌman
+de	kleckerburg	ˈklɛkɐˌbʊʁk
+de	kleeberg	ˈkleːˌbɛʁk
+de	kleinbahnhof	ˈklaɪ̯nbaːnˌhoːf
+de	klingenberg	ˈklɪŋənˌbɛʁk
+de	klomann	ˈkloːˌman
+de	klose	ˈkloːzə
+de	klosterhof	ˈkloːstɐˌhoːf
+de	klosterneuburg	ˌkloːstɐˈnɔɪ̯bʊʁk
+de	klotzbeutenvolks	ˈklɔt͡sˌbɔɪ̯tn̩ˌfɔlks
+de	klubobmann	ˈklʊpˌɔpman
+de	knochenmann	ˈknɔxn̩ˌman
+de	kochfeld	ˈkɔxˌfɛlt
+de	kokafeld	ˈkoːkaˌfɛlt
+de	kombinationsfeld	kɔmbinaˈt͡si̯oːnsˌfɛlt
+de	kopfbahnhof	ˈkɔp͡fbaːnˌhoːf
+de	kopfstein	ˈkɔp͡fˌʃtaɪ̯n
+de	korbach	ˈkɔʁbax
+de	korneuburg	kɔʁˈnɔɪ̯bʊʁk
+de	kornfeld	ˈkɔʁnˌfɛlt
+de	kragstein	ˈkʁaːkˌʃtaɪ̯n
+de	kranichfeld	ˈkʁaːnɪçˌfɛlt
+de	krefeld	ˈkʁeːfɛlt
+de	kreuzberg	ˈkʁɔɪ̯t͡sˌbɛʁk
+de	kriegsmann	ˈkʁiːksˌman
+de	krumbach	ˈkʁʊmbax
+de	kufstein	ˈkuːfˌʃtaɪ̯n
+de	kugelsandstein	ˈkuːɡl̩ˌzantʃtaɪ̯n
+de	kuhdorf	ˈkuːˌdɔʁf
+de	kulmbach	ˈkʊlmbax
+de	kulturvolks	kʊlˈtuːɐ̯ˌfɔlks
+de	kulturwald	kʊlˈtuːɐ̯ˌvalt
+de	kunststein	ˈkʊnstˌʃtaɪ̯n
+de	kupferberg	ˈkʊp͡fɐˌbɛʁk
+de	kyllburg	kɪlbʊʁk
+de	königsberg	ˈkøːnɪçsˌbɛʁk
+de	königsbrunn	køːnɪksˈbʁʊn
+de	königsbrück	ˌkøːnɪksˈbʁyk
+de	königsburg	ˈkøːnɪçsˌbʊʁk
+de	künstlerwitz	ˈkʏnstlɐˌvɪt͡s
+de	lackhausen	lakˈhaʊ̯zn̩
+de	ladenburg	ˈlaːdn̩ˌbʊʁk
+de	lahnstein	ˈlaːnˌʃtaɪ̯n
+de	laibach	ˈlaɪ̯bax
+de	land	lant
+de	land rover	ˈlɛnt ˌʁoːvɐ
+de	landeshauptmann	ˈlandəsˌhaʊ̯ptman
+de	landgasthof	ˈlantɡastˌhoːf
+de	landmann	ˈlantˌman
+de	landsberg	ˈlant͡sbɛʁk
+de	landsmann	ˈlant͡sˌman
+de	langenburg	ˈlaŋənˌbʊʁk
+de	langenfeld	ˈlaŋənˌfɛlt
+de	langenzersdorf	laŋˈʔɛnt͡sɐsdɔʁf
+de	laptop	ˈlɛptɔp
+de	larchenwald	ˈlɛʁçn̩ˌvalt
+de	last	last
+de	lasterstein	ˈlɛstɐˌʃtaɪ̯n
+de	laubwald	ˈlaʊ̯pˌvalt
+de	laufenburg	ˈlaʊ̯fn̩ˌbʊʁk
+de	lauterstein	ˈlaʊ̯tɐˌʃtaɪ̯n
+de	lavafeld	ˈlaːvaˌfɛlt
+de	laxenburg	ˈlaksn̩ˌbʊʁk
+de	lebemann	ˈleːbəˌman
+de	lechfeld	ˈlɛçˌfɛlt
+de	legostein	ˈleːɡoˌʃtaɪ̯n
+de	lehmann	ˈleːman
+de	lehnsmann	ˈleːnsˌman
+de	leichenberg	ˈlaɪ̯çn̩ˌbɛʁk
+de	leichenstein	ˈlaɪ̯çn̩ʃtaɪ̯n
+de	leiermann	ˈlaɪ̯ɐˌman
+de	leipzig	ˈlaɪ̯pt͡sɪk
+de	lemberg	ˈlɛmˌbɛʁk
+de	lengefeld	ˈlɛŋəˌfɛlt
+de	lengenfeld	ˈlɛŋənˌfɛlt
+de	lenzburg	ˈlɛnt͡sˌbʊʁk
+de	leonardo	leoˈnaʁdoː
+de	leutershausen	lɔɪ̯tɐsˈhaʊ̯zn̩
+de	leutesdorf	ˈlɔɪ̯təsˌdɔʁf
+de	leyermann	ˈlaɪ̯ɐˌman
+de	lichtenberg	ˈlɪçtn̩ˌbɛʁk
+de	lichtenstein	ˈlɪçtn̩ˌʃtaɪ̯n
+de	lichterstein	ˈlɪçtɐˌʃtaɪ̯n
+de	lichthof	ˈlɪçtˌhoːf
+de	lieblingswitz	ˈliːplɪŋsˌvɪt͡s
+de	liechtenstein	ˈlɪçtn̩ˌʃtaɪ̯n
+de	lilienfeld	ˈliːli̯ənˌfɛlt
+de	lima	ˈliːma
+de	limburg	ˈlɪmˌbʊʁk
+de	lindenberg	ˈlɪndn̩ˌbɛʁk
+de	lindenwald	ˈlɪndn̩ˌvalt
+de	linux	ˈliːnʊks
+de	liverpool	ˈlɪvɐpuːl
+de	los	loːs
+de	los angeles	lɔs ˈɛnd͡ʒələs
+de	ludwigsburg	ˈluːtvɪçsˌbʊʁk
+de	luxemburg	ˈlʊksm̩ˌbʊʁk
+de	löwenstein	ˈløːvn̩ˌʃtaɪ̯n
+de	lüdinghausen	lyːdɪŋˈhaʊ̯zn̩
+de	lüftungsfachmann	ˈlʏftʊŋsˌfaxman
+de	lüftungsstein	ˈlʏftʊŋsˌʃtaɪ̯n
+de	lügenstein	ˈlyːɡn̩ˌʃtaɪ̯n
+de	lüneburg	ˈlyːnəˌbʊʁk
+de	lütjenburg	ˈlʏtjənˌbʊʁk
+de	lützelburg	ˈlʏt͡sl̩ˌbʊʁk
+de	madrid	maˈdʁɪt
+de	magdeburg	ˈmakdəˌbʊʁk
+de	magnetfeld	maˈɡneːtˌfɛlt
+de	mahlberg	ˈmaːlˌbɛʁk
+de	mahler	ˈmɛːlɐ
+de	maifeld	ˈmaɪ̯ˌfɛlt
+de	mail	meːl
+de	mainburg	ˈmaɪ̯nbʊʁk
+de	maisfeld	ˈmaɪ̯sˌfɛlt
+de	malfeld	ˈmaːlˌfɛlt
+de	manchester	manˈʃɛstɐ
+de	mangrovenwald	maŋˈɡʁoːvn̩ˌvalt
+de	mann	man
+de	mannervolks	ˈmɛnɐˌfɔlks
+de	mansfeld	ˈmansˌfɛlt
+de	mantawitz	ˈmantaˌvɪt͡s
+de	marburg	ˈmaʁˌbʊʁk
+de	marchfeld	ˈmaʁçfɛlt
+de	marie	maˈʁiː
+de	marienberg	maˈʁiːənˌbɛʁk
+de	mario	ˈmaːʁio
+de	markstein	ˈmaʁkˌʃtaɪ̯n
+de	marktheidenfeld	maʁktˈhaɪ̯dn̩fɛlt
+de	marktoberdorf	maʁktˈʔoːbɐdɔʁf
+de	marktredwitz	maʁktˈʁɛtvɪt͡s
+de	marmelstein	ˈmaʁml̩ˌʃtaɪ̯n
+de	marsberg	ˈmaʁsˌbɛʁk
+de	marsfeld	ˈmaʁsˌfɛlt
+de	marsgestein	ˈmaʁsɡəˌʃtaɪ̯n
+de	massengestein	ˈmasn̩ɡəˌʃtaɪ̯n
+de	matronenstein	maˈtʁoːnənˌʃtaɪ̯n
+de	mattersburg	ˈmatɐsˌbʊʁk
+de	mauermann	ˈmaʊ̯ɐˌman
+de	max	maks
+de	mediamann	ˈmeːdiaˌman
+de	medizinerwitz	mediˈt͡siːnɐˌvɪt͡s
+de	meersburg	ˈmeːɐ̯sˌbʊʁk
+de	meeting	ˈmiːtɪŋ
+de	mehrfachoptionsfeld	ˈmeːɐ̯faxʔɔpˌt͡si̯oːnsfɛlt
+de	meilenstein	ˈmaɪ̯lənˌʃtaɪ̯n
+de	meldorf	ˈmeːlˌdɔʁf
+de	melonenfeld	meˈloːnənˌfɛlt
+de	merkendorf	ˈmɛʁkn̩ˌdɔʁf
+de	merseburg	ˈmɛʁzəˌbʊʁk
+de	mettmann	ˈmɛtˌman
+de	michael	ˈmɪçaːʔeːl
+de	michelbach	ˈmɪçl̩ˌbax
+de	microsoft	ˈmaɪ̯kʁozɔft
+de	miesbach	ˈmiːsˌbax
+de	milchmann	ˈmɪlçˌman
+de	miltenberg	ˈmɪltn̩ˌbɛʁk
+de	minenfeld	ˈmiːnənˌfɛlt
+de	mischvolks	ˈmɪʃˌfɔlks
+de	mischwald	ˈmɪʃˌvalt
+de	mistelbach	ˈmɪstl̩ˌbax
+de	mittelfeld	ˈmɪtl̩ˌfɛlt
+de	mittelsmann	ˈmɪtl̩sˌman
+de	mittelwald	ˈmɪtl̩ˌvalt
+de	mohnfeld	ˈmoːnˌfɛlt
+de	mondgestein	ˈmoːntɡəˌʃtaɪ̯n
+de	mondmann	ˈmoːntˌman
+de	mondstein	ˈmoːntˌʃtaɪ̯n
+de	moosburg	ˈmoːsbʊʁk
+de	mordstein	ˈmɔʁtˌʃtaɪ̯n
+de	mosaikstein	mozaˈiːkˌʃtaɪ̯n
+de	mozart	ˈmoːt͡saʁt
+de	muselmann	ˈmuːzl̩ˌman
+de	muskelmann	ˈmʊskl̩ˌman
+de	mutterwitz	ˈmʊtɐˌvɪt͡s
+de	mönchengladbach	mœnçn̩ˈɡlatbax
+de	mühlbach	ˈmyːlˌbax
+de	mühldorf	ˈmyːldɔʁf
+de	mühlenbach	ˈmyːlənˌbax
+de	mühlhausen	ˌmyːlˈhaʊ̯zn̩
+de	mühlstein	ˈmyːlˌʃtaɪ̯n
+de	mülhausen	myːlˈhaʊ̯zn̩
+de	müllberg	ˈmʏlbɛʁk
+de	müller	ˈmʏlɐ
+de	müllmann	ˈmʏlˌman
+de	mümmelmann	ˈmʏml̩ˌman
+de	münchberg	ˈmʏnçˌbɛʁk
+de	müncheberg	ˈmʏnçəˌbɛʁk
+de	münchenbernsdorf	ˌmʏnçn̩ˈbɛʁnsdɔʁf
+de	münchendorf	ˈmʏnçn̩ˌdɔʁf
+de	münstermaifeld	ˌmʏnstɐˈmaɪ̯fɛlt
+de	münzenberg	ˈmʏnt͡sn̩ˌbɛʁk
+de	nabburg	ˈnaːpbʊʁk
+de	nachbardorf	ˈnaxbaːɐ̯ˌdɔʁf
+de	nachbarhof	ˈnaxbaːɐ̯ˌhoːf
+de	nachbarvolks	ˈnaxbaːɐ̯ˌfɔlks
+de	nachfeld	ˈnaːxˌfɛlt
+de	nadelwald	ˈnaːdl̩ˌvalt
+de	nationalfriedhof	nat͡si̯oˈnaːlˌfʁiːthoːf
+de	naturstein	naˈtuːɐ̯ˌʃtaɪ̯n
+de	naturvolks	naˈtuːɐ̯ˌfɔlks
+de	naumann	ˈnaʊ̯man
+de	naumburg	ˈnaʊ̯mˌbʊʁk
+de	nebenmann	ˈneːbn̩ˌman
+de	nenndorf	ˈnɛnˌdɔʁf
+de	nescafe	ˈnɛskaˌfeː
+de	nestelbach	ˈnɛstl̩ˌbax
+de	neubrandenburg	nɔɪ̯ˈbʁandn̩ˌbʊʁk
+de	neuburg	ˈnɔɪ̯ˌbʊʁk
+de	neuenburg	ˈnɔɪ̯ənˌbʊʁk
+de	neuendorf	ˈnɔɪ̯ənˌdɔʁf
+de	neuenstein	ˈnɔɪ̯ənˌʃtaɪ̯n
+de	neuer	ˈnɔɪ̯ɐ
+de	neuerburg	ˈnɔɪ̯ɐˌbʊʁk
+de	neugersdorf	nɔɪ̯ˈɡɛʁsˌdɔʁf
+de	neumann	ˈnɔɪ̯man
+de	newton	ˈnjuːtn̩
+de	niederberg	ˈniːdɐˌbɛʁk
+de	niederheimbach	niːdɐˈhaɪ̯mbax
+de	niedernberg	ˈniːdɐnbɛʁk
+de	niederungsburg	ˈniːdəʁʊŋsˌbʊʁk
+de	niederwald	ˈniːdɐˌvalt
+de	niendorf	ˈniːnˌdɔʁf
+de	nierenstein	ˈniːʁənˌʃtaɪ̯n
+de	nierstein	ˈniːɐ̯ˌʃtaɪ̯n
+de	nike	ˈniːkə
+de	nomadenvolks	noˈmaːdn̩ˌfɔlks
+de	nordbahnhof	ˈnɔʁtbaːnˌhoːf
+de	nordhausen	ˈnɔʁtˌhaʊ̯zn̩
+de	nordmann	ˈnɔʁtˌman
+de	nussdorf	ˈnʊsdɔʁf
+de	nürnberg	ˈnʏʁnˌbɛʁk
+de	oasendorf	oˈaːzn̩ˌdɔʁf
+de	oberbootsmann	ˈoːbɐˌboːt͡sman
+de	obereichsfeld	ˈoːbɐˌʔaɪ̯çsfɛlt
+de	oberhausen	ˈoːbɐˌhaʊ̯zn̩
+de	oberheimbach	oːbɐˈhaɪ̯mˌbax
+de	oberhof	ˈoːbɐˌhoːf
+de	obernburg	ˈoːbɐnˌbʊʁk
+de	oberndorf	ˈoːbɐnˌdɔʁf
+de	oberpullendorf	ˌoːbɐˈpʊləndɔʁf
+de	oberstabsbootsmann	ˈoːbɐˌʃtaːpsboːt͡sman
+de	oberstdorf	ˈoːbɐstˌdɔʁf
+de	obmann	ˈɔpˌman
+de	offenbach	ˈɔfn̩ˌbax
+de	offenburg	ˈɔfn̩ˌbʊʁk
+de	offline	ˈɔflaɪ̯n
+de	oldenburg	ˈɔldn̩ˌbʊʁk
+de	olympiadorf	oˈlʏmpi̯aˌdɔʁf
+de	ombudsmann	ˈɔmbʊt͡sˌman
+de	onoldsbach	ˈoːnɔlt͡sˌbax
+de	onolzbach	ˈoːnɔlt͡sˌbax
+de	open source	ˈɔʊ̯pn̩  sɔːɹs
+de	optionsfeld	ɔpˈt͡si̯oːnsˌfɛlt
+de	oranienburg	oˈʁaːni̯ənˌbʊʁk
+de	ordensburg	ˈɔʁdn̩sˌbʊʁk
+de	ordensmann	ˈɔʁdn̩sˌman
+de	orenburg	ˈoːʁənˌbʊʁk
+de	ortstein	ˈɔʁtˌʃtaɪ̯n
+de	osnabrück	ɔsnaˈbʁʏk
+de	ostbahnhof	ˈɔstbaːnˌhoːf
+de	osterburg	ˈoːstɐˌbʊʁk
+de	ostfriesenwitz	ɔstˈfʁiːsn̩ˌvɪt͡s
+de	ostholstein	ɔstˈhɔlʃtaɪ̯n
+de	otterberg	ˈɔtɐˌbɛʁk
+de	oxalatstein	ɔksaˈlaːtˌʃtaɪ̯n
+de	pachthof	ˈpaxtˌhoːf
+de	palastinenserdorf	palɛstiˈnɛnzɐˌdɔʁf
+de	palmenwald	ˈpalmənˌvalt
+de	palmwald	ˈpalmˌvalt
+de	papenburg	ˈpaːpn̩ˌbʊʁk
+de	pappelwald	ˈpapl̩ˌvalt
+de	parsberg	ˈpaʁsˌbɛʁk
+de	parteiobmann	paʁˈtaɪ̯ʔɔpˌman
+de	pausenhof	ˈpaʊ̯zənhoːf
+de	pechölstein	ˈpɛçʔøːlˌʃtaɪ̯n
+de	penzberg	ˈpɛnt͡sˌbɛʁk
+de	perchtoldsdorf	ˈpɛʁçtɔlt͡sdɔʁf
+de	perleberg	ˈpɛʁləˌbɛʁk
+de	personenwitz	pɛʁˈzoːnənˌvɪt͡s
+de	pestfriedhof	ˈpɛstfʁiːtˌhoːf
+de	pflasterstein	ˈp͡flastɐˌʃtaɪ̯n
+de	pfleghof	ˈp͡fleːkˌhoːf
+de	pfullendorf	ˈp͡fʊlənˌdɔʁf
+de	philippsburg	ˈfɪlɪpsˌbʊʁk
+de	phishing	ˈfɪʃɪŋ
+de	pillermann	ˈpɪlɐˌman
+de	pinienwald	ˈpiːni̯ənˌvalt
+de	pinneberg	ˈpɪnəˌbɛʁk
+de	planterwald	ˈplɛntɐvalt
+de	plenterwald	ˈplɛntɐˌvalt
+de	plettenberg	ˈplɛtn̩ˌbɛʁk
+de	pleystein	ˈplaɪ̯ʃtaɪ̯n
+de	plus	plʊs
+de	pokemon	ˈpokemon
+de	ponyhof	ˈpɔniˌhoːf
+de	porsche	ˈpɔʁʃə
+de	postgasthof	ˈpɔstɡastˌhoːf
+de	postmann	ˈpɔstˌman
+de	pottenstein	ˈpɔtn̩ˌʃtaɪ̯n
+de	prellstein	ˈpʁɛlˌʃtaɪ̯n
+de	pressburg	ˈpʁɛsˌbʊʁk
+de	privatmann	pʁiˈvaːtˌman
+de	probierstein	pʁoˈbiːɐ̯ˌʃtaɪ̯n
+de	professorenwitz	pʁofɛˈsoːʁənˌvɪt͡s
+de	prößdorf	ˈpʁœsˌdɔʁf
+de	prüfstein	ˈpʁyːfˌʃtaɪ̯n
+de	pullermann	ˈpʊlɐˌman
+de	putzmann	ˈpʊt͡sˌman
+de	python	ˈpaɪ̯θən
+de	quaderstein	ˈkvaːdɐˌʃtaɪ̯n
+de	quakenbrück	ˈkvaːkn̩ˌbʁʏk
+de	quedlinburg	ˈkveːtlɪnˌbuʁk
+de	quellbach	ˈkvɛlˌbax
+de	rahnsdorf	ˈʁaːnsˌdɔʁf
+de	ramsbach	ˈʁamsˌbax
+de	ramstein	ˈʁamˌʃtaɪ̯n
+de	randstein	ˈʁantˌʃtaɪ̯n
+de	range	ʁaŋə
+de	rangierbahnhof	ʁɑ̃ˈʒiːɐ̯ˌbaːnhoːf
+de	rapsfeld	ˈʁapsˌfɛlt
+de	rasenkantenstein	ˈʁaːzn̩kantn̩ˌʃtaɪ̯n
+de	rastenberg	ˈʁastn̩ˌbɛʁk
+de	rasthof	ˈʁastˌhoːf
+de	ratzeburg	ˈʁat͡səˌbʊʁk
+de	rauberhauptmann	ˈʁɔɪ̯bɐˌhaʊ̯ptman
+de	rauenberg	ˈʁaʊ̯ənˌbɛʁk
+de	rauischholzhausen	ˌʁaʊ̯ɪʃhɔlt͡sˈhaʊ̯zn̩
+de	rauschenberg	ˈʁaʊ̯ʃn̩ˌbɛʁk
+de	ravensburg	ˈʁaːvn̩sˌbʊʁk
+de	ravenstein	ˈʁaːvn̩ˌʃtaɪ̯n
+de	rebbach	ˈʁɛbax
+de	rebberg	ˈʁeːpˌbɛʁk
+de	rebellenhochburg	ʁeˈbɛlənˌhoːxbʊʁk
+de	rechnungshof	ˈʁɛçnʊŋsˌhoːf
+de	recklinghausen	ʁɛklɪŋˈhaʊ̯zn̩
+de	recyclinghof	ʁiˈsaɪ̯klɪŋˌhoːf
+de	red	ʁeːt
+de	regensburg	ˈʁeːɡn̩sˌbʊʁk
+de	regenwald	ˈʁeːɡn̩ˌvalt
+de	reibach	ˈʁaɪ̯bax
+de	reichenbach	ˈʁaɪ̯çn̩ˌbax
+de	reihendorf	ˈʁaɪ̯ənˌdɔʁf
+de	reinfeld	ˈʁaɪ̯nˌfelt
+de	reinickendorf	ˈʁaɪ̯nɪkn̩ˌdɔʁf
+de	reisberg	ˈʁaɪ̯sˌbɛʁk
+de	reisfeld	ˈʁaɪ̯sˌfɛlt
+de	reitersmann	ˈʁaɪ̯tɐsˌman
+de	reitervolks	ˈʁaɪ̯tɐˌfɔlks
+de	release	ɹɪˈliːs
+de	rendsburg	ˈʁɛnt͡sˌbʊʁk
+de	rheinbach	ˈʁaɪ̯nˌbax
+de	rheinberg	ˈʁaɪ̯nˌbɛʁk
+de	rheinsberg	ˈʁaɪ̯nsˌbɛʁk
+de	richtenberg	ˈʁɪçtn̩ˌbɛʁk
+de	riedenburg	ˈʁiːdn̩ˌbʊʁk
+de	rietberg	ˈʁiːtˌbɛʁk
+de	rindfleischberg	ˈʁɪntflaɪ̯ʃˌbɛʁk
+de	ring	ʁɪŋ
+de	rinnstein	ˈʁɪnˌʃtaɪ̯n
+de	rio	ˈʁiːo
+de	rio de janeiro	ˈʁiːo deː ʒaˈneːʁo
+de	ritterburg	ˈʁɪtɐˌbʊʁk
+de	rittersmann	ˈʁɪtɐsˌman
+de	rockenhausen	ˈʁɔkn̩ˌhaʊ̯zn̩
+de	rockstar	ˈʁɔkˌstaːɐ̯
+de	rodenberg	ˈʁoːdn̩ˌbɛʁk
+de	roggenfeld	ˈʁɔɡn̩ˌfɛlt
+de	rollfeld	ˈʁɔlˌfɛlt
+de	ronneburg	ˈʁɔnəˌbʊʁk
+de	ronnenberg	ˈʁɔnənˌbɛʁk
+de	rosenfeld	ˈʁoːzn̩ˌfɛlt
+de	rossvolks	ˈʁɔsˌfɔlks
+de	rotenburg	ˈʁoːtn̩ˌbʊʁk
+de	rothenburg	ˈʁoːtn̩ˌbʊʁk
+de	rottenburg	ˈʁɔtn̩ˌbʊʁk
+de	rover	ˈʁɔʊ̯vɐ
+de	ruhestein	ˈʁuːəˌʃtaɪ̯n
+de	runddorf	ˈʁʊntˌdɔʁf
+de	runenstein	ˈʁuːnənˌʃtaɪ̯n
+de	rust	ʁʊst
+de	röthenbach	ˈʁøːtn̩ˌbax
+de	rübenfeld	ˈʁyːbn̩ˌfɛlt
+de	saalfeld	ˈzaːlˌfɛlt
+de	saarburg	ˈzaːɐ̯ˌbʊʁk
+de	sachsenwald	ˈzaksn̩ˌvalt
+de	sachsenwitz	ˈzaksn̩ˌvɪt͡s
+de	sachwitz	ˈzaxˌvɪt͡s
+de	salatfeld	zaˈlaːtˌfɛlt
+de	salzburg	ˈzalt͡sˌbʊʁk
+de	samann	ˈzɛːˌman
+de	san francisco	ˌzan fʁanˈt͡sɪsko
+de	sandberg	ˈzantˌbɛʁk
+de	sandburg	ˈzantˌbʊʁk
+de	sandmann	ˈzantˌman
+de	sandstein	ˈzantˌʃtaɪ̯n
+de	sangerhausen	zaŋɐˈhaʊ̯zn̩
+de	sarah	ˈzaːʁa
+de	sassenberg	ˈzasn̩ˌbɛʁk
+de	schaffhausen	ʃafˈhaʊ̯zn̩
+de	schauenstein	ˈʃaʊ̯ənˌʃtaɪ̯n
+de	schauermann	ˈʃaʊ̯ɐˌman
+de	schaumburg	ˈʃaʊ̯mˌbʊʁk
+de	scheidenvorhof	ˈʃaɪ̯dn̩foːɐ̯ˌhoːf
+de	scheinfeld	ˈʃaɪ̯nˌfɛlt
+de	schellenberg	ˈʃɛlənˌbɛʁk
+de	schenefeld	ˈʃeːnəˌfɛlt
+de	schiffsfriedhof	ˈʃɪfsˌfʁiːthoːf
+de	schiffszimmermann	ˈʃɪfst͡sɪmɐˌman
+de	schilderwald	ˈʃɪldɐˌvalt
+de	schlachtfeld	ˈʃlaxtˌfɛlt
+de	schlachthof	ˈʃlaxtˌhoːf
+de	schlagmann	ˈʃlaːkˌman
+de	schlangenstein	ˈʃlaŋənˌʃtaɪ̯n
+de	schleifstein	ˈʃlaɪ̯fˌʃtaɪ̯n
+de	schlossberg	ˈʃlɔsˌbɛʁk
+de	schlussstein	ˈʃlʊsˌʃtaɪ̯n
+de	schlüsselfeld	ˈʃlʏsl̩ˌfɛlt
+de	schmallenberg	ˈʃmalənˌbɛʁk
+de	schmerzensmann	ˈʃmɛʁt͡sn̩sˌman
+de	schmidt	ʃmɪt
+de	schmuckstein	ˈʃmʊkˌʃtaɪ̯n
+de	schnaittenbach	ˈʃnaɪ̯tn̩ˌbax
+de	schneeberg	ˈʃneːˌbɛʁk
+de	schneemann	ˈʃneːˌman
+de	schokoladenweihnachtsmann	ʃokoˈlaːdn̩ˌvaɪ̯naxt͡sman
+de	schokoweihnachtsmann	ˈʃoːkoˌvaɪ̯naxt͡sman
+de	schonwald	ˈʃoːnˌvalt
+de	schorndorf	ˈʃɔʁnˌdɔʁf
+de	schornstein	ˈʃɔʁnˌʃtaɪ̯n
+de	schottenwitz	ˈʃɔtn̩ˌvɪt͡s
+de	schotterstein	ˈʃɔtɐˌʃtaɪ̯n
+de	schrobenhausen	ʃʁoːbn̩ˈhaʊ̯zn̩
+de	schubert	ˈʃuːbɐt
+de	schuldenberg	ˈʃʊldn̩ˌbɛʁk
+de	schulhof	ˈʃuːlˌhoːf
+de	schulwitz	ˈʃuːlˌvɪt͡s
+de	schumacher	ˈʃuːˌmaxɐ
+de	schumann	ˈʃuːman
+de	schussfeld	ˈʃʊsˌfɛlt
+de	schusterjungenwitz	ˈʃuːstɐjʊŋənˌvɪt͡s
+de	schuttberg	ˈʃʊtˌbɛʁk
+de	schutzmann	ˈʃʊt͡sˌman
+de	schwabach	ˈʃvaːbax
+de	schwabenwitz	ˈʃvaːbn̩ˌvɪt͡s
+de	schwandorf	ˈʃvaːnˌdɔʁf
+de	schwarzenbach	ˈʃvaʁt͡sn̩ˌbax
+de	schwarzenberg	ˈʃvaʁt͡sn̩ˌbɛʁk
+de	schwarzwald	ˈʃvaʁt͡svalt
+de	schweizervolks	ˈʃvaɪ̯t͡sɐˌfɔlks
+de	schönberg	ˈʃøːnˌbɛʁk
+de	schönbrunn	ʃøːnˈbʁʊn
+de	schönwald	ˈʃøːnˌvalt
+de	seattle	siˈɛtl̩
+de	sedimentgestein	zediˈmɛntɡəˌʃtaɪ̯n
+de	seegerichtshof	ˈzeːɡəˌʁɪçt͡shoːf
+de	seemann	ˈzeːˌman
+de	seemannswitz	ˈzeːmansˌvɪt͡s
+de	seifhennersdorf	zaɪ̯fˈhɛnɐsˌdɔʁf
+de	senftenberg	ˈzɛnftn̩ˌbɛʁk
+de	sensenmann	ˈzɛnzn̩ˌman
+de	seoul	zeˈuːl
+de	sexwitz	ˈsɛksˌvɪt͡s
+de	sichtfeld	ˈzɪçtˌfɛlt
+de	siedestein	ˈziːdəˌʃtaɪ̯n
+de	siegburg	ˈziːkˌbʊʁk
+de	silberbach	ˈzɪlbɐˌbax
+de	silberberg	ˈzɪlbɐˌbɛʁk
+de	silbermann	ˈzɪlbɐˌman
+de	simbach	ˈzɪmˌbax
+de	software	ˈsɔftˌwɛːɐ̯
+de	sohnemann	ˈzoːnəˌman
+de	soldatenfriedhof	zɔlˈdaːtn̩ˌfʁiːthoːf
+de	soldatenwitz	zɔlˈdaːtn̩ˌvɪt͡s
+de	sondershausen	ˈzɔndɐsˌhaʊ̯zn̩
+de	sonneberg	ˈzɔnəˌbɛʁk
+de	souls	sɔʊ̯ls
+de	sowjetvolks	zɔˈvjɛtˌfɔlks
+de	spangenberg	ˈʃpaŋənˌbɛʁk
+de	spielerinnenmann	ˈʃpiːləʁɪnənˌman
+de	spielfeld	ˈʃpiːlˌfɛlt
+de	spielstein	ˈʃpiːlˌʃtaɪ̯n
+de	spielwitz	ˈʃpiːlˌvɪt͡s
+de	spitzenmann	ˈʃpɪt͡sn̩ˌman
+de	sportsmann	ˈʃpɔʁt͡sman
+de	sprachwitz	ˈʃpʁaːxˌvɪt͡s
+de	spreewald	ˈʃpʁeːˌvalt
+de	spremberg	ˈʃpʁɛmˌbɛʁk
+de	springinsfeld	ˈʃpʁɪŋʔɪnsˌfɛlt
+de	spülstein	ˈʃpyːlˌʃtaɪ̯n
+de	staatsmann	ˈʃtaːt͡sman
+de	staatsvolks	ˈʃtaːt͡sˌfɔlks
+de	stabsbootsmann	ˈʃtaːpsˌboːt͡sman
+de	stabshauptmann	ˈʃtaːpsˌhaʊ̯ptman
+de	stack	stɛk
+de	stadtallendorf	ˌʃtatˈʔaləndɔʁf
+de	stadtlengsfeld	ʃtatˈlɛŋsˌfɛlt
+de	stadtvolks	ˈʃtatˌfɔlks
+de	stadtwald	ˈʃtatˌvalt
+de	standardwitz	ˈʃtandaʁtˌvɪt͡s
+de	starnberg	ˈʃtaʁnˌbɛʁk
+de	staufenberg	ˈʃtaʊ̯fn̩ˌbɛʁk
+de	stein	ʃtaɪ̯n
+de	steinbach	ˈʃtaɪ̯nˌbax
+de	stelenfeld	ˈsteːlənˌfɛlt
+de	stellungsfeld	ˈʃtɛlʊŋsˌfɛlt
+de	sterling	ˈstɛʁlɪŋ
+de	sternberg	ˈʃtɛʁnˌbɛʁk
+de	steuermann	ˈʃtɔɪ̯ɐˌman
+de	stolberg	ˈʃtɔlˌbɛʁk
+de	stollberg	ˈʃtɔlˌbɛʁk
+de	stolperstein	ˈʃtɔlpɐˌʃtaɪ̯n
+de	stonehenge	ˈstɔʊ̯nhɛnt͡ʃ
+de	stoppelfeld	ˈʃtɔpl̩ˌfɛlt
+de	store	stoːɐ̯
+de	stottererwitz	ˈʃtɔtəʁɐˌvɪt͡s
+de	strasburg	ˈʃtʁaːsˌbʊʁk
+de	straßburg	ˈʃtʁaːsbʊʁk
+de	straßendorf	ˈʃtʁaːsn̩ˌdɔʁf
+de	streaming	ˈstʁiːmɪŋ
+de	stresemann	ˈʃtʁeːzəˌman
+de	strohmann	ˈʃtʁoːˌman
+de	stromberg	ˈʃtʁoːmˌbɛʁk
+de	studio	ˈʃtuːdi̯o
+de	stuhlweißenburg	ʃtuːlˈvaɪ̯sn̩bʊʁk
+de	stundenstein	ˈʃtʊndn̩ˌʃtaɪ̯n
+de	sturmmann	ˈʃtʊʁmˌman
+de	sturzbach	ˈʃtʊʁt͡sˌbax
+de	sulzbach	ˈzʊlt͡sˌbax
+de	sulzburg	ˈzʊlt͡sˌbʊʁk
+de	sumpfwald	ˈzʊmp͡fˌvalt
+de	südbahnhof	ˈzyːtbaːnˌhoːf
+de	sühnestein	ˈzyːnəˌʃtaɪ̯n
+de	süßenbrunn	ˌzyːsn̩ˈbʁʊn
+de	tabakfeld	taˈbakˌfɛlt
+de	tafelberg	ˈtaːfl̩ˌbɛʁk
+de	tannenwald	ˈtanənˌvalt
+de	tastenmann	ˈtastn̩ˌman
+de	tatervolks	ˈtɛːtɐˌfɔlks
+de	tatigkeitsfeld	ˈtɛːtɪçkaɪ̯t͡sˌfɛlt
+de	taufstein	ˈtaʊ̯fˌʃtaɪ̯n
+de	team	tiːm
+de	teams	tiːms
+de	tecklenburg	ˈtɛklənˌbʊʁk
+de	teilnehmerfeld	ˈtaɪ̯lneːmɐˌfɛlt
+de	tempelberg	ˈtɛmpl̩ˌbɛʁk
+de	terrassenfeld	tɛˈʁasn̩ˌfɛlt
+de	tesla	ˈtɛsla
+de	teufelsstein	ˈtɔɪ̯fl̩sˌʃtaɪ̯n
+de	textbaustein	ˈtɛkstˌbaʊ̯ʃtaɪ̯n
+de	textfeld	ˈtɛkstˌfɛlt
+de	thannhausen	ˈtanˌhaʊ̯zn̩
+de	themenfeld	ˈteːmənˌfɛlt
+de	thomas	ˈtoːmas
+de	tierfriedhof	ˈtiːɐ̯fʁiːtˌhoːf
+de	tierwitz	ˈtiːɐ̯ˌvɪt͡s
+de	tillmann	ˈtɪlman
+de	titularbischof	tituˈlaːɐ̯ˌbɪʃoːf
+de	tochtermann	ˈtɔxtɐˌman
+de	topfstein	ˈtɔp͡fˌʃtaɪ̯n
+de	tormann	ˈtoːɐ̯ˌman
+de	toronto	toˈʁɔnto
+de	touristenhochburg	tuˈʁɪstn̩ˌhoːxbʊʁk
+de	traummann	ˈtʁaʊ̯mˌman
+de	traunstein	ˈtʁaʊ̯nʃtaɪ̯n
+de	treibeisfeld	ˈtʁaɪ̯pʔaɪ̯sˌfɛlt
+de	trendelburg	ˈtʁɛndl̩ˌbʊʁk
+de	treppenwitz	ˈtʁɛpn̩ˌvɪt͡s
+de	triefenstein	ˈtʁiːfn̩ˌʃtaɪ̯n
+de	triesenberg	ˈtʁiːzn̩ˌbɛʁk
+de	trittstein	ˈtʁɪtʃtaɪ̯n
+de	troisdorf	ˈtʁoːsdɔʁf
+de	tropfstein	ˈtʁɔp͡fˌʃtaɪ̯n
+de	trostberg	ˈtʁoːstˌbɛʁk
+de	trutzburg	ˈtʁʊt͡sˌbʊʁk
+de	trümmerberg	ˈtʁʏmɐˌbɛʁk
+de	trümmerfeld	ˈtʁʏmɐˌfɛlt
+de	tuffstein	ˈtʊfˌʃtaɪ̯n
+de	twitter	ˈtvɪtɐ
+de	umfeld	ˈʊmˌfɛlt
+de	umlaufberg	ˈʊmlaʊ̯fˌbɛʁk
+de	unterdorf	ˈʊntɐˌdɔʁf
+de	untereichsfeld	ˈʊntɐˌʔaɪ̯çsfɛlt
+de	update	ˈapˌdeːt
+de	upgrade	ˈapɡʁeːt
+de	upload	ˈaploːt
+de	urgestein	ˈuːɐ̯ɡəʃtaɪ̯n
+de	urinalstein	uʁiˈnaːlˌʃtaɪ̯n
+de	urnenfriedhof	ˈʊʁnənˌfʁiːthoːf
+de	urwald	ˈuːɐ̯ˌvalt
+de	us	uːs
+de	vagantenbischof	vaˈɡantn̩ˌbɪʃoːf
+de	venusberg	ˈveːnʊsˌbɛʁk
+de	verfassungsgerichtshof	fɛɐ̯ˈfasʊŋsɡəˌʁɪçt͡shoːf
+de	versailles	vɛʁˈzaɪ̯
+de	vertrauensmann	fɛɐ̯ˈtʁaʊ̯ənsˌman
+de	vienenburg	ˈfiːnənˌbʊʁk
+de	vilsbiburg	fɪlsˈbiːbʊʁk
+de	vogelfachmann	ˈfoːɡl̩ˌfaxman
+de	vohburg	ˈfoːbʊʁk
+de	voitsberg	ˈfɔɪ̯t͡sbɛʁk
+de	volks	fɔlks
+de	volksgerichtshof	ˈfɔlksɡəˌʁɪçt͡shoːf
+de	volkssturmmann	ˈfɔlksʃtʊʁmˌman
+de	volkswagen	ˈfɔlksˌvaːɡn̩
+de	volkswitz	ˈfɔlksˌvɪt͡s
+de	volleyballfeld	ˈvɔlebalˌfɛlt
+de	vorarlberg	foːɐ̯ˈʔadl̩beɐk
+de	vordermann	ˈfɔʁdɐˌman
+de	vorfeld	ˈfoːɐ̯ˌfɛlt
+de	vorhof	ˈfoːɐ̯ˌhoːf
+de	vorwitz	ˈfoːɐ̯ˌvɪt͡s
+de	votivstein	voˈtiːfˌʃtaɪ̯n
+de	vs	faʊ̯s
+de	vulkangestein	vʊlˈkaːnɡəˌʃtaɪ̯n
+de	vösendorf	ˈføːzn̩ˌdɔʁf
+de	wachmann	ˈvaxˌman
+de	wackerstein	ˈvakɐˌʃtaɪ̯n
+de	wagenburg	ˈvaːɡn̩ˌbʊʁk
+de	wagner	ˈvaːɡnɐ
+de	wahlprüfstein	ˈvaːlpʁyːfˌʃtaɪ̯n
+de	wahlvolks	ˈvaːlˌfɔlks
+de	wahnwitz	ˈvaːnˌvɪt͡s
+de	waidmann	ˈvaɪ̯tˌman
+de	waischenfeld	ˈvaɪ̯ʃn̩ˌfɛlt
+de	wald	valt
+de	waldbach	ˈvaltˌbax
+de	waldberg	ˈvaltˌbɛʁk
+de	walddorf	ˈvaltˌdɔʁf
+de	waldenburg	ˈvaldn̩ˌbʊʁk
+de	waldershof	ˈvaldɐsˌhoːf
+de	waldhufendorf	ˈvaltˌhuːfn̩dɔʁf
+de	waldkraiburg	valtˈkʁaɪ̯bʊʁk
+de	walldorf	ˈvalˌdɔʁf
+de	wallenberg	ˈvalənˌbɛʁk
+de	waltershausen	valtɐsˈhaʊ̯zn̩
+de	wandersmann	ˈvandɐsman
+de	wanderwitz	ˈvandɐˌvɪt͡s
+de	war	vaːɐ̯
+de	warburg	ˈvaːɐ̯bʊʁk
+de	warendorf	ˈvaːʁənˌdɔʁf
+de	warstein	ˈvaːɐ̯ʃtaɪ̯n
+de	waschemann	ˈvɛʃəˌman
+de	washington	ˈvɔʃɪŋtn̩
+de	wassenberg	ˈvasn̩ˌbɛʁk
+de	wasserburg	ˈvasɐˌbʊʁk
+de	wassermann	ˈvasɐˌman
+de	watschenmann	ˈvaːt͡ʃn̩ˌman
+de	watzmann	ˈvat͡sman
+de	weekend	ˈviːkˌʔɛnt
+de	wehrmann	ˈveːɐ̯ˌman
+de	weibervolks	ˈvaɪ̯bɐˌfɔlks
+de	weidmann	ˈvaɪ̯tˌman
+de	weihnachtsmann	ˈvaɪ̯naxt͡sˌman
+de	weinberg	ˈvaɪ̯nˌbɛʁk
+de	weindorf	ˈvaɪ̯nˌdɔʁf
+de	weinsberg	ˈvaɪ̯nsˌbɛʁk
+de	weinstein	ˈvaɪ̯nʃtaɪ̯n
+de	weizenfeld	ˈvaɪ̯t͡sn̩ˌfɛlt
+de	weißenberg	ˈvaɪ̯sn̩ˌbɛʁk
+de	weißenburg	ˈvaɪ̯sn̩ˌbʊʁk
+de	wellenberg	ˈvɛlənˌbɛʁk
+de	weltmann	ˈvɛltˌman
+de	weltraumbahnhof	ˈvɛltʁaʊ̯mˌbaːnhoːf
+de	werbefachmann	ˈvɛʁbəˌfaxman
+de	werksandstein	ˈvɛʁkzantˌʃtaɪ̯n
+de	wertstoffhof	ˈveːɐ̯tʃtɔfˌhoːf
+de	wesenberg	ˈveːzn̩ˌbɛʁk
+de	westbahnhof	ˈvɛstbaːnˌhoːf
+de	westerburg	ˈvɛstɐˌbʊʁk
+de	westerwald	ˈvɛstɐˌvalt
+de	wetterbach	ˈvɛtɐˌbax
+de	wettermann	ˈvɛtɐˌman
+de	wetzstein	ˈvɛt͡sˌʃtaɪ̯n
+de	whatsapp	ˈvɔt͡sʔɛp
+de	wichtelmann	ˈvɪçtl̩ˌman
+de	wienerwald	ˈviːnɐˌvalt
+de	wifi	ˈviːfi
+de	wildberg	ˈvɪltˌbɛʁk
+de	wildemann	ˈvɪldəˌman
+de	wildeshausen	vɪldəsˈhaʊ̯zn̩
+de	windischeschenbach	vɪndɪʃˈʔɛʃn̩bax
+de	windows	ˈvɪndoːs
+de	windsbach	ˈvɪnt͡sbax
+de	winterberg	ˈvɪntɐˌbɛʁk
+de	witmann	ˈvɪtˌman
+de	wittenberg	ˈvɪtn̩ˌbɛʁk
+de	wittenburg	ˈvɪtn̩ˌbʊʁk
+de	wittighausen	ˈvɪtɪkˌhaʊ̯zn̩̯
+de	witz	vɪt͡s
+de	witzenhausen	vɪt͡sn̩ˈhaʊ̯zn̩
+de	wolfgang	ˈvɔlfɡaŋ
+de	wolfratshausen	vɔlfʁaːt͡sˈhaʊ̯zn̩
+de	wolfsburg	ˈvɔlfsbʊʁk
+de	wolfstein	ˈvɔlfˌʃtaɪ̯n
+de	wolkenstein	ˈvɔlkn̩ˌʃtaɪ̯n
+de	wortfeld	ˈvɔʁtˌfɛlt
+de	wortwitz	ˈvɔʁtˌvɪt͡s
+de	württemberg	ˈvʏʁtəmbɛʁk
+de	würzburg	ˈvʏʁt͡sbʊʁk
+de	xbox	ˈɪksbɔks
+de	youtube	ˈjuːtjuːbə
+de	ypsilonwald	ˈʏpsilɔnˌvalt
+de	zahnstein	ˈt͡saːnˌʃtaɪ̯n
+de	zedernwald	ˈt͡seːdɐnˌvalt
+de	zeigfeld	ˈt͡saɪ̯kˌfɛlt
+de	zeitungsmann	ˈt͡saɪ̯tʊŋsˌman
+de	zellerfeld	ˈt͡sɛlɐˌfɛlt
+de	ziegelstein	ˈt͡siːɡl̩ˌʃtaɪ̯n
+de	zielbahnhof	ˈt͡siːlbaːnˌhoːf
+de	zierenberg	ˈt͡siːʁənˌbɛʁk
+de	zimmermann	ˈt͡sɪmɐman
+de	zinnowitz	ˈt͡sɪnoˌvɪt͡s
+de	zirndorf	ˈt͡sɪʁndɔʁf
+de	zollamtmann	ˈt͡sɔlˌʔamtman
+de	zoom	t͡suːm
+de	zorndorf	ˈt͡sɔʁnˌdɔʁf
+de	zweimetermann	t͡svaɪ̯ˈmeːtɐˌman
+de	zwingburg	ˈt͡svɪŋˌbʊʁk
+de	zwingenberg	ˈt͡svɪŋənˌbɛʁk
+de	zypressenwald	t͡syˈpʁɛsn̩ˌvalt
+de	zystein	t͡sʏsteˈiːn
+de	ährenfeld	ˈɛːʁənˌfɛlt
+de	ödenburg	ˈøːdn̩ˌbʊʁk
+de	ölfeld	ˈøːlˌfɛlt
+de	ölmüller	ˈøːlˌmʏlɐ
+de	übertrumpfungswitz	yːbɐˈtʁʊmp͡fʊŋsˌvɪt͡s
+es	ada	aða
+es	adobe	aðoˈβe
+es	alcala	alkaˈla
+es	alejandria	alexanˈdɾia
+es	alejandro	alexandɾo
+es	alemania	alemanja
+es	alfonso	alfonso
+es	alfredo	alfɾeðo
+es	algol	algol
+es	alicia	aliθja
+es	alpes	alpes
+es	amazonia	amaθonja
+es	america	aˈmeɾika
+es	amon	aˈmon
+es	ana	ana
+es	andorra	andora
+es	andres	anˈdɾes
+es	angeles	ˈaŋxeles
+es	antillas	antiʎas
+es	antonia	antonja
+es	antonio	antonjo
+es	aquiles	akiles
+es	arabia	aɾaβja
+es	argel	aɾxel
+es	aries	aɾjes
+es	arpanet	aɾpanet
+es	arras	aˈras
+es	arturo	aɾtuɾo
+es	ascii	ˈas.θi
+es	asia	asja
+es	asturias	astuɾjas
+es	australia	austɾalja
+es	austria	austɾja
+es	auto	auto
+es	babel	baβel
+es	barcelona	baɾθelona
+es	belgica	ˈbelxika
+es	benedicto	beneðikto
+es	bernarda	beɾnaɾða
+es	bernardo	beɾnaɾðo
+es	bierzo	bjeɾθo
+es	bilbao	bilβao
+es	boadilla	boaðiʎa
+es	bosforo	ˈbosfoɾo
+es	brasil	bɾasil
+es	bruselas	bɾuselas
+es	calahorra	kalaora
+es	calatrava	kalatɾaβa
+es	california	kalifoɾnja
+es	cambridge	kambɾiðxe
+es	canada	kanaˈða
+es	caribe	kaɾiβe
+es	carinena	kaɾiɲena
+es	carlos	kaɾlos
+es	carlota	kaɾlota
+es	casillas	kasiʎas
+es	catalina	katalina
+es	ceilan	θeiˈlan
+es	centronics	θentɾoniks
+es	cibeles	θiβeles
+es	cid	θið
+es	cobol	koβol
+es	coca	koka
+es	codasyl	koðasil
+es	cola	kola
+es	compostela	kompostela
+es	congo	koŋgo
+es	constantino	konstantino
+es	constantinopla	konstantinopla
+es	cordoba	ˈkoɾðoβa
+es	corinto	koɾinto
+es	coruna	koɾuɲa
+es	coulomb	koulomb
+es	creed	kɾeeð
+es	creta	kɾeta
+es	cristina	kɾistina
+es	cristobal	kɾiˈstoβal
+es	da	da
+es	daimiel	daimjel
+es	dante	dante
+es	david	daβið
+es	de	ˈde
+es	delia	delja
+es	descartes	deskaɾtes
+es	diablo	djaβlo
+es	diego	djeɣo
+es	diesel	djesel
+es	dota	dota
+es	eduardo	eðwaɾðo
+es	emilio	emiljo
+es	escorpio	eskoɾpjo
+es	espana	espaɲa
+es	esther	esteɾ
+es	ethernet	eteɾnet
+es	etiopia	etjoˈpia
+es	eucaristia	eukaɾiˈstia
+es	eucaristias	eukaɾiˈstias
+es	eufrasia	eufɾasja
+es	eugenia	euxenja
+es	eugenio	euxenjo
+es	eulalia	eulalja
+es	europa	euɾopa
+es	eusebio	euseβjo
+es	eustaquio	eustakjo
+es	ezequiel	eθekjel
+es	felix	ˈfeliks
+es	fernando	feɾnando
+es	feroe	feɾoe
+es	filadelfia	filaðelfja
+es	filomena	filomena
+es	flandes	flandes
+es	florencia	floɾenθja
+es	fortran	foɾtɾan
+es	francia	fɾanθja
+es	francisca	fɾanθiska
+es	francisco	fɾanθisko
+es	frisia	fɾisja
+es	futurebus	futuɾeβus
+es	gabriel	gaβɾjel
+es	galeno	galeno
+es	gales	gales
+es	gante	gante
+es	gbyte	gβite
+es	gbytes	gβites
+es	genova	ˈxenoβa
+es	german	xeˈɾman
+es	gerona	xeɾona
+es	gflop	gflop
+es	gflops	gflops
+es	gocteto	gokteto
+es	goctetos	goktetos
+es	godoy	goðoj
+es	grial	gɾjal
+es	grinon	gɾiˈɲon
+es	guernesey	geɾnesej
+es	guillermo	giʎeɾmo
+es	gustavo	gustaβo
+es	halo	aˈlo
+es	hardware	aɾðwaɾe
+es	hiadas	ˈiaðas
+es	hiades	ˈiaðes
+es	hinojosa	inoxosa
+es	ignacio	iɣnaθjo
+es	inglaterra	iŋglatera
+es	internet	inteɾnet
+es	irene	iɾene
+es	isaac	isaak
+es	isabel	isaβel
+es	isidoro	isiðoɾo
+es	isidra	isiðɾa
+es	isidras	isiðɾas
+es	isidro	isiðɾo
+es	isidros	isiðɾos
+es	islandia	izlandja
+es	islandias	izlandjas
+es	ismael	izmael
+es	italia	italja
+es	jaime	xaime
+es	james	xames
+es	java	xaβa
+es	javier	xaβjeɾ
+es	jerico	xeɾiˈko
+es	jeronima	xeˈɾonima
+es	jeronimo	xeˈɾonimo
+es	jese	xeˈse
+es	jesucristo	xesukɾisto
+es	jesus	xeˈsus
+es	jesuses	xeˈsuses
+es	jira	xiɾa
+es	joaquin	xoaˈkin
+es	job	xoβ
+es	jordan	xoˈɾðan
+es	jorge	xoɾxe
+es	jose	xoˈse
+es	juan	xwan
+es	judit	xuðit
+es	julia	xulja
+es	kernel	keɾnel
+es	laura	lauɾa
+es	lima	lima
+es	linux	linuks
+es	lladra	ʎaðɾa
+es	lladras	ʎaðɾas
+es	londres	londɾes
+es	lorenzo	loɾenθo
+es	los	los
+es	luis	lwis
+es	luisa	lwisa
+es	macos	makos
+es	madrid	maðɾið
+es	manuel	manwel
+es	mario	maɾjo
+es	marte	maɾte
+es	mbit	mbit
+es	mbits	mbits
+es	meca	meka
+es	mejico	ˈmexiko
+es	melisa	melisa
+es	mercedes	meɾθeðes
+es	mesta	mesta
+es	meta	meta
+es	mexico	ˈmexiko
+es	mflop	mflop
+es	mflops	mflops
+es	miguel	miɣel
+es	milan	miˈlan
+es	minix	miniks
+es	mocteto	mokteto
+es	moctetos	moktetos
+es	monica	ˈmonika
+es	morfeo	moɾfeo
+es	motif	motif
+es	multibus	multiβus
+es	nicaragua	nikaɾaɣwa
+es	nicolas	nikoˈlas
+es	noe	noˈe
+es	nuria	nuɾja
+es	oceania	oθeaˈnia
+es	oporto	opoɾto
+es	orion	oˈɾjon
+es	overflow	oβeɾflow
+es	pablo	paβlo
+es	paco	pako
+es	palencia	palenθja
+es	panama	panaˈma
+es	pancracio	pankɾaθjo
+es	paraguay	paɾaɣwaj
+es	pascal	paskal
+es	paulina	paulina
+es	pedro	peðɾo
+es	penaranda	peɲaɾanda
+es	peru	peˈɾu
+es	pique	piˈke
+es	platon	plaˈton
+es	plus	plus
+es	pluton	pluˈton
+es	polonia	polonja
+es	portugal	poɾtuɣal
+es	prolog	pɾoloɣ
+es	prusia	pɾusja
+es	pucela	puθela
+es	rafael	rafael
+es	ramiro	ramiɾo
+es	ramos	ramos
+es	raquel	rakel
+es	raul	raˈul
+es	red	reð
+es	ricardo	rikaɾðo
+es	rio	ˈrio
+es	roberto	roβeɾto
+es	roma	roma
+es	rusia	rusja
+es	salamanca	salamaŋka
+es	san	san
+es	santa	santa
+es	santander	santandeɾ
+es	santiago	santjaɣo
+es	saturno	satuɾno
+es	sega	seɣa
+es	sergio	seɾxjo
+es	silvia	silβja
+es	software	softwaɾe
+es	solaris	solaɾis
+es	sonia	sonja
+es	texas	teksas
+es	tobias	toˈβias
+es	tocteto	tokteto
+es	toctetos	toktetos
+es	tomas	toˈmas
+es	toni	toɲi
+es	troya	tɾoʝa
+es	tunez	ˈtuneθ
+es	turquia	tuˈɾkia
+es	ucrania	ukɾanja
+es	unix	uniks
+es	urano	uɾano
+es	utrera	utɾeɾa
+es	valdepenas	baldepeɲas
+es	vancouver	baŋkouβeɾ
+es	venecia	beneθja
+es	venezuela	beneθwela
+es	venus	benus
+es	vicente	biθente
+es	victor	ˈbiktoɾ
+es	virginia	biɾxinja
+es	visual	biswal
+es	vivar	biβaɾ
+es	vizcaya	biθkaʝa
+es	yolanda	ʝolanda
+es	zafra	θafɾa
+es	zamora	θamoɾa
+es	zaragoza	θaɾaɣoθa
+es	zelanda	θelanda
+es	zilog	θiloɣ
+es	zoom	θoom
+es	áfrica	ˈafɾika
+es	ángela	ˈaŋxela
+it	a	a
+it	abacuc	a b a k u k
+it	abacucco	a b a k u k k o
+it	abatantuono	a b a t a n t w ɔ n o
+it	abate	a b a t e
+it	abatemarco	a b a t e m a r k o
+it	abbadia	a b b a d i a
+it	abbagnale	a b b a ɲ ɲ a l e
+it	abbasanta	a b b a s a n t a
+it	abbate	a b b a t e
+it	abbateggio	a b b a t e d d͡ʒ o
+it	abbatiello	a b b a t j ɛ l l o
+it	abbiategrasso	a b b j a t e ɡ r a s s o
+it	abbondanza	a b b o n d a n t͡s a
+it	abdera	a b d ɛ r a
+it	abdia	a b d i a
+it	abdone	a b d o n e
+it	abelardo	a b e l a r d o
+it	abele	a b ɛ l e
+it	abkhazia	a b k a z j a
+it	abraam	a b r a a m
+it	abramo	a b r a m o
+it	abriola	a b r i ɔ l a
+it	abruzzo	a b r u t t͡s o
+it	abulfeda	a b u l f ɛ d a
+it	acate	a k a t e
+it	accardo	a k k a r d o
+it	acceglio	a t t͡ʃ e ʎ ʎ o
+it	accettura	a t t͡ʃ e t t u r a
+it	acciano	a t t͡ʃ a n o
+it	accumoli	a k k u m o l i
+it	ace	a t͡ʃ e
+it	acerenza	a t͡ʃ e r ɛ n t͡s a
+it	acerno	a t͡ʃ ɛ r n o
+it	acerra	a t͡ʃ ɛ r r a
+it	achemene	a k ɛ m e n e
+it	acheronte	a k e r o n t e
+it	achille	a k i l l e
+it	aci	a t͡ʃ i
+it	acidaspide	a t͡ʃ i d a s p i d e
+it	acilia	a t͡ʃ i l j a
+it	acireale	a t͡ʃ i r e a l e
+it	acquafondata	a k k w a f o n d a t a
+it	acquaformosa	a k k w a f o r m o s a
+it	acquafredda	a k k w a f r e d d a
+it	acqualagna	a k k w a l a ɲ ɲ a
+it	acquapendente	a k k w a p e n d e n t e
+it	acquappesa	a k k w a p p e s a
+it	acquaro	a k k w a r o
+it	acquasparta	a k k w a s p a r t a
+it	acquedolci	a k k w e d o l t͡ʃ i
+it	acqui	a k k w i
+it	acquistapace	a k k w i s t a p a t͡ʃ e
+it	acri	a k r i
+it	acuto	a k u t o
+it	adalberto	a d a l b ɛ r t o
+it	adamo	a d a m o
+it	adda	a d d a
+it	addo	a d d o
+it	addolorata	a d d o l o r a t a
+it	ade	a d e
+it	adeano	a d e a n o
+it	adele	a d ɛ l e
+it	adelfia	a d ɛ l f j a
+it	adelmo	a d e l m o
+it	ademaro	a d e m a r o
+it	adige	a d i d͡ʒ e
+it	adinolfi	a d i n o l f i
+it	adinolfo	a d i n o l f o
+it	admiralissimo	a d m i r a l i s s i m o
+it	adolfo	a d o l f o
+it	adone	a d o n e
+it	adrano	a d r a n o
+it	adrasto	a d r a s t o
+it	adria	a d r j a
+it	adriana	a d r i a n a
+it	adriano	a d r i a n o
+it	adriatico	a d r i a t i k o
+it	adro	a d r o
+it	adua	a d w a
+it	affi	a f f i
+it	affile	a f f i l e
+it	affori	a f f o r i
+it	afghanistan	a f ɡ a n i s t a n
+it	afi	a f i
+it	afragola	a f r a ɡ o l a
+it	africa	a f r i k a
+it	africo	a f r i k o
+it	afrodite	a f r o d i t e
+it	agamennone	a ɡ a m ɛ n n o n e
+it	agapito	a ɡ a p i t o
+it	agata	a ɡ a t a
+it	agazzano	a ɡ a t t͡s a n o
+it	agerola	a d͡ʒ ɛ r o l a
+it	aggeo	a d d͡ʒ ɛ o
+it	aggius	a d d͡ʒ u s
+it	agira	a d͡ʒ i r a
+it	agliana	a ʎ ʎ a n a
+it	aglie	a ʎ ʎ ɛ
+it	aglientu	a ʎ ʎ ɛ n t u
+it	agna	a ɲ ɲ a
+it	agnadello	a ɲ ɲ a d ɛ l l o
+it	agnese	a ɲ ɲ e z e
+it	agno	a ɲ ɲ o
+it	agnone	a ɲ ɲ o n e
+it	agnosine	a ɲ ɲ ɔ z i n e
+it	agordo	a ɡ o r d o
+it	agosta	a ɡ o s t a
+it	agostini	a ɡ o s t i n i
+it	agostino	a ɡ o s t i n o
+it	agra	a ɡ r a
+it	agri	a ɡ r i
+it	agrigento	a ɡ r i d͡ʒ ɛ n t o
+it	agro	a ɡ r o
+it	agropoli	a ɡ r ɔ p o l i
+it	agugliano	a ɡ u ʎ ʎ a n o
+it	agugliaro	a ɡ u ʎ ʎ a r o
+it	aguinaldo	a ɡ w i n a l d o
+it	aiace	a j a t͡ʃ e
+it	aicurzio	a i k u r t͡s j o
+it	aida	a i d a
+it	aidano	a j d a n o
+it	aidomaggiore	a i d o m a d d͡ʒ o r e
+it	aidone	a i d o n e
+it	aids	a j d i ɛ s s e
+it	aielli	a j ɛ l l i
+it	aieta	a j e t a
+it	ailano	a i l a n o
+it	ailoche	a i l ɔ k e
+it	ailuridi	a j l u r i d i
+it	ailuro	a j l u r o
+it	aimone	a j m o n e
+it	airale	a j r a l e
+it	airasca	a i r a s k a
+it	airola	a i r ɔ l a
+it	airole	a i r ɔ l e
+it	airuno	a i r u n o
+it	aisone	a i z o n e
+it	ajaccio	a j a t t͡ʃ o
+it	akragas	a k r a ɡ a s
+it	ala	a l a
+it	alabama	a l a b a m a
+it	alagna	a l a ɲ ɲ a
+it	alanno	a l a n n o
+it	alarica	a l a r i k a
+it	alarico	a l a r i k o
+it	alasca	a l a s k a
+it	alassio	a l a s s j o
+it	alatri	a l a t r i
+it	alba	a l b a
+it	albagiara	a l b a d͡ʒ a r a
+it	albairate	a l b a i r a t e
+it	albanella	a l b a n ɛ l l a
+it	albanese	a l b a n e s e
+it	albania	a l b a n i a
+it	albano	a l b a n o
+it	albareale	a l b a r e a l e
+it	albareto	a l b a r e t o
+it	albavilla	a l b a v i l l a
+it	albenga	a l b e n ɡ a
+it	alberobello	a l b e r o b ɛ l l o
+it	alberona	a l b e r o n a
+it	albertazzi	a l b e r t a t t͡s i
+it	albertini	a l b e r t i n i
+it	alberto	a l b ɛ r t o
+it	albettone	a l b e t t o n e
+it	albi	a l b i
+it	albiano	a l b j a n o
+it	albiate	a l b j a t e
+it	albidona	a l b i d o n a
+it	albignasego	a l b i ɲ ɲ a z e ɡ o
+it	albinea	a l b i n ɛ a
+it	albino	a l b i n o
+it	albio	a l b j o
+it	albiolo	a l b j ɔ l o
+it	albizzate	a l b i d d͡z a t e
+it	albona	a l b o n a
+it	albonese	a l b o n e z e
+it	albosaggia	a l b o z a d d͡ʒ a
+it	albrigi	a l b r i d͡ʒ i
+it	albugnano	a l b u ɲ ɲ a n o
+it	albuzzano	a l b u t t͡s a n o
+it	alcamo	a l k a m o
+it	alcide	a l t͡ʃ i d e
+it	alda	a l d a
+it	aldeno	a l d e n o
+it	aldi	a l d i
+it	aldighiero	a l d i ɡ j ɛ r o
+it	aldino	a l d i n o
+it	aldo	a l d o
+it	aldobrando	a l d o b r a n d o
+it	alento	a l ɛ n t o
+it	aleppo	a l e p p o
+it	alesi	a l e z i
+it	alessandra	a l e s s a n d r a
+it	alessandria	a l e s s a n d r j a
+it	alessandro	a l e s s a n d r o
+it	alessano	a l e s s a n o
+it	alessi	a l ɛ s s i
+it	alessio	a l ɛ s s j o
+it	aletto	a l ɛ t t o
+it	alezio	a l ɛ d d͡z j o
+it	alfano	a l f a n o
+it	alfedena	a l f e d e n a
+it	alfianello	a l f j a n ɛ l l o
+it	alfieri	a l f j ɛ r i
+it	alfiero	a l f j ɛ r o
+it	alfio	a l f j o
+it	alfonsina	a l f o n s i n a
+it	alfonsine	a l f o n s i n e
+it	alfonso	a l f o n s o
+it	alfredo	a l f r e d o
+it	algarotti	a l ɡ a r ɔ t t i
+it	algeri	a l d͡ʒ ɛ r i
+it	algeria	a l d͡ʒ e r i a
+it	alghero	a l ɡ ɛ r o
+it	algua	a l ɡ w a
+it	ali	a l i
+it	alia	a l j a
+it	aliano	a l j a n o
+it	alice	a l i t͡ʃ e
+it	alichino	a l i k i n o
+it	alife	a l i f e
+it	alighieri	a l i ɡ j ɛ r i
+it	alighiero	a l i ɡ j ɛ r o
+it	alimena	a l i m e n a
+it	aliminusa	a l i m i n u z a
+it	alipio	a l i p j o
+it	alitalia	a l i t a l j a
+it	allai	a l l a i
+it	alleghe	a l l e ɡ e
+it	almissa	a l m i s s a
+it	alongi	a l o n d͡ʒ i
+it	alpi	a l p i
+it	altadonna	a l t a d ɔ n n a
+it	altissimo	a l t i s s i m o
+it	alvaro	a l v a r o
+it	alvernia	a l v ɛ r n j a
+it	amadeo	a m a d ɛ o
+it	amalfi	a m a l f i
+it	amalfitano	a m a l f i t a n o
+it	amalia	a m a l j a
+it	amata	a m a t a
+it	amati	a m a t i
+it	amato	a m a t o
+it	amatrice	a m a t r i t͡ʃ e
+it	amazzonia	a m a d d͡z ɔ n j a
+it	ambra	a m b r a
+it	ambrogio	a m b r ɔ d d ʒ o
+it	ambrosoli	a m b r o z ɔ l i
+it	amburgo	a m b u r ɡ o
+it	amedea	a m e d ɛ a
+it	amedeo	a m e d ɛ o
+it	amelio	a m ɛ l j o
+it	amendola	a m ɛ n d o l a
+it	amendolara	a m e n d o l a r a
+it	america	a m ɛ r i k a
+it	americhe	a m ɛ r i k e
+it	amerigo	a m e r i ɡ o
+it	amintore	a m i n t o r e
+it	amleto	a m l ɛ t o
+it	amore	a m o r e
+it	amorgo	a m ɔ r ɡ o
+it	amos	a m o s
+it	anacapri	a n a k a p r i
+it	anagni	a n a ɲ ɲ i
+it	anania	a n a n i a
+it	anapo	a n a p o
+it	anassagora	a n a s s a ɡ o r a
+it	anassimandro	a n a s s i m a n d r o
+it	anassimene	a n a s s i m e n e
+it	anastasio	a n a s t a z j o
+it	ancona	a n k o n a
+it	andorra	a n d ɔ r r a
+it	andrea	a n d r ɛ a
+it	andreeobri	a n d r e e ɔ b r i
+it	andreotti	a n d r e ɔ t t i
+it	andro	a n d r o
+it	andromaca	a n d r ɔ m a k a
+it	anfitrione	a n f i t r i o n e
+it	anfitrite	a n f i t r i t e
+it	angela	a n d͡ʒ e l a
+it	angeli	a n d͡ʒ e l i
+it	angelica	a n d͡ʒ ɛ l i k a
+it	angelo	a n d͡ʒ e l o
+it	angio	a n d͡ʒ ɔ
+it	angius	a n d͡ʒ u s
+it	angola	a n ɡ ɔ l a
+it	angri	a n ɡ r i
+it	aniene	a n j ɛ n e
+it	anna	a n n a
+it	annam	a n n a m
+it	annibale	a n n i b a l e
+it	annoni	a n n o n i
+it	annunziata	a n n u n t͡s j a t a
+it	annunzio	a n n u n t͡s j o
+it	anoia	a n ɔ j a
+it	anrico	a n r i k o
+it	ansaldo	a n s a l d o
+it	anselmi	a n s ɛ l m i
+it	anselmo	a n s ɛ l m o
+it	ansprando	a n s p r a n d o
+it	antartide	a n t a r t i d e
+it	antenore	a n t ɛ n o r e
+it	anteo	a n t ɛ o
+it	anticristo	a n t i k r i s t o
+it	antigone	a n t i ɡ o n e
+it	antille	a n t i l l e
+it	antivari	a n t i v a r i
+it	antognoni	a n t o ɲ ɲ o n i
+it	antonella	a n t o n ɛ l l a
+it	antonelli	a n t o n ɛ l l i
+it	antonello	a n t o n ɛ l l o
+it	antonia	a n t ɔ n j a
+it	antonietta	a n t o n j e t t a
+it	antonino	a n t o n i n o
+it	antonio	a n t ɔ n j o
+it	antonioni	a n t o n j o n i
+it	anubi	a n u b i
+it	anversa	a n v ɛ r s a
+it	anzio	a n t͡s j o
+it	aosta	a ɔ s t a
+it	apamena	a p a m ɛ n a
+it	ape	a p e
+it	apollo	a p o l l o
+it	appennini	a p p e n n i n i
+it	appennino	a p p e n n i n o
+it	appia	a p p j a
+it	aprigliano	a p r i ʎ ʎ a n o
+it	aprilia	a p r i l j a
+it	aquario	a k w a r j o
+it	aquilino	a k w i l i n o
+it	aquino	a k w i n o
+it	aquisgrana	a k w i z ɡ r a n a
+it	arabia	a r a b j a
+it	aracne	a r a k n e
+it	arafat	a r a f a t
+it	aragona	a r a ɡ o n a
+it	araldo	a r a l d o
+it	arbe	a r b e
+it	arbore	a r b o r e
+it	arborio	a r b ɔ r j o
+it	arca	a r k a
+it	arcangelo	a r k a n d͡ʒ e l o
+it	archeozoico	a r k e o d d͡z ɔ j k o
+it	archimede	a r k i m ɛ d e
+it	archinto	a r k i n t o
+it	arco	a r k o
+it	arconati	a r k o n a t i
+it	arda	a r d a
+it	ardenne	a r d ɛ n n e
+it	ardizzone	a r d i t t͡s o n e
+it	ardo	a r d o
+it	ares	a r e s
+it	arezzo	a r e t t͡s o
+it	argentina	a r d͡ʒ e n t i n a
+it	argento	a r d͡ʒ ɛ n t o
+it	argo	a r ɡ o
+it	argovia	a r ɡ o v j a
+it	ariccia	a r i t t͡ʃ a
+it	ariele	a r j ɛ l e
+it	ariete	a r j ɛ t e
+it	ariis	a r i i s
+it	ariosto	a r i ɔ s t o
+it	aristide	a r i s t i d e
+it	aristofane	a r i s t ɔ f a n e
+it	aristotele	a r i s t ɔ t e l e
+it	aristotile	a r i s t ɔ t i l e
+it	arizona	a r i d d͡z ɔ n a
+it	arkansas	a r k a n s a s
+it	arlo	a r l o
+it	armageddon	a r m a d͡ʒ ɛ d d o n
+it	armando	a r m a n d o
+it	armani	a r m a n i
+it	armenia	a r m ɛ n j a
+it	arminda	a r m i n d a
+it	armindo	a r m i n d o
+it	arnaldo	a r n a l d o
+it	arnesano	a r n e z a n o
+it	arno	a r n o
+it	arnoldo	a r n ɔ l d o
+it	arona	a r o n a
+it	aronne	a r ɔ n n e
+it	arosio	a r ɔ z j o
+it	arpacsad	a r p a k s a d
+it	arpaia	a r p a j a
+it	arpinate	a r p i n a t e
+it	arpino	a r p i n o
+it	arqua	a r k w a
+it	arrigo	a r r i ɡ o
+it	arsa	a r s a
+it	artemide	a r t ɛ m i d e
+it	artemio	a r t ɛ m j o
+it	artide	a r t i d e
+it	artu	a r t u
+it	arturo	a r t u r o
+it	asburgo	a z b u r ɡ o
+it	ascalona	a s k a l o n a
+it	ascanio	a s k a n j o
+it	ascii	a ʃ ʃ i
+it	asclepio	a s k l ɛ p j o
+it	asia	a z j a
+it	asmara	a z m a r a
+it	aspio	a s p j o
+it	aspromonte	a s p r o m o n t e
+it	assalonne	a s s a l ɔ n n e
+it	asse	a s s e
+it	assia	a s s j a
+it	assisi	a s s i s i
+it	assoro	a s s o r o
+it	asta	a s t a
+it	aste	a s t e
+it	asti	a s t i
+it	astico	a s t i k o
+it	astorgio	a s t ɔ r d͡ʒ o
+it	atalanta	a t a l a n t a
+it	atena	a t ɛ n a
+it	atenagora	a t e n a ɡ o r a
+it	atene	a t ɛ n e
+it	aterno	a t ɛ r n o
+it	atina	a t i n a
+it	atlantico	a t l a n t i k o
+it	atlantide	a t l a n t i d e
+it	atos	a t o s
+it	atrace	a t r a t͡ʃ e
+it	atropatena	a t r o p a t ɛ n a
+it	attica	a t t i k a
+it	attilio	a t t i l j o
+it	atto	a t t o
+it	augusta	a w ɡ u s t a
+it	augusto	a w ɡ u s t o
+it	auletta	a w l e t t a
+it	aura	a w r a
+it	aurelio	a w r ɛ l j o
+it	aurigeno	a u r i d͡ʒ e n o
+it	aurora	a w r ɔ r a
+it	ausilio	a w z i l j o
+it	australia	a u s t r a l j a
+it	austria	a u s t r j a
+it	auto	a u t o
+it	autore	a u t o r e
+it	avana	a v a n a
+it	avaro	a v a r o
+it	avegno	a v e ɲ ɲ o
+it	avelino	a v e l i n o
+it	avellino	a v e l l i n o
+it	avempace	a v e m p a t͡ʃ e
+it	aventi	a v ɛ n t i
+it	aventino	a v e n t i n o
+it	averara	a v e r a r a
+it	averardo	a v e r a r d o
+it	averroe	a v e r r o ɛ
+it	aversa	a v ɛ r s a
+it	aversano	a v e r s a n o
+it	avezzano	a v e d d͡z a n o
+it	avicenna	a v i t͡ʃ ɛ n n a
+it	avignone	a v i ɲ ɲ o n e
+it	avogadro	a v o ɡ a d r o
+it	avvento	a v v ɛ n t o
+it	azeglio	a d d͡z e ʎ ʎ o
+it	azerbaigian	a d d͡z e r b a j d͡ʒ a n
+it	azio	a t t͡s j o
+it	azzorre	a d d͡z ɔ r r e
+it	azzurro	a d d͡z u r r o
+it	aşgabat	a z ɡ a b a t
+it	b	b
+it	babele	b a b ɛ l e
+it	babilonia	b a b i l ɔ n j a
+it	babuino	b a b w i n o
+it	bacci	b a t t͡ʃ i
+it	baccio	b a t t͡ʃ o
+it	bacco	b a k k o
+it	badalamenti	b a d a l a m e n t i
+it	badoglio	b a d ɔ ʎ ʎ o
+it	badolato	b a d o l a t o
+it	bagarella	b a ɡ a r ɛ l l a
+it	bagdad	b a ɡ d a d
+it	baggio	b a d d͡ʒ o
+it	bagheria	b a ɡ e r i a
+it	baglioni	b a ʎ ʎ o n i
+it	bagnacavallo	b a ɲ ɲ a k a v a l l o
+it	bagnaia	b a ɲ ɲ a j a
+it	bagnasco	b a ɲ ɲ a s k o
+it	bagnatica	b a ɲ ɲ a t i k a
+it	bagnato	b a ɲ ɲ a t o
+it	bagni	b a ɲ ɲ i
+it	bagno	b a ɲ ɲ o
+it	bagnoli	b a ɲ ɲ ɔ l i
+it	bahrain	b a h r ɛ j n
+it	baiamonte	b a j a m o n t e
+it	balbi	b a l b i
+it	balbo	b a l b o
+it	balcani	b a l k a n i
+it	baldassarre	b a l d a s s a r r e
+it	baldi	b a l d i
+it	baldini	b a l d i n i
+it	baldovino	b a l d o v i n o
+it	baleari	b a l e a r i
+it	balla	b a l l a
+it	ballabio	b a l l a b j o
+it	balti	b a l t i
+it	baltico	b a l t i k o
+it	bamberga	b a m b ɛ r ɡ a
+it	bambi	b a m b i
+it	banato	b a n a t o
+it	bancopoli	b a n k ɔ p o l i
+it	bangkok	b a n k ɔ k
+it	bangladesh	b a n ɡ l a d e ʃ
+it	banti	b a n t i
+it	barabba	b a r a b b a
+it	barbablu	b a r b a b l u
+it	barbados	b a r b a d o s
+it	barbaresco	b a r b a r e s k o
+it	barbariccia	b a r b a r i t t͡ʃ a
+it	barbato	b a r b a t o
+it	barberini	b a r b e r i n i
+it	barbieri	b a r b j ɛ r i
+it	barbo	b a r b o
+it	barcellona	b a r t͡ʃ e l l o n a
+it	barentu	b a r e n t u
+it	bari	b a r i
+it	baricco	b a r i k k o
+it	barilla	b a r i l l a
+it	barlassina	b a r l a s s i n a
+it	barletta	b a r l e t t a
+it	barnaba	b a r n a b a
+it	barni	b a r n i
+it	barolo	b a r ɔ l o
+it	barrafranca	b a r r a f r a n k a
+it	barsi	b a r s i
+it	bartoli	b a r t o l i
+it	bartolomeo	b a r t o l o m ɛ o
+it	barzizza	b a r d͡z i d d͡z a
+it	basaldella	b a z a l d ɛ l l a
+it	baselice	b a z e l i t͡ʃ e
+it	basilea	b a z i l ɛ a
+it	basilicata	b a z i l i k a t a
+it	basilio	b a z i l j o
+it	bassi	b a s s i
+it	basso	b a s s o
+it	bassora	b a s s o r a
+it	bastia	b a s t i a
+it	bastiglia	b a s t i ʎ ʎ a
+it	bastone	b a s t o n e
+it	batone	b a t o n e
+it	battaglia	b a t t a ʎ ʎ a
+it	battiato	b a t t i a t o
+it	battipaglia	b a t t i p a ʎ ʎ a
+it	battista	b a t t i s t a
+it	battisti	b a t t i s t i
+it	baudo	b a w d o
+it	bava	b a v a
+it	baviera	b a v j ɛ r a
+it	beatrice	b e a t r i t͡ʃ e
+it	bebrice	b ɛ b r i t͡ʃ e
+it	beccaria	b e k k a r i a
+it	becchi	b e k k i
+it	beda	b ɛ d a
+it	befana	b e f a n a
+it	belcastro	b e l k a s t r o
+it	belgio	b ɛ l d͡ʒ o
+it	belgioioso	b e l d͡ʒ o j o z o
+it	belgrado	b e l ɡ r a d o
+it	belisario	b e l i z a r j o
+it	bellagio	b e l l a d͡ʒ o
+it	bellanca	b e l l a n k a
+it	bellini	b e l l i n i
+it	bellinzona	b e l l i n t͡s o n a
+it	bellocchio	b e l l ɔ k k j o
+it	bellone	b e l l o n e
+it	bellucci	b e l l u t t͡ʃ i
+it	belluno	b e l l u n o
+it	belpasso	b e l p a s s o
+it	belsito	b e l s i t o
+it	belzebu	b e l d͡z e b u
+it	benedetti	b e n e d e t t i
+it	benedetto	b e n e d e t t o
+it	benevento	b e n e v ɛ n t o
+it	bengasi	b e n ɡ a z i
+it	beniamino	b e n j a m i n o
+it	benigni	b e n i ɲ ɲ i
+it	benito	b e n i t o
+it	benvenuti	b e n v e n u t i
+it	benvenuto	b e n v e n u t o
+it	beppe	b ɛ p p e
+it	berardo	b e r a r d o
+it	berchidda	b e r k i d d a
+it	berengario	b e r e n ɡ a r j o
+it	berenice	b e r e n i t͡ʃ e
+it	beretta	b e r e t t a
+it	bergamo	b ɛ r ɡ a m o
+it	bergoglio	b e r ɡ ɔ ʎ ʎ o
+it	bergomi	b ɛ r ɡ o m i
+it	berito	b e r i t o
+it	berlino	b e r l i n o
+it	berlusconi	b e r l u s k o n i
+it	berna	b ɛ r n a
+it	bernabei	b e r n a b ɛ j
+it	bernarda	b e r n a r d a
+it	bernardi	b e r n a r d i
+it	bernardina	b e r n a r d i n a
+it	bernardini	b e r n a r d i n i
+it	bernardino	b e r n a r d i n o
+it	bernardo	b e r n a r d o
+it	bernini	b e r n i n i
+it	bertinotti	b e r t i n ɔ t t i
+it	berto	b ɛ r t o
+it	bertolucci	b e r t o l u t t͡ʃ i
+it	bertoni	b e r t o n i
+it	bessarabia	b e s s a r a b j a
+it	bessarione	b e s s a r j o n e
+it	betelgeuse	b e t e l d͡ʒ ɛ w z e
+it	betlemme	b e t l ɛ m m e
+it	betta	b e t t a
+it	bettino	b e t t i n o
+it	bevagna	b e v a ɲ ɲ a
+it	bevilacqua	b e v i l a k k w a
+it	biagi	b j a d͡ʒ i
+it	biagio	b j a d͡ʒ o
+it	bianca	b j a n k a
+it	bianchi	b j a n k i
+it	bianchini	b j a n k i n i
+it	bianco	b j a n k o
+it	bibbia	b i b b j a
+it	bicego	b i t͡ʃ e ɡ o
+it	biella	b j ɛ l l a
+it	bielorussia	b j e l o r u s s j a
+it	biffi	b i f f i
+it	biggi	b i d d͡ʒ i
+it	bighi	b i ɡ i
+it	bila	b i l a
+it	bilancia	b i l a n t͡ʃ a
+it	bimbi	b i m b i
+it	bindi	b i n d i
+it	bini	b i n i
+it	biondi	b j o n d i
+it	birago	b i r a ɡ o
+it	birmania	b i r m a n j a
+it	bisanzio	b i z a n t͡s j o
+it	biscari	b i s k a r i
+it	bisceglie	b i ʃ ʃ e ʎ ʎ e
+it	biscia	b i ʃ ʃ a
+it	bisio	b i z j o
+it	bismarck	b i z m a r k
+it	bisognin	b i z o ɲ ɲ i n
+it	bitonto	b i t o n t o
+it	bitto	b i t t o
+it	bivona	b i v o n a
+it	bixio	b i k s j o
+it	bizzozero	b i d d͡z ɔ d d͡z e r o
+it	biškek	b i ʃ k ɛ k
+it	blanda	b l a n d a
+it	blando	b l a n d o
+it	bluetooth	b l u t u t
+it	bmw	b i ɛ m m e v u
+it	bob	b o b
+it	bobbio	b ɔ b b j o
+it	boboli	b ɔ b o l i
+it	bocca	b o k k a
+it	boccaccio	b o k k a t t͡ʃ o
+it	boccadoro	b o k k a d ɔ r o
+it	bocchetti	b o k k e t t i
+it	bocelli	b o t͡ʃ ɛ l l i
+it	boemo	b o ɛ m o
+it	bogliasco	b o ʎ ʎ a s k o
+it	bogota	b o ɡ o t a
+it	boiardi	b o j a r d i
+it	bolivia	b o l i v j a
+it	bologna	b o l o ɲ ɲ a
+it	bolzano	b o l d͡z a n o
+it	bompiani	b o m p j a n i
+it	bonanno	b o n a n n o
+it	bonavita	b o n a v i t a
+it	boncompagni	b o n k o m p a ɲ ɲ i
+it	bongiorno	b o n d͡ʒ o r n o
+it	bongiovanni	b o n d͡ʒ o v a n n i
+it	bonifacio	b o n i f a t͡ʃ o
+it	bonifazio	b o n i f a t t͡s j o
+it	bonino	b o n i n o
+it	bonito	b o n i t o
+it	bonolis	b o n ɔ l i s
+it	bontempo	b o n t ɛ m p o
+it	bonzanigo	b o n d͡z a n i ɡ o
+it	borbone	b o r b o n e
+it	bordeaux	b o r d o
+it	borean	b o r e a n
+it	borghese	b o r ɡ e s e
+it	borghi	b o r ɡ i
+it	borgia	b ɔ r d͡ʒ a
+it	borgogna	b o r ɡ o ɲ ɲ a
+it	borgonovo	b o r ɡ o n ɔ v o
+it	boris	b ɔ r i s
+it	bormida	b o r m i d a
+it	bormio	b o r m j o
+it	borrelli	b o r r ɛ l l i
+it	borsano	b o r s a n o
+it	borsellino	b o r s e l l i n o
+it	borsoi	b o r s ɔ j
+it	boschi	b ɔ s k i
+it	bosco	b ɔ s k o
+it	bosforo	b ɔ s f o r o
+it	bosnia	b ɔ z n j a
+it	bot	b ɔ t
+it	bottai	b o t t a j
+it	botticelli	b o t t i t͡ʃ ɛ l l i
+it	bra	b r a
+it	brabante	b r a b a n t e
+it	bracigliano	b r a t͡ʃ i ʎ ʎ a n o
+it	bragadin	b r a ɡ a d i n
+it	braganza	b r a ɡ a n t͡s a
+it	brambilla	b r a m b i l l a
+it	branca	b r a n k a
+it	brancaccio	b r a n k a t t͡ʃ o
+it	brandeburgo	b r a n d e b u r ɡ o
+it	brando	b r a n d o
+it	braschi	b r a s k i
+it	brasile	b r a z i l e
+it	brasilia	b r a z i l j a
+it	bratislava	b r a t i z l a v a
+it	breganze	b r e ɡ a n d͡z e
+it	brema	b r ɛ m a
+it	brembilla	b r e m b i l l a
+it	brenna	b r ɛ n n a
+it	brennero	b r ɛ n n e r o
+it	brenni	b r ɛ n n i
+it	brenta	b r e n t a
+it	brescia	b r e ʃ ʃ a
+it	breslavia	b r e z l a v j a
+it	bressanone	b r e s s a n oː n e
+it	bretagna	b r e t a ɲ ɲ a
+it	brezhnev	b r ɛ z n j e f
+it	brežnev	b r ɛ z n j e f
+it	brianza	b r i a n t͡s a
+it	brienza	b r j e n t͡s a
+it	brigida	b r i d͡ʒ i d a
+it	brindisi	b r i n d i z i
+it	brisighella	b r i z i ɡ ɛ l l a
+it	britannia	b r i t a n n j a
+it	brivio	b r i v j o
+it	browser	b r a w z e r
+it	brucato	b r u k a t o
+it	bruggia	b r u d d͡ʒ a
+it	bruna	b r u n a
+it	brunelda	b r u n e l d a
+it	brunello	b r u n ɛ l l o
+it	brunetto	b r u n e t t o
+it	bruni	b r u n i
+it	brunilda	b r u n i l d a
+it	brunilde	b r u n i l d e
+it	brunildo	b r u n i l d o
+it	bruno	b r u n o
+it	brunori	b r u n ɔ r i
+it	brusca	b r u s k a
+it	brusciano	b r u ʃ ʃ a n o
+it	bruto	b r u t o
+it	bruxelles	b r u k s ɛ l
+it	bubbo	b u b b o
+it	bucarelli	b u k a r ɛ l l i
+it	bucarest	b u k a r e s t
+it	buccari	b u k k a r i
+it	bucciano	b u t t͡ʃ a n o
+it	buchanan	b j u k a n a n
+it	budapest	b u d a p e s t
+it	budda	b u d d a
+it	buddha	b u d d a
+it	budrio	b u d r j o
+it	buffa	b u f f a
+it	buffo	b u f f o
+it	bugatti	b u ɡ a t t i
+it	bugia	b u d͡ʒ i a
+it	buitoni	b u j t o n i
+it	bulgaria	b u l ɡ a r i a
+it	buonamici	b w ɔ n a m i t͡ʃ i
+it	buoncristiano	b w ɔ n k r i s t j a n o
+it	burgenland	b u r d͡ʒ e n l a n d
+it	buri	b u r i
+it	buronzo	b u r ɔ n t͡s o
+it	burri	b u r r i
+it	burundi	b u r u n d i
+it	buscema	b u ʃ ʃ ɛ m a
+it	buscemi	b u ʃ ʃ ɛ m i
+it	buscetta	b u ʃ ʃ e t t a
+it	bush	b u ʃ
+it	busi	b u z i
+it	bussi	b u s s i
+it	busti	b u s t i
+it	butera	b u t ɛ r a
+it	buttafava	b u t t a f a v a
+it	c	k
+it	caaba	k a a b a
+it	cabrini	k a b r i n i
+it	caccamo	k a k k a m o
+it	cacciatore	k a t t͡ʃ a t o r e
+it	cacciatori	k a t t͡ʃ a t o r i
+it	caccuri	k a k k u r i
+it	cacherano	k a k e r a n o
+it	caci	k a t͡ʃ i
+it	caco	k a k o
+it	cadice	k a d i t͡ʃ e
+it	cadmo	k a d m o
+it	cafarnao	k a f a r n a o
+it	caggiano	k a d d͡ʒ a n o
+it	cagliari	k a ʎ ʎ a r i
+it	cagnazzo	k a ɲ ɲ a t t͡s o
+it	cagni	k a ɲ ɲ i
+it	caianello	k a j a n ɛ l l o
+it	caiazzo	k a j a t t͡s o
+it	caifa	k a j f a
+it	caino	k a i n o
+it	caio	k a j o
+it	caivano	k a j v a n o
+it	calabria	k a l a b r j a
+it	calabritto	k a l a b r i t t o
+it	calanna	k a l a n n a
+it	calascibetta	k a l a ʃ ʃ i b ɛ t t a
+it	calbo	k a l b o
+it	calcabrina	k a l k a b r i n a
+it	calcante	k a l k a n t e
+it	calciopoli	k a l t͡ʃ ɔ p o l i
+it	caldea	k a l d ɛ a
+it	california	k a l i f ɔ r n j a
+it	calimno	k a l i m n o
+it	calipso	k a l i p s o
+it	calliope	k a l l i o p e
+it	calogero	k a l ɔ d͡ʒ e r o
+it	caltagirone	k a l t a d͡ʒ i r o n e
+it	caltanissetta	k a l t a n i s s e t t a
+it	calvi	k a l v i
+it	calvino	k a l v i n o
+it	calvo	k a l v o
+it	cam	k a m
+it	cambiano	k a m b j a n o
+it	cambio	k a m b j o
+it	cambogia	k a m b ɔ d͡ʒ a
+it	camerun	k a m e r u n
+it	camilla	k a m i l l a
+it	camillo	k a m i l l o
+it	camisasca	k a m i z a s k a
+it	cammarata	k a m m a r a t a
+it	campania	k a m p a n j a
+it	campidoglio	k a m p i d ɔ ʎ ʎ o
+it	campilli	k a m p i l l i
+it	campobasso	k a m p o b a s s o
+it	campolattaro	k a m p o l a t t a r o
+it	camponogara	k a m p o n o ɡ a r a
+it	camporeale	k a m p o r e a l e
+it	camposampiero	k a m p o z a m p j e r o
+it	camposano	k a m p o z a n o
+it	canada	k a n a d a
+it	canalis	k a n a l i s
+it	cancro	k a n k r o
+it	candelo	k a n d e l o
+it	candelora	k a n d e l ɔ r a
+it	candreva	k a n d r ɛ v a
+it	cane	k a n ɛ
+it	canepa	k a n e p a
+it	canepari	k a n e p a r i
+it	caneparo	k a n e p a r o
+it	caniformi	k a n i f o r m i
+it	canizio	k a n i t t͡s j o
+it	cannalonga	k a n n a l o n ɡ a
+it	canne	k a n n e
+it	cannizzaro	k a n n i t t͡s a r o
+it	cano	k a n o
+it	canova	k a n o v a
+it	cantabria	k a n t a b r j a
+it	canterbury	k a n t e r b u r i
+it	canton	k a n t ɔ n
+it	cantu	k a n t u
+it	canu	k a n u
+it	canuto	k a n u t o
+it	canzio	k a n t͡s j o
+it	cap	k a p
+it	capaccio	k a p a t t͡ʃ o
+it	capalbio	k a p a l b j o
+it	capodimonte	k a p o d i m o n t e
+it	capone	k a p o n e
+it	caporetto	k a p o r e t t o
+it	capossela	k a p o s s ɛ l a
+it	capovilla	k a p o v i l l a
+it	cappadocia	k a p p a d ɔ t͡ʃ a
+it	cappellani	k a p p e l l a n i
+it	cappellano	k a p p e l l a n o
+it	capranica	k a p r a n i k a
+it	capri	k a p r i
+it	capricorno	k a p r i k ɔ r n o
+it	capua	k a p u a
+it	capurso	k a p u r s o
+it	caracalla	k a r a k a l l a
+it	caracciolo	k a r a t t͡ʃ o l o
+it	caraibi	k a r a i b i
+it	caravaggio	k a r a v a d d͡ʒ o
+it	carcassona	k a r k a s s o n a
+it	cardarelli	k a r d a r ɛ l l i
+it	cardinale	k a r d i n a l e
+it	carducci	k a r d u t t͡ʃ i
+it	cargese	k a r d͡ʒ e z e
+it	caria	k a r i a
+it	cariati	k a r j a t i
+it	carini	k a r i n i
+it	carinzia	k a r i n t͡s j a
+it	caristia	k a r i s t j a
+it	caritas	k a r i t a s
+it	carla	k a r l a
+it	carli	k a r l i
+it	carlino	k a r l i n o
+it	carlo	k a r l o
+it	carlotta	k a r l ɔ t t a
+it	carlucci	k a r l u t t͡ʃ i
+it	carmagnola	k a r m a ɲ ɲ ɔ l a
+it	carmela	k a r m ɛ l a
+it	carmelo	k a r m ɛ l o
+it	carmine	k a r m i n e
+it	carnesecchi	k a r n e s e k k i
+it	carnevale	k a r n e v a l e
+it	carofiglio	k a r o f i ʎ ʎ o
+it	carolina	k a r o l i n a
+it	caronda	k a r ɔ n d a
+it	carpazi	k a r p a t t͡s i
+it	carpi	k a r p i
+it	carra	k a r r a
+it	carrara	k a r r a r a
+it	carraro	k a r r a r o
+it	carro	k a r r o
+it	carso	k a r s o
+it	cartagine	k a r t a d͡ʒ i n e
+it	cartasegna	k a r t a z e ɲ ɲ a
+it	cartosio	k a r ɔ z j o
+it	carulli	k a r u l l i
+it	caruso	k a r u s o
+it	casacalla	k a z a k a l l a
+it	casagrande	k a s a ɡ r a n d e
+it	casalanguida	k a z a l a n ɡ w i d a
+it	casale	k a s a l e
+it	casalecchio	k a s a l e k k j o
+it	casamassima	k a z a m a s s i m a
+it	casella	k a s ɛ l l a
+it	caserta	k a s ɛ r t a
+it	casimiro	k a z i m i r o
+it	casini	k a s i n i
+it	casiraghi	k a z i r a ɡ i
+it	cassandra	k a s s a n d r a
+it	cassara	k a s s a r a
+it	cassibile	k a s s i b i l e
+it	castagna	k a s t a ɲ ɲ a
+it	castelbuono	k a s t e l b w ɔ n o
+it	castelfiorentino	k a s t ɛ l f j o r e n t i n o
+it	castelgrande	k a s t e l ɡ r a n d e
+it	castellani	k a s t e l l a n i
+it	castellano	k a s t e l l a n o
+it	castelli	k a s t ɛ l l i
+it	castello	k a s t ɛ l l o
+it	castelrosso	k a s t ɛ l r o s s o
+it	castiglione	k a s t i ʎ ʎ o n e
+it	castore	k a s t o r e
+it	castrogiovanni	k a s t r o d͡ʒ o v a n n i
+it	castrovillari	k a s t r o v i l l a r i
+it	catai	k a t a j
+it	cataldo	k a t a l d o
+it	catalogna	k a t a l o ɲ ɲ a
+it	catania	k a t a n j a
+it	catanzaro	k a t a n d͡z a r o
+it	catellino	k a t e l l i n o
+it	caterina	k a t e r i n a
+it	catilina	k a t i l i n a
+it	catone	k a t o n e
+it	catri	k a t r i
+it	cattaneo	k a t t a n e o
+it	cattaro	k a t t a r o
+it	cattelan	k a t t e l a n
+it	cattolica	k a t t ɔ l i k a
+it	caucaso	k a w k a z o
+it	caudio	k a w d j o
+it	caudium	k a w d j u m
+it	cavone	k a v o n e
+it	cavour	k a v u r
+it	ccnl	t͡ʃ i t͡ʃ i e n n e ɛ l l e
+it	cecco	t͡ʃ e k k o
+it	cechia	t͡ʃ ɛ k j a
+it	cecilia	t͡ʃ e t͡ʃ i l j a
+it	cecilio	t͡ʃ e t͡ʃ i l j o
+it	cecoslovacchia	t͡ʃ e k o z l o v a k k j a
+it	cefalonia	t͡ʃ e f a l ɔ n j a
+it	cefalu	t͡ʃ e f a l u
+it	celano	t͡ʃ e l a n o
+it	celentano	t͡ʃ e l e n t a n o
+it	celia	t͡ʃ ɛ l j a
+it	cellamare	t͡ʃ e l l a m a r e
+it	celso	t͡ʃ ɛ l s o
+it	cenerentola	t͡ʃ e n e r ɛ n t o l a
+it	cerami	t͡ʃ e r a m i
+it	cerbero	t͡ʃ ɛ r b e r o
+it	cerda	t͡ʃ ɛ r d a
+it	cerignola	t͡ʃ e r i ɲ ɲ ɔ l a
+it	cerigo	t͡ʃ e r i ɡ o
+it	cernobyl	t͡ʃ e r n o b i l
+it	cerreto	t͡ʃ e r r e t o
+it	cerrone	t͡ʃ e r r o n e
+it	cersosimo	t͡ʃ e r s ɔ z i m o
+it	cervidi	t͡ʃ ɛ r v i d i
+it	cervone	t͡ʃ e r v o n e
+it	cesare	t͡ʃ e z a r e
+it	cesarea	t͡ʃ e z a r ɛ a
+it	cesco	t͡ʃ e s k o
+it	cesena	t͡ʃ e z e n a
+it	cesuna	t͡ʃ e z u n a
+it	ceuta	s ɛ w t a
+it	cevasco	t͡ʃ e v a s k o
+it	cfu	t͡ʃ i e f f e u
+it	chajkovski	t͡ʃ a j k ɔ s k i
+it	chandler	t͡ʃ a n d l e r
+it	checco	k e k k o
+it	cheope	k ɛ o p e
+it	chernobyl	t͡ʃ e r n o b i l
+it	cherso	k ɛ r s o
+it	chiambretti	k j a m b r e t t i
+it	chianale	k j a n a l e
+it	chianti	k j a n t i
+it	chiara	k j a r a
+it	chiarentana	k j a r e n t a n a
+it	chiasso	k j a s s o
+it	chiavari	k j a v a r i
+it	chicago	t͡ʃ i k a ɡ o
+it	chicco	k i k k o
+it	chierici	k j e r i t͡ʃ i
+it	chierico	k j e r i k o
+it	chiesa	k j e z a
+it	chiese	k j e z e
+it	chieti	k j e t i
+it	chigi	k i d͡ʒ i
+it	chilimangiaro	k i l i m a n d͡ʒ a r o
+it	chilone	k i l o n e
+it	chio	k i o
+it	chiovia	k i ɔ v j a
+it	chirico	k i r i k o
+it	chirone	k i r o n e
+it	chiti	k i t i
+it	chongqing	t͡ʃ o n ɡ k i n ɡ
+it	chopin	ʃ o p ɛ n
+it	chruščev	k r u ʃ ʃ ɔ f
+it	chukotka	t͡ʃ u k ɔ t k a
+it	cia	t͡ʃ i a
+it	ciacco	t͡ʃ a k k o
+it	ciad	t͡ʃ a d
+it	ciampi	t͡ʃ a m p i
+it	ciampino	t͡ʃ a m p i n o
+it	ciancimino	t͡ʃ a n t͡ʃ i m i n o
+it	ciccio	t͡ʃ i t t͡ʃ o
+it	cicerale	t͡ʃ i t͡ʃ e r a l e
+it	cicero	t ʃ i t ʃ ɛ r ɔ
+it	cicerone	t͡ʃ i t͡ʃ e r o n e
+it	cicladi	t͡ʃ i k l a d i
+it	cicno	t͡ʃ i k n o
+it	cid	t͡ʃ i d
+it	cigno	t͡ʃ i ɲ ɲ o
+it	cile	t͡ʃ i l e
+it	cilento	t͡ʃ i l ɛ n t o
+it	cillo	t͡ʃ i l l o
+it	cima	t͡ʃ i m a
+it	cimitile	t͡ʃ i m i t i l e
+it	cina	t͡ʃ i n a
+it	cinecitta	t͡ʃ i n e t͡ʃ i t t a
+it	cinisi	t͡ʃ i n i s i
+it	cino	t͡ʃ i n o
+it	cinquechiese	t͡ʃ i n k w e k j e z e
+it	cinto	t͡ʃ i n t o
+it	cinzano	t͡ʃ i n t͡s a n o
+it	cinzia	t͡ʃ i n t͡s j a
+it	ciotti	t͡ʃ ɔ t t i
+it	cipango	t͡ʃ i p a n ɡ o
+it	cipriani	t͡ʃ i p r i a n i
+it	cipriano	t͡ʃ i p r i a n o
+it	cipro	t͡ʃ i p r o
+it	circe	t͡ʃ i r t͡ʃ e
+it	circeo	t͡ʃ i r t͡ʃ ɛ o
+it	cirenaica	t͡ʃ i r e n a j k a
+it	cirene	t͡ʃ i r ɛ n e
+it	ciriaco	t͡ʃ i r i a k o
+it	ciriatto	t͡ʃ i r i a t t o
+it	cirillo	t͡ʃ i r i l l o
+it	ciro	t͡ʃ i r o
+it	cirone	t͡ʃ i r o n e
+it	cirri	t͡ʃ i r r i
+it	cisgiordania	t͡ʃ i z d͡ʒ o r d a n j a
+it	citro	t͡ʃ i t r o
+it	citterio	t͡ʃ i t t e r j o
+it	civitavecchia	t͡ʃ i v i t a v ɛ k k j a
+it	clara	k l a r a
+it	clari	k l a r i
+it	claudia	k l a w d j a
+it	claudio	k l a w d j o
+it	clelia	k l ɛ l j a
+it	clelio	k l ɛ l j o
+it	clemente	k l e m ɛ n t e
+it	cleopatra	k l e o p a t r a
+it	clinton	k l i n t o n
+it	clio	k l i o
+it	clissa	k l i s s a
+it	cloe	k l ɔ e
+it	cloto	k l ɔ t o
+it	coblenza	k o b l ɛ n t͡s a
+it	coca	k ɔ k a
+it	coccimiglio	k ɔ t t͡ʃ i m i ʎ ʎ o
+it	cocincina	k o t͡ʃ i n t͡ʃ i n a
+it	cocito	k o t͡ʃ i t o
+it	code	k o d e
+it	coiro	k ɔ j r o
+it	cois	k ɔ j s
+it	cola	k o l a
+it	colajanni	k o l a j a n n i
+it	colantonio	k o l a n t ɔ n j o
+it	coli	k ɔ l i
+it	colle	k ɔ l l e
+it	collegno	k o l l e ɲ ɲ o
+it	collepardo	k ɔ l l e p a r d o
+it	collina	k o l l i n a
+it	collodi	k o l l ɔ d i
+it	colloredo	k o l l o r e d o
+it	colobraro	k o l o b r a r o
+it	colombia	k o l o m b j a
+it	colombo	k o l o m b o
+it	colonia	k o l ɔ n j a
+it	colonna	k o l o n n a
+it	colorado	k o l o r a d o
+it	colosseo	k o l o s s ɛ o
+it	colucci	k o l u t t͡ʃ i
+it	colussi	k o l u s s i
+it	comelico	k o m ɛ l i k o
+it	comencini	k o m e n t͡ʃ i n i
+it	comiso	k ɔ m i s o
+it	commagena	k o m m a d͡ʒ ɛ n a
+it	como	k ɔ m o
+it	comore	k o m ɔ r e
+it	compagnoni	k o m p a ɲ ɲ o n i
+it	concetta	k o n t͡ʃ ɛ t t a
+it	confalonieri	k o n f a l o n j ɛ r i
+it	confucio	k o n f u t͡ʃ o
+it	congo	k ɔ n ɡ o
+it	connecticut	k o n n ɛ k t i k a t
+it	consalvo	k o n s a l v o
+it	conte	k o n t e
+it	conti	k o n t i
+it	contrada	k o n t r a d a
+it	contursi	k o n t u r s i
+it	conversano	k o n v e r s a n o
+it	coo	k ɔ o
+it	copenaghen	k o p e n a ɡ e n
+it	coppi	k o p p i
+it	coppola	k ɔ p p o l a
+it	corano	k o r a n o
+it	corbetta	k o r b e t t a
+it	cordova	k ɔ r d o v a
+it	corea	k o r ɛ a
+it	corfu	k o r f u
+it	corigliano	k o r i ʎ ʎ a n o
+it	corinto	k o r i n t o
+it	coriolano	k o r j o l a n o
+it	coriza	k ɔ r i t t͡s a
+it	corleone	k o r l e o n e
+it	cornalba	k o r n a l b a
+it	cornelia	k o r n ɛ l j a
+it	cornelio	k o r n ɛ l j o
+it	cornovaglia	k o r n o v a ʎ ʎ a
+it	corrado	k o r r a d o
+it	corsica	k ɔ r s i k a
+it	corsini	k o r s i n i
+it	cortina	k o r t i n a
+it	cortona	k o r t o n a
+it	cosenza	k o z ɛ n t͡s a
+it	cosimo	k ɔ z i m o
+it	cossiga	k o s s i ɡ a
+it	cossovo	k ɔ s s o v o
+it	costa	k ɔ s t a
+it	costantino	k o s t a n t i n o
+it	costantinopoli	k o s t a n t i n ɔ p o l i
+it	costanzo	k o s t a n t͡s o
+it	cracco	k r a k k o
+it	cracovia	k r a k ɔ v j a
+it	crateide	k r a t ɛ j d e
+it	crati	k r a t i
+it	craxi	k r a k s i
+it	creazzo	k r e a t t͡s o
+it	cremlino	k r e m l i n o
+it	cremona	k r e m o n a
+it	creonte	k r e o n t e
+it	crescenzo	k r e ʃ ʃ ɛ n t͡s o
+it	crespi	k r ɛ s p i
+it	creta	k r ɛ t a
+it	crimea	k r i m ɛ a
+it	crimi	k r i m i
+it	criminalpol	k r i m i n a l p ɔ l
+it	crippa	k r i p p a
+it	cristiana	k r i s t j a n a
+it	cristiano	k r i s t j a n o
+it	cristina	k r i s t i n a
+it	cristo	k r i s t o
+it	cristoforetti	k r i s t o f o r e t t i
+it	cristoforo	k r i s t ɔ f o r o
+it	croazia	k r o a t t͡s j a
+it	croia	k r ɔ j a
+it	cronache	k r ɔ n a k e
+it	crosa	k r ɔ z a
+it	crostolo	k r o s t o l o
+it	crotone	k r o t o n e
+it	csm	t͡ʃ i ɛ s s e ɛ m m e
+it	cuba	k u b a
+it	cucca	k u k k a
+it	cuccarini	k u k k a r i n i
+it	cucci	k u t t͡ʃ i
+it	cuccureddu	k u k k u r ɛ d d u
+it	cucinotta	k u t͡ʃ i n ɔ t t a
+it	cugno	k u ɲ ɲ o
+it	culonia	k u l ɔ n j a
+it	cuma	k u m a
+it	cunego	k u n e ɡ o
+it	cuneo	k u n e o
+it	cuomo	k w ɔ m o
+it	cup	k u p
+it	cupido	k u p i d o
+it	cupisti	k u p i s t i
+it	cuppi	k u p p i
+it	curaçao	k u r a k a o
+it	curci	k u r t͡ʃ i
+it	curcio	k u r t͡ʃ o
+it	curti	k u r t i
+it	curto	k u r t o
+it	curzola	k u r t͡s o l a
+it	cusani	k u z a n i
+it	cusio	k u z j o
+it	d	d
+it	d'addio	d a d d i o
+it	d'ancona	d ‿ a n k o n a
+it	d'ignazio	d ‿ i ɲ ɲ a t t͡s j o
+it	d'orazio	d ‿ o r a t t͡s j o
+it	d'oronzo	d ‿ o r o n t͡s o
+it	da	d a
+it	dadda	d a d d a
+it	daddi	d a d d i
+it	dafne	d a f n e
+it	daga	d a ɡ a
+it	dalek	d a l e k
+it	dalila	d a l i l a
+it	dalla	d a l l a
+it	damascena	d a m a ʃ ʃ ɛ n a
+it	damasco	d a m a s k o
+it	damaso	d a m a z o
+it	damiani	d a m j a n i
+it	damiano	d a m j a n o
+it	danae	d a n a e
+it	dandini	d a n d i n i
+it	dandolo	d a n d o l o
+it	daniela	d a n j ɛ l a
+it	daniele	d a n j ɛ l e
+it	danilo	d a n i l o
+it	danimarca	d a n i m a r k a
+it	dansi	d a n s i
+it	dante	d a n t e
+it	danubio	d a n u b j o
+it	danzica	d a n t͡s i k a
+it	dardanelli	d a r d a n ɛ l l i
+it	dardi	d a r d i
+it	dario	d a r j o
+it	dark	d a r k
+it	daspo	d a s p o
+it	dato	d a t o
+it	daverio	d a v e r j o
+it	david	d a v i d
+it	davide	d a v i d e
+it	de	d e
+it	debora	d ɛ b o r a
+it	decamere	d e k a m e r ɛ
+it	decameron	d e k a m e r o n
+it	decamerone	d e k a m e r o n e
+it	decio	d ɛ t͡ʃ o
+it	deianira	d e j a n i r a
+it	deidamia	d e j d a m i a
+it	deimos	d e j m o s
+it	delaware	d e l a w ɛ j r
+it	deledda	d e l ɛ d d a
+it	delfinato	d e l f i n a t o
+it	delo	d ɛ l o
+it	demetrio	d e m ɛ t r j o
+it	deodato	d e o d a t o
+it	desideri	d e z i d ɛ r i
+it	desio	d ɛ z j o
+it	desogus	d e z ɔ ɡ u s
+it	despina	d e s p i n a
+it	detti	d e t t i
+it	diana	d i a n a
+it	dibba	d i b b a
+it	diddi	d i d d i
+it	didone	d i d o n e
+it	diecidue	d j e t͡ʃ i d u e
+it	diego	d j e ɡ o
+it	diliberto	d i l i b ɛ r t o
+it	dimitri	d i m i t r i
+it	dina	d i n a
+it	dini	d i n i
+it	dino	d i n o
+it	dio	d i o
+it	dipylon	d i p i l o n
+it	discepolo	d i ʃ ʃ ɛ p o l o
+it	disma	d i z m a
+it	disney	d i z n e j
+it	diso	d i z o
+it	ditta	d i t t a
+it	diversi	d i v ɛ r s i
+it	dodecaneso	d o d e k a n ɛ z o
+it	dogliani	d o ʎ ʎ a n i
+it	doimo	d ɔ j m o
+it	dolomiti	d o l o m i t i
+it	domenica	d o m e n i k a
+it	domenico	d o m e n i k o
+it	dominica	d o m i n i k a
+it	domodossola	d o m o d ɔ s s o l a
+it	don	d ɔ n
+it	dona	d o n a
+it	donadoni	d o n a d o n i
+it	donatella	d o n a t ɛ l l a
+it	donatello	d o n a t ɛ l l o
+it	donati	d o n a t i
+it	donato	d o n a t o
+it	donizetti	d o n i d d͡z e t t i
+it	doralice	d o r a l i t͡ʃ e
+it	doria	d ɔ r j a
+it	dormiente	d o r m j ɛ n t e
+it	dorotea	d o r o t ɛ a
+it	dossena	d o s s e n a
+it	dossetti	d o s s e t t i
+it	dostoevskij	d a s t a j ɛ f s k i
+it	dota	d ɔ t a
+it	doveri	d o v e r i
+it	down	d a w n
+it	dracone	d r a k o n e
+it	draghi	d r a ɡ i
+it	draghignazzo	d r a ɡ i ɲ ɲ a t t͡s o
+it	drago	d r a ɡ o
+it	dresda	d r ɛ z d a
+it	dronero	d r o n ɛ r o
+it	drudi	d r u d i
+it	drusiana	d r u z j a n a
+it	druso	d r u z o
+it	dublino	d u b l i n o
+it	duce	d u t͡ʃ e
+it	dudaev	d u d a j e f
+it	duilio	d u i l j o
+it	dulcigno	d u l t͡ʃ i ɲ ɲ o
+it	duodo	d w ɔ d o
+it	durando	d u r a n d o
+it	durante	d u r a n t e
+it	duranti	d u r a n t i
+it	durazzano	d u r a t t͡s a n o
+it	durazzo	d u r a t t͡s o
+it	dusseldorf	d u s s e l d ɔ r f
+it	e	e
+it	ebe	ɛ b e
+it	eber	ɛ b e r
+it	eboli	ɛ b o l i
+it	ebridi	ɛ b r i d i
+it	ecate	ɛ k a t e
+it	eco	ɛ k o
+it	ecuador	e k w a d ɔ r
+it	ecuba	ɛ k u b a
+it	edda	ɛ d d a
+it	edgardo	e d ɡ a r d o
+it	edimburgo	e d i m b u r ɡ o
+it	edipo	e d i p o
+it	edo	ɛ d o
+it	edoardo	e d o a r d o
+it	eduardo	e d u a r d o
+it	efeso	ɛ f e z o
+it	efrem	ɛ f r e m
+it	egadi	ɛ ɡ a d i
+it	egidio	e d͡ʒ i d j o
+it	egilio	e d͡ʒ i l j o
+it	egina	e d͡ʒ i n a
+it	egisto	e d͡ʒ i s t o
+it	egitto	e d͡ʒ i t t o
+it	einaudi	e j n a w d i
+it	elagabalo	e l a ɡ a b a l o
+it	elba	e l b a
+it	elena	ɛ l e n a
+it	eleonora	e l e o n ɔ r a
+it	elettra	e l ɛ t t r a
+it	eli	ɛ l i
+it	elia	e l i a
+it	elio	ɛ l j o
+it	eliogabalo	e l j o ɡ a b a l o
+it	elios	e l i ɔ s
+it	elisabetta	e l i z a b e t t a
+it	eliseo	e l i z ɛ o
+it	ella	ɛ l l a
+it	ellade	ɛ l l a d e
+it	elpenore	e l p ɛ n o r e
+it	elpidio	e l p i d j o
+it	elsa	e l s a
+it	elsinore	ɛ l s i n o r
+it	eltsin	j ɛ l t͡s i n
+it	elvezia	e l v ɛ t t͡s j a
+it	emanuela	e m a n u ɛ l a
+it	emanuele	e m a n u ɛ l e
+it	emera	ɛ m e r a
+it	emilia	e m i l j a
+it	emilio	e m i l j o
+it	emimonto	e m i m ɔ n t o
+it	emmanuele	e m m a n u ɛ l e
+it	empedocle	e m p ɛ d o k l e
+it	empoli	e m p o l i
+it	encelado	e n t͡ʃ ɛ l a d o
+it	enea	e n ɛ a
+it	enego	ɛ n e ɡ o
+it	enna	ɛ n n a
+it	ennio	ɛ n n j o
+it	enrica	e n r i k a
+it	enrico	e n r i k o
+it	enza	e n t͡s a
+it	enzo	ɛ n t͡s o
+it	eolo	ɛ o l o
+it	epaminonda	e p a m i n o n d a
+it	epifania	e p i f a n i a
+it	epiro	e p i r o
+it	equitalia	e k w i t a l j a
+it	eracle	ɛ r a k l e
+it	eraclito	e r a k l i t o
+it	erasmo	e r a z m o
+it	erato	ɛ r a t o
+it	eratostene	e r a t ɔ s t e n e
+it	ercolano	e r k o l a n o
+it	ercole	ɛ r k o l e
+it	erebo	ɛ r e b o
+it	erevan	e r e v a n
+it	ergino	e r d͡ʒ i n o
+it	erice	ɛ r i t͡ʃ e
+it	eris	ɛ r i s
+it	eritrea	e r i t r ɛ a
+it	eritreo	l ‿ e r i t r ɛ o
+it	erizzo	ɛ r i t t͡s o
+it	ermanno	e r m a n n o
+it	ermes	ɛ r m e s
+it	erminio	e r m i n j o
+it	ernesto	e r n ɛ s t o
+it	erode	e r ɔ d e
+it	errico	e r r i k o
+it	erzegovina	e r d͡z e ɡ ɔ v i n a
+it	esau	e s a u
+it	esdra	ɛ z d r a
+it	esopo	e z ɔ p o
+it	esposito	e s p ɔ z i t o
+it	ester	ɛ s t e r
+it	estia	e s t i a
+it	estonia	e s t ɔ n j a
+it	ete	ɛ t e
+it	ethalia	e t a l i a
+it	etiopia	e t i ɔ p j a
+it	etna	ɛ t n a
+it	etruria	e t r u r j a
+it	ettore	ɛ t t o r e
+it	eubea	e w b ɛ a
+it	eudocia	e w d ɔ t͡ʃ a
+it	euforbo	e w f ɔ r b o
+it	eufrate	e w f r a t e
+it	eugenio	e w d͡ʒ ɛ n j o
+it	eulalia	e w l a l j a
+it	euridice	e w r i d i t͡ʃ e
+it	eurobarometro	ɛ w r o b a r ɔ m e t r o
+it	europa	e w r ɔ p a
+it	eurovisione	e w r o v i z j o n e
+it	eusebia	e w z ɛ b j a
+it	eusebio	e w z ɛ b j o
+it	eustachio	e w s t a k j o
+it	eustorgio	e w s t ɔ r d͡ʒ o
+it	euterpe	e w t ɛ r p e
+it	eva	ɛ v a
+it	evandro	e v a n d r o
+it	evangelisti	e v a n d͡ʒ e l i s t i
+it	evaristo	e v a r i s t o
+it	exploit	e k s p l w a
+it	ezechiele	e d d͡z e k j ɛ l e
+it	ezio	ɛ t t͡s j o
+it	f	f
+it	fabbri	f a b b r i
+it	fabiani	f a b j a n i
+it	fabiano	f a b j a n o
+it	fabio	f a b j o
+it	fabriano	f a b r i a n o
+it	fabrizio	f a b r i t t͡s j o
+it	fabro	f a b r o
+it	facci	f a t t͡ʃ i
+it	facco	f a k k o
+it	face	f a t͡ʃ e
+it	facente	f a t͡ʃ ɛ n t e
+it	fadda	f a d d a
+it	faedo	f a e d o
+it	faenza	f a ɛ n t͡s a
+it	faggiano	f a d d͡ʒ a n o
+it	falaride	f a l a r i d e
+it	falco	f a l k o
+it	falcone	f a l k o n e
+it	fallace	f a l l a t͡ʃ e
+it	fallaci	f a l l a t͡ʃ i
+it	falpo	f a l p o
+it	falso	f a l s o
+it	falvo	f a l v o
+it	fanfani	f a n f a n i
+it	fano	f a n o
+it	fantoni	f a n t o n i
+it	fantozzi	f a n t ɔ t t͡s i
+it	faranda	f a r a n d a
+it	farfa	f a r f a
+it	farfarello	f a r f a r ɛ l l o
+it	farina	f a r i n a
+it	farnese	f a r n e s e
+it	farnesina	f a r n e z i n a
+it	faro	f a r o
+it	fasano	f a z a n o
+it	fascia	f a ʃ ʃ a
+it	fassa	f a s s a
+it	fassino	f a s s i n o
+it	faustino	f a w s t i n o
+it	fausto	f a w s t o
+it	fava	f a v a
+it	favalli	f a v a l l i
+it	favara	f a v a r a
+it	febo	f ɛ b o
+it	fede	f e d e
+it	fedele	f e d e l e
+it	federica	f e d e r i k a
+it	federigo	f e d e r i ɡ o
+it	fedrico	f e d r i k o
+it	fedro	f ɛ d r o
+it	felice	f e l i t͡ʃ e
+it	felicita	f e l i t͡ʃ i t a
+it	felline	f e l l i n e
+it	fenicia	f e n i t͡ʃ a
+it	ferdinando	f e r d i n a n d o
+it	ferentino	f e r e n t i n o
+it	ferilli	f e r i l l i
+it	fermi	f e r m i
+it	fermo	f e r m o
+it	feroleto	f e r o l e t o
+it	ferrante	f e r r a n t e
+it	ferrara	f e r r a r a
+it	ferrari	f e r r a r i
+it	ferrario	f e r r a r j o
+it	ferraris	f e r r a r i s
+it	ferraro	f e r r a r o
+it	ferruccio	f e r r u t t͡ʃ o
+it	ferruzzi	f e r r u t t͡s i
+it	festa	f ɛ s t a
+it	fetonte	f e t o n t e
+it	fez	f e t͡s
+it	fiat	f i a t
+it	fibonacci	f i b o n a t t͡ʃ i
+it	ficco	f i k k o
+it	fico	f i k o
+it	fidenza	f i d ɛ n t͡s a
+it	fiesole	f j e z o l e
+it	fifa	f i f a
+it	figi	f i d͡ʒ i
+it	filadelfia	f i l a d ɛ l f j a
+it	filattiera	f i l a t t j e r a
+it	filemone	f i l ɛ m o n e
+it	filiberto	f i l i b ɛ r t o
+it	filighera	f i l i ɡ ɛ r a
+it	filippi	f i l i p p i
+it	filippini	f i l i p p i n i
+it	filippo	f i l i p p o
+it	fina	f i n a
+it	finco	f i n k o
+it	fineanno	f i n e a n n o
+it	finlandia	f i n l a n d j a
+it	finocchiaro	f i n o k k j a r o
+it	fioravanti	f j o r a v a n t i
+it	fiordispino	f j o r d i s p i n o
+it	fiore	f j o r e
+it	fiorella	f j o r ɛ l l a
+it	fiorello	f j o r ɛ l l o
+it	fiorenza	f j o r ɛ n t͡s a
+it	fiorenzo	f j o r ɛ n t͡s o
+it	fiori	f j o r i
+it	fiorio	f j ɔ r j o
+it	firenze	f i r ɛ n t͡s e
+it	firenzuola	f i r e n t͡s w ɔ l a
+it	firewall	f a j r w o l
+it	firmino	f i r m i n o
+it	firpo	f i r p o
+it	fisciano	f i ʃ ʃ a n o
+it	fisichella	f i z i k ɛ l l a
+it	fiume	f j u m e
+it	fiumicino	f j u m i t͡ʃ i n o
+it	flaiano	f l a j a n o
+it	flaminio	f l a m i n j o
+it	flavia	f l a v j a
+it	flavio	f l a v j o
+it	flecchia	f l e k k j a
+it	flora	f l ɔ r a
+it	floresta	f l o r ɛ s t a
+it	florida	f l o r i d a
+it	florio	f l ɔ r j o
+it	flumeri	f l u m e r i
+it	fo	f ɔ
+it	foa	f ɔ a
+it	fobo	f ɔ b o
+it	fobos	f ɔ b o s
+it	focaccia	f o k a t t͡ʃ a
+it	fochesato	f o k e z a t o
+it	foggia	f ɔ d d͡ʒ a
+it	foglizzo	f o ʎ ʎ i t t͡s o
+it	folena	f o l ɛ n a
+it	foligno	f o l i ɲ ɲ o
+it	fontana	f o n t a n a
+it	fontanarosa	f o n t a n a r ɔ z a
+it	fontanella	f o n t a n ɛ l l a
+it	fontanetto	f o n t a n e t t o
+it	fontecchio	f o n t e k k j o
+it	forenza	f o r e n t͡s a
+it	forli	f o r l i
+it	formia	f ɔ r m j a
+it	fortebraccio	f ɔ r t e b r a t t͡ʃ o
+it	fortunato	f o r t u n a t o
+it	forza	f ɔ r t͡s a
+it	foscari	f o s k a r i
+it	fossati	f o s s a t i
+it	foucault	f u k o
+it	fracci	f r a t t͡ʃ i
+it	fraioli	f r a j ɔ l i
+it	francesca	f r a n t͡ʃ e s k a
+it	francesco	f r a n t͡ʃ e s k o
+it	franchi	f r a n k i
+it	francia	f r a n t͡ʃ a
+it	franco	f r a n k o
+it	francoforte	f r a n k o f ɔ r t e
+it	frangipane	f r a n d͡ʒ i p a n e
+it	frascati	f r a s k a t i
+it	fraschini	f r a s k i n i
+it	freccero	f r e t t͡ʃ ɛ r o
+it	freccia	f r e t t͡ʃ a
+it	frederico	f r e d e r i k o
+it	friburgo	f r i b u r ɡ o
+it	frigerio	f r i d͡ʒ ɛ r j o
+it	frigo	f r i ɡ o
+it	frine	f r i n e
+it	friscia	f r i ʃ ʃ a
+it	frisso	f r i s s o
+it	friuli	f r i u l i
+it	frosinone	f r o z i n o n e
+it	frosolone	f r o z o l o n e
+it	fucci	f u t t͡ʃ i
+it	fuga	f u ɡ a
+it	fulco	f u l k o
+it	fulgenzio	f u l d͡ʒ ɛ n t͡s j o
+it	fulvio	f u l v j o
+it	funes	f u n e s
+it	funi	f u n i
+it	furga	f u r ɡ a
+it	furia	f u r j a
+it	fusco	f u s k o
+it	g	d͡ʒ
+it	gabba	ɡ a b b a
+it	gabriele	ɡ a b r i ɛ l e
+it	gabriella	ɡ a b r i ɛ l l a
+it	gadames	ɡ a d a m ɛ s
+it	gadda	ɡ a d d a
+it	gaeta	ɡ a e t a
+it	gaetano	ɡ a e t a n o
+it	gafa	ɡ a f a
+it	gaggi	ɡ a d d͡ʒ i
+it	gagni	ɡ a ɲ ɲ i
+it	gaia	ɡ a j a
+it	gaiga	ɡ a j ɡ a
+it	gaio	ɡ a j o
+it	galati	ɡ a l a t i
+it	galbo	ɡ a l b o
+it	galbusera	ɡ a l b u z ɛ r a
+it	galeazzo	ɡ a l e a t t͡s o
+it	galeno	ɡ a l ɛ n o
+it	galgani	ɡ a l ɡ a n i
+it	galia	ɡ a l i a
+it	galilea	ɡ a l i l ɛ a
+it	galileo	ɡ a l i l ɛ o
+it	galles	ɡ a l l e s
+it	galli	ɡ a l l i
+it	gallia	ɡ a l l j a
+it	gallipoli	ɡ a l l i p o l i
+it	gallo	ɡ a l l o
+it	gamaliele	ɡ a m a l j ɛ l e
+it	gambardella	ɡ a m b a r d ɛ l l a
+it	gambatesa	ɡ a m b a t e z a
+it	gambia	ɡ a m b j a
+it	gambino	ɡ a m b i n o
+it	ganci	ɡ a n t͡ʃ i
+it	gandini	ɡ a n d i n i
+it	gandino	ɡ a n d i n o
+it	gandolfo	ɡ a n d ɔ l f o
+it	gange	ɡ a n d͡ʒ e
+it	gangi	ɡ a n d͡ʒ i
+it	ganimede	ɡ a n i m ɛ d e
+it	ganna	ɡ a n n a
+it	garda	ɡ a r d a
+it	gardi	ɡ a r d i
+it	garibaldi	ɡ a r i b a l d i
+it	garlasco	ɡ a r l a s k o
+it	garonna	ɡ a r ɔ n n a
+it	garrone	ɡ a r r o n e
+it	garufo	ɡ a r u f o
+it	garzanti	ɡ a r d͡z a n t i
+it	garzia	ɡ a r d͡z i a
+it	gaspare	ɡ a s p a r e
+it	gasperi	ɡ a s p e r i
+it	gatta	ɡ a t t a
+it	gattinara	ɡ a t t i n a r a
+it	gatto	ɡ a t t o
+it	gaudenzi	ɡ a w d ɛ n t͡s i
+it	gavi	ɡ a v i
+it	gavino	ɡ a v i n o
+it	gaza	ɡ a d d͡z a
+it	gazzaniga	ɡ a d d͡z a n i ɡ a
+it	gazzola	ɡ a d d͡z ɔ l a
+it	gea	d͡ʒ ɛ a
+it	gedda	d͡ʒ ɛ d d a
+it	gedeone	d͡ʒ e d e o n e
+it	geenna	d͡ʒ e ɛ n n a
+it	gela	d͡ʒ ɛ l a
+it	gelli	d͡ʒ ɛ l l i
+it	gemelli	d͡ʒ e m ɛ l l i
+it	gemini	d͡ʒ ɛ m i n i
+it	gemma	d͡ʒ ɛ m m a
+it	gemona	d͡ʒ e m o n a
+it	genazzano	d͡ʒ e n a t t͡s a n o
+it	genesi	d͡ʒ e n ɛ z i
+it	genesio	d͡ʒ e n ɛ z j o
+it	genga	d͡ʒ e n ɡ a
+it	genivolta	d͡ʒ e n i v ɔ l t a
+it	gennaro	d͡ʒ e n n a r o
+it	genova	d͡ʒ ɛ n o v a
+it	genoveffa	d͡ʒ e n o v ɛ f f a
+it	gentileschi	d͡ʒ e n t i l e s k i
+it	george	d͡ʒ o r d͡ʒ
+it	georgia	d͡ʒ e ɔ r d͡ʒ a
+it	geova	d͡ʒ ɛ o v a
+it	geppetto	d͡ʒ e p p e t t o
+it	gerace	d͡ʒ e r a t͡ʃ e
+it	gerardo	d͡ʒ e r a r d o
+it	geremia	d͡ʒ e r e m i a
+it	geri	d͡ʒ ɛ r i
+it	gerico	d͡ʒ ɛ r i k o
+it	gerione	d͡ʒ e r j o n e
+it	germania	d͡ʒ e r m a n j a
+it	geroboamo	d͡ʒ e r o b o a m o
+it	gerosa	d͡ʒ e r o z a
+it	gerusalemme	d͡ʒ e r u z a l ɛ m m e
+it	gervasio	d͡ʒ e r v a z j o
+it	gessica	d͡ʒ ɛ s s i k a
+it	gesu	d͡ʒ e z u
+it	getsemani	d͡ʒ e t t͡s ɛ m a n i
+it	getty	ɡ e t t i
+it	gezabele	d͡ʒ e d d͡z a b ɛ l e
+it	ghana	ɡ a n a
+it	gheddafi	ɡ e d d a f i
+it	gherardo	ɡ e r a r d o
+it	ghezzi	ɡ e d d͡z i
+it	ghini	ɡ i n i
+it	giacinta	d͡ʒ a t͡ʃ i n t a
+it	giacinto	d͡ʒ a t͡ʃ i n t o
+it	giacobbe	d͡ʒ a k ɔ b b e
+it	giacomino	d͡ʒ a k o m i n o
+it	giacomo	d͡ʒ a k o m o
+it	giaffa	d͡ʒ a f f a
+it	giallombardo	d͡ʒ a l l o m b a r d o
+it	giambattista	d͡ʒ a m b a t t i s t a
+it	giampiero	d͡ʒ a m p j ɛ r o
+it	gian	d͡ʒ a n
+it	giancarlo	d͡ʒ a n k a r l o
+it	gianduja	d͡ʒ a n d u j a
+it	gianfranco	d͡ʒ a n f r a n k o
+it	giangrande	d͡ʒ a n ɡ r a n d e
+it	giani	d͡ʒ a n i
+it	gianicolo	d͡ʒ a n i k o l o
+it	gianluca	d͡ʒ a n l u k a
+it	gianluigi	d͡ʒ a n l u i d͡ʒ i
+it	gianmarco	d͡ʒ a m m a r k o
+it	gianmaria	d͡ʒ a m m a r i a
+it	gianna	d͡ʒ a n n a
+it	giannelli	d͡ʒ a n n ɛ l l i
+it	gianni	d͡ʒ a n n i
+it	giannina	d͡ʒ a n n i n a
+it	giannini	d͡ʒ a n n i n i
+it	giannotti	d͡ʒ a n n ɔ t t i
+it	gianpaolo	d͡ʒ a m p a o l o
+it	gianrico	d͡ʒ a n r i k o
+it	giappone	d͡ʒ a p p o n e
+it	giarratana	d͡ʒ a r r a t a n a
+it	giavarino	d͡ʒ a v a r i n o
+it	gibellina	d͡ʒ i b e l l i n a
+it	gibilterra	d͡ʒ i b i l t ɛ r r a
+it	gibuti	d͡ʒ i b u t i
+it	giggi	d͡ʒ i d d͡ʒ i
+it	giggiga	d͡ʒ i d d͡ʒ i ɡ a
+it	gigi	d͡ʒ i d͡ʒ i
+it	gigli	d͡ʒ i ʎ ʎ i
+it	gilberto	d͡ʒ i l b ɛ r t o
+it	gilli	d͡ʒ i l l i
+it	gillo	d͡ʒ i l l o
+it	gimigliano	d͡ʒ i m i ʎ ʎ a n o
+it	gina	d͡ʒ i n a
+it	ginese	d͡ʒ i n e s e
+it	ginesio	d͡ʒ i n ɛ z j o
+it	ginevra	d͡ʒ i n e v r a
+it	gino	d͡ʒ i n o
+it	gioacchino	d͡ʒ o a k k i n o
+it	giobbe	d͡ʒ ɔ b b e
+it	gioconda	d͡ʒ o k o n d a
+it	gioele	d͡ʒ o ɛ l e
+it	gioia	d͡ʒ ɔ j a
+it	giolitti	d͡ʒ o l i t t i
+it	giordania	d͡ʒ o r d a n j a
+it	giordano	d͡ʒ o r d a n o
+it	giorgia	d͡ʒ o r d͡ʒ a
+it	giorgio	d͡ʒ o r d͡ʒ o
+it	giorgioli	d͡ʒ o r d͡ʒ ɔ l i
+it	giosue	d͡ʒ o z w ɛ
+it	giotto	d͡ʒ ɔ t t o
+it	giovanardi	d͡ʒ o v a n a r d i
+it	giovando	d͡ʒ o v a n d o
+it	giovanna	d͡ʒ o v a n n a
+it	giovanni	d͡ʒ o v a n n i
+it	giove	d͡ʒ ɔ v e
+it	giovinazzi	d͡ʒ o v i n a d d͡z i
+it	giovinazzo	d͡ʒ o v i n a t t͡s o
+it	giovo	d͡ʒ o v o
+it	girgenti	d͡ʒ i r d͡ʒ ɛ n t i
+it	girifalco	d͡ʒ i r i f a l k o
+it	giro	d͡ʒ i r o
+it	girolamo	d͡ʒ i r ɔ l a m o
+it	gissi	d͡ʒ i s s i
+it	giuda	d͡ʒ u d a
+it	giudecca	d͡ʒ u d ɛ k k a
+it	giugliano	d͡ʒ u ʎ ʎ a n o
+it	giugno	d͡ʒ u ɲ ɲ o
+it	giulia	d͡ʒ u l j a
+it	giuliana	d͡ʒ u l j a n a
+it	giuliani	d͡ʒ u l j a n i
+it	giuliano	d͡ʒ u l j a n o
+it	giulietta	d͡ʒ u l j e t t a
+it	giulietti	d͡ʒ u l j e t t i
+it	giulio	d͡ʒ u l j o
+it	giunone	d͡ʒ u n o n e
+it	giuseppe	d͡ʒ u z ɛ p p e
+it	giuseppina	d͡ʒ u z e p p i n a
+it	giuseppone	d͡ʒ u z e p p o n e
+it	giusti	d͡ʒ u s t i
+it	giustiniano	d͡ʒ u s t i n j a n o
+it	giusto	d͡ʒ u s t o
+it	giza	d͡ʒ i d d͡z a
+it	glarona	ɡ l a r o n a
+it	gloria	ɡ l ɔ r j a
+it	gnocchi	ɲ ɔ k k i
+it	gnudi	ɲ u d i
+it	goffredo	ɡ o f f r e d o
+it	golan	ɡ o l a n
+it	goldoni	ɡ o l d o n i
+it	golia	ɡ o l i a
+it	gonzaga	ɡ o n d͡z a ɡ a
+it	google	ɡ u ɡ o l
+it	gorbacev	ɡ a r b a t͡ʃ ɔ f
+it	gorbaciov	ɡ a r b a t͡ʃ ɔ f
+it	gorgia	ɡ ɔ r d͡ʒ a
+it	gorgonzola	ɡ o r ɡ o n d͡z ɔ l a
+it	gori	ɡ ɔ r i
+it	goria	ɡ o r i a
+it	gorizia	ɡ o r i t t͡s j a
+it	gotti	ɡ ɔ t t i
+it	gozo	ɡ ɔ d d͡z o
+it	gozzano	ɡ o d d͡z a n o
+it	graci	ɡ r a t͡ʃ i
+it	grado	ɡ r a d o
+it	graffiacane	ɡ r a f f j a k a n e
+it	gramsci	ɡ r a m ʃ i
+it	grana	ɡ r a n a
+it	grandi	ɡ r a n d i
+it	grano	ɡ r a n o
+it	grassano	ɡ r a s s a n o
+it	grassi	ɡ r a s s i
+it	grasso	ɡ r a s s o
+it	gratteri	ɡ r a t t ɛ r i
+it	gravina	ɡ r a v i n a
+it	grazia	ɡ r a t t͡s j a
+it	graziani	ɡ r a t t͡s j a n i
+it	graziano	ɡ r a t t͡s j a n o
+it	graziella	ɡ r a t t͡s j ɛ l l a
+it	grecia	ɡ r ɛ t͡ʃ a
+it	greco	ɡ r ɛ k o
+it	greenwich	ɡ r i n w i t͡ʃ
+it	gregori	ɡ r e ɡ ɔ r i
+it	gregorio	ɡ r e ɡ ɔ r j o
+it	grifo	ɡ r i f o
+it	grigioni	ɡ r i d͡ʒ o n i
+it	grimaldi	ɡ r i m a l d i
+it	groenlandia	ɡ r o e n l a n d j a
+it	groninga	ɡ r o n i n ɡ a
+it	grosseto	ɡ r o s s e t o
+it	gru	ɡ r u
+it	guadiana	ɡ w a d j a n a
+it	gualterio	ɡ w a l t ɛ r j o
+it	gualtieri	ɡ w a l t j ɛ r i
+it	gualtiero	ɡ w a l t j ɛ r o
+it	guastalegname	ɡ w a s t a l e ɲ ɲ a m e
+it	guatemala	ɡ w a t e m a l a
+it	gubbio	ɡ u b b j o
+it	gucci	ɡ u t t͡ʃ i
+it	guelfo	ɡ w ɛ l f o
+it	guernsey	ɡ w ɛ r n s e j
+it	guerra	ɡ w ɛ r r a
+it	gugerat	ɡ u d͡ʒ e r a t
+it	guglielmi	ɡ u ʎ ʎ ɛ l m i
+it	guglielmo	ɡ u ʎ ʎ ɛ l m o
+it	guido	ɡ w i d o
+it	guinea	ɡ w i n ɛ a
+it	gujarat	ɡ u d͡ʒ a r a t
+it	gulfo	ɡ u l f o
+it	gustavo	ɡ u s t a v o
+it	guyana	ɡ u j a n a
+it	guzzanti	ɡ u d d͡z a n t i
+it	guzzo	ɡ u t t͡s o
+it	göteborg	j ø t e b ɔ r j
+it	h	a k k a
+it	habacuc	a b a k u k
+it	hacker	a k e r
+it	haiti	a i t i
+it	halloween	a l l o w i n
+it	hawaii	a v a j
+it	helsinki	e l s i n k i
+it	hepburn	ɛ p b u r n
+it	hillel	i l e l
+it	himalaia	h i m a l a j a
+it	hitler	h i t l e r
+it	hollywood	ɔ l l i v u d
+it	honda	o n d a
+it	honduras	o n d u r a s
+it	hudson	a d s o n
+it	hussein	u s s ɛ j n
+it	i	i
+it	iacuzzi	j a k u t t͡s i
+it	iago	j a ɡ o
+it	iambe	j a m b e
+it	iannone	j a n n o n e
+it	iban	i b a n
+it	ibba	i b b a
+it	iberia	i b ɛ r j a
+it	icaro	i k a r o
+it	ida	i d a
+it	idaho	a j d a o
+it	iddio	i d d i o
+it	idra	i d r a
+it	iero	j ɛ r o
+it	iesu	j e z u
+it	ifigenia	i f i d͡ʒ e n i a
+it	ignazio	i ɲ ɲ a t t͡s j o
+it	igne	i ɲ ɲ e
+it	igor	i ɡ o r
+it	ilaria	i l a r j a
+it	ilario	i l a r j o
+it	ilda	i l d a
+it	ildebrando	i l d e b r a n d o
+it	iliade	i l i a d e
+it	illinese	i l l i n e z e
+it	illinois	i l l i n ɔ j s
+it	imbro	i m b r o
+it	imma	i m m a
+it	immacolata	i m m a k o l a t a
+it	immerso	i m m ɛ r s o
+it	imola	i m o l a
+it	imperatrice	i m p e r a t r i t͡ʃ e
+it	imperia	i m p ɛ r j a
+it	imu	i m u
+it	incisa	i n t͡ʃ i z a
+it	incollingo	i n k o l l i n ɡ o
+it	incorvaia	i n k o r v a j a
+it	india	i n d j a
+it	indiana	i n d j a n a
+it	indie	i n d j e
+it	indonesia	i n d o n ɛ z j a
+it	inferno	i n f ɛ r n o
+it	influencer	i n f l u ɛ n s e r
+it	inga	i n ɡ a
+it	inglese	i n ɡ l e s e
+it	ingrao	i n ɡ r a o
+it	ingrid	i n ɡ r i d
+it	inguscezia	i n ɡ u ʃ ʃ ɛ t t͡s j a
+it	innocenti	i n n o t͡ʃ ɛ n t i
+it	innocenzo	i n n o t͡ʃ ɛ n t͡s o
+it	ino	i n o
+it	inps	i m p s
+it	inter	i n t e r
+it	internet	i n t e r n e t
+it	intignano	i n t i ɲ ɲ a n o
+it	intra	i n t r a
+it	inzaghi	i n t͡s a ɡ i
+it	io	i o
+it	iolanda	j o l a n d a
+it	ionio	j ɔ n j o
+it	iotti	j ɔ t t i
+it	iovino	j o v i n o
+it	iowa	a j o w a
+it	ipad	a j p a d
+it	ipazia	i p a t t͡s j a
+it	ippocrate	i p p ɔ k r a t e
+it	ippoliti	i p p ɔ l i t i
+it	ippolito	i p p ɔ l i t o
+it	iran	i r a n
+it	iraq	i r a k
+it	irene	i r ɛ n e
+it	iride	i r i d e
+it	irlanda	i r l a n d a
+it	irno	i r n o
+it	irpef	i r p e f
+it	irpinia	i r p i n j a
+it	isabella	i z a b e l l a
+it	isacco	i z a k k o
+it	iscariota	i s k a r j ɔ t a
+it	ischia	i s k j a
+it	iscra	i s k r a
+it	isernia	i z ɛ r n j a
+it	iside	i z i d e
+it	isidora	i z i d ɔ r a
+it	isidoro	i z i d ɔ r o
+it	islanda	i z l a n d a
+it	ismaele	i z m a ɛ l e
+it	iso	i z o
+it	isonzo	i z o n t͡s o
+it	israele	i s r a ɛ l e
+it	istanbul	i s t a m b u l
+it	istat	i s t a t
+it	isto	i s t o
+it	istria	i s t r i a
+it	ita	i t a
+it	itaca	i t a k a
+it	itala	i t a l a
+it	italia	i t a l j a
+it	italiano	i t a l j a n o
+it	italo	i t a l o
+it	iugoslavia	j u ɡ o z l a v j a
+it	iuliano	j u l j a n o
+it	iva	i v a
+it	ivano	i v a n o
+it	ivo	i v o
+it	ivrea	i v r ɛ a
+it	izzo	i t t͡s o
+it	j	d͡ʒ
+it	jacopo	j a k o p o
+it	jacuzzi	j a k u t t͡s i
+it	jean	d͡ʒ i n
+it	jeanne	ʒ a n
+it	jeep	d͡ʒ i p
+it	jenisej	j e n i s s ɛ j
+it	jersey	d͡ʒ ɛ r s i
+it	jesi	j e z i
+it	jesolo	j ɛ z o l o
+it	joel	d͡ʒ ɔ e l
+it	john	d͡ʒ ɔ n
+it	jugoslavia	j u ɡ o z l a v j a
+it	juventus	j u v ɛ n t u s
+it	k	k
+it	kaliningrad	k a l i n i n ɡ r a d
+it	kamchatka	k a m t͡ʃ a t k a
+it	kansas	k a n s a s
+it	karpov	k a r p o f
+it	kashmir	k a ʃ m i r
+it	kasparov	k a s p a r o f
+it	katmandu	k a t m a n d u
+it	kazakistan	k a d d͡z a k i s t a n
+it	kenia	k ɛ n j a
+it	kent	k ɛ n t
+it	kentucky	k e n t a k i
+it	kenya	k ɛ n j a
+it	keynes	k e j n s
+it	khruscev	k r u ʃ ʃ ɔ f
+it	kierkegaard	k i r k e ɡ a r d
+it	kiev	k i e v
+it	kirghizistan	k i r ɡ i d d͡z i s t a n
+it	kiribati	k i r i b a t i
+it	knesset	k n ɛ s s e t
+it	kohl	k o l
+it	kosova	k o s ɔ v a
+it	kosovo	k o s ɔ v o
+it	kossovo	k ɔ s s o v o
+it	kruscev	k r u ʃ ʃ ɔ f
+it	kupiansk	k u p j a n s k
+it	kuwait	k u v a j t
+it	kyiv	k i j i u
+it	königsberg	k e n i z b ɛ r ɡ
+it	l	l
+it	l'aia	l ‿ a j a
+it	l'aquila	l ‿ a k w i l a
+it	labriola	l a b r i ɔ l a
+it	lacedonia	l a t͡ʃ e d ɔ n j a
+it	laconia	l a k ɔ n j a
+it	lacroma	l a k r ɔ m a
+it	laerte	l a ɛ r t e
+it	lagana	l a ɡ a n a
+it	lagni	l a ɲ ɲ i
+it	lagonegro	l a ɡ o n e ɡ r o
+it	lagorio	l a ɡ ɔ r j o
+it	lagos	l a ɡ o s
+it	laguardia	l a ɡ w a r d j a
+it	laino	l a i n o
+it	lamberto	l a m b ɛ r t o
+it	lamborghini	l a m b o r ɡ i n i
+it	lambro	l a m b r o
+it	lambrusco	l a m b r u s k o
+it	lami	l a m i
+it	lamon	l a m o n
+it	lampedusa	l a m p e d u z a
+it	lampertico	l a m p ɛ r t i k o
+it	lanciano	l a n t͡ʃ a n o
+it	landi	l a n d i
+it	lando	l a n d o
+it	lanfranchi	l a n f r a n k i
+it	langhe	l a n ɡ e
+it	lanza	l a n t͡s a
+it	laodicena	l a o d i t͡ʃ ɛ n a
+it	laos	l a o s
+it	lapo	l a p o
+it	lapolla	l a p o l l a
+it	lappano	l a p p a n o
+it	lara	l a r a
+it	larizza	l a r i t t͡s a
+it	larocca	l a r ɔ k k a
+it	lascari	l a s k a r i
+it	laterza	l a t ɛ r t͡s a
+it	latina	l a t i n a
+it	latronico	l a t r ɔ n i k o
+it	lattanzio	l a t t a n t͡s j o
+it	laudadio	l a w d a d d i o
+it	laura	l a w r a
+it	lavinia	l a v i n j a
+it	lazio	l a t t͡s j o
+it	lazzaro	l a d d͡z a r o
+it	leandro	l e a n d r o
+it	learco	l e a r k o
+it	leccadito	l e k k a d i t o
+it	lecce	l e t t͡ʃ e
+it	lecco	l e k k o
+it	led	l ɛ d
+it	leda	l ɛ d a
+it	legnani	l e ɲ ɲ a n i
+it	legnano	l e ɲ ɲ a n o
+it	lei	l ɛ i
+it	leida	l ɛ j d a
+it	lelio	l ɛ l j o
+it	lemno	l ɛ m n o
+it	lenin	l j ɛ n i n
+it	leningrado	l e n i n ɡ r a d o
+it	lenne	l ɛ n n e
+it	lentini	l e n t i n i
+it	leonardo	l e o n a r d o
+it	leoncavallo	l e o n k a v a l l o
+it	leone	l e o n e
+it	leonino	l e o n i n o
+it	leopardi	l e o p a r d i
+it	leopoldo	l e o p ɔ l d o
+it	leopoli	l e ɔ p o l i
+it	lercara	l e r k a r a
+it	lerici	l ɛ r i t͡ʃ i
+it	lerma	l ɛ r m a
+it	lerner	l ɛ r n e r
+it	lesbo	l ɛ z b o
+it	lete	l e t ɛ
+it	leteo	l e t ɛ o
+it	letizia	l e t i t t͡s j a
+it	letta	l e t t a
+it	lettonia	l e t t ɔ n j a
+it	levante	l e v a n t e
+it	levanti	l e v a n t i
+it	levanto	l ɛ v a n t o
+it	levanzo	l ɛ v a n o
+it	levi	l ɛ v i
+it	levitico	l e v i t i k o
+it	libano	l i b a n o
+it	liberia	l i b ɛ r j a
+it	libia	l i b j a
+it	libicocco	l i b i k ɔ k k o
+it	librizzi	l i b r i t t͡s i
+it	lica	l i k a
+it	licata	l i k a t a
+it	licci	l i t t͡ʃ i
+it	licinio	l i t͡ʃ i n j o
+it	licurgo	l i k u r ɡ o
+it	lidia	l i d j a
+it	lido	l i d o
+it	liechtenstein	l i k t e n s t a j n
+it	liegi	l j e d͡ʒ i
+it	liggio	l i d d͡ʒ o
+it	ligresti	l i ɡ r e s t i
+it	liguori	l i ɡ w ɔ r i
+it	liguria	l i ɡ u r j a
+it	liliana	l i l j a n a
+it	lilla	l i l l a
+it	lillo	l i l l o
+it	lima	l i m a
+it	limatola	l i m a t o l a
+it	limburgo	l i m b u r ɡ o
+it	limonta	l i m o n t a
+it	lina	l i n a
+it	lingotto	l i n ɡ ɔ t t o
+it	lini	l i n i
+it	lino	l i n o
+it	lione	l i o n e
+it	lionello	l i o n ɛ l l o
+it	lipari	l i p a r i
+it	lippa	l i p p a
+it	lippi	l i p p i
+it	lipsia	l i p s j a
+it	lirdi	l i r d i
+it	liri	l i r i
+it	lisa	l i s a
+it	lisandro	l i s a n d r o
+it	lisbona	l i z b o n a
+it	lissa	l i s s a
+it	lituania	l i t u a n j a
+it	liutprando	l i u t p r a n d o
+it	livatino	l i v a t i n o
+it	livi	l i v i
+it	livia	l i v j a
+it	livio	l i v j o
+it	livorno	l i v o r n o
+it	locarno	l o k a r n o
+it	locri	l ɔ k r i
+it	lodadio	l ɔ d a d i o
+it	lodi	l ɔ d i
+it	lodigiani	l o d i d͡ʒ a n i
+it	lodovico	l o d o v i k o
+it	loggia	l ɔ d d͡ʒ a
+it	loi	l ɔ j
+it	loira	l ɔ j r a
+it	lomazzo	l o m a t t͡s o
+it	lombardi	l o m b a r d i
+it	lombardia	l o m b a r d i a
+it	lombardo	l o m b a r d o
+it	londra	l o n d r a
+it	longanesi	l o n ɡ a n e s i
+it	longano	l o n ɡ a n o
+it	longobucco	l o n ɡ o b u k k o
+it	lonigo	l o n i ɡ o
+it	loreggia	l o r e d d͡ʒ a
+it	lorena	l o r e n a
+it	lorenza	l o r ɛ n t͡s a
+it	lorenzo	l o r ɛ n t͡s o
+it	loreto	l o r e t o
+it	loro	l o r o
+it	losanna	l o z a n n a
+it	lot	l ɔ t
+it	lovadina	l o v a d i n a
+it	lovato	l o v a t o
+it	lubelli	l u b ɛ l l i
+it	lubiana	l u b j a n a
+it	lublino	l u b l i n o
+it	lubrano	l u b r a n o
+it	luca	l u k a
+it	lucano	l u k a n o
+it	lucarelli	l u k a r ɛ l l i
+it	lucca	l u k k a
+it	lucchini	l u k k i n i
+it	lucciana	l u t t͡ʃ a n a
+it	lucera	l u t͡ʃ ɛ r a
+it	lucerna	l u t͡ʃ ɛ r n a
+it	luchino	l u k i n o
+it	lucia	l u t͡ʃ i a
+it	luciana	l u t͡ʃ a n a
+it	luciano	l u t͡ʃ a n o
+it	lucio	l u t͡ʃ o
+it	lucrezia	l u k r ɛ t t͡s j a
+it	ludovica	l u d o v i k a
+it	ludovico	l u d o v i k o
+it	lugano	l u ɡ a n o
+it	luigi	l u i d͡ʒ i
+it	luisa	l u i z a
+it	luisiana	l u j z j a n a
+it	lukashenko	l u k a ʃ ʃ ɛ n k o
+it	lulli	l u l l i
+it	luna	l u n a
+it	luneburgo	l u n e b u r ɡ o
+it	lunella	l u n ɛ l l a
+it	lunetta	l u n ɛ t t a
+it	luni	l u n i
+it	lunina	l u n i n a
+it	lupo	l u p o
+it	lura	l u r a
+it	lurago	l u r a ɡ o
+it	lusazia	l u z a t t͡s j a
+it	luserna	l u z ɛ r n a
+it	lussemburgo	l u s s e m b u r ɡ o
+it	lussino	l u s s i n o
+it	lussu	l u s s u
+it	lutero	l u t ɛ r o
+it	lutezia	l u t ɛ t t͡s j a
+it	luti	l u t i
+it	luzi	l u t t͡s i
+it	m	m
+it	macedonia	m a t͡ʃ e d ɔ n j a
+it	macerata	m a t͡ʃ e r a t a
+it	machi	m a k i
+it	machiavelli	m a k j a v e l l i
+it	machri	m a k r i
+it	macometto	m a k o m e t t o
+it	macri	m a k r i
+it	madama	m a d a m a
+it	maddalena	m a d d a l e n a
+it	maddaloni	m a d d a l o n i
+it	maderno	m a d e r n o
+it	madonna	m a d ɔ n n a
+it	madrid	m a d r i d
+it	maenza	m a ɛ n t͡s a
+it	maffi	m a f f i
+it	maffia	m a f f i a
+it	maffucci	m a f f u t t͡ʃ i
+it	magalli	m a ɡ a l l i
+it	magdeburgo	m a ɡ d e b u r ɡ o
+it	magellano	m a d͡ʒ e l l a n o
+it	maggi	m a d d͡ʒ i
+it	maggiora	m a d d͡ʒ o r a
+it	maggiorino	m a d d͡ʒ o r i n o
+it	magnani	m a ɲ ɲ a n i
+it	magonza	m a ɡ o n t͡s a
+it	magra	m a ɡ r a
+it	magreb	m a ɡ r ɛ b
+it	magri	m a ɡ r i
+it	magris	m a ɡ r i s
+it	mail	m e j l
+it	maine	m e j n
+it	maiolo	m a j ɔ l o
+it	malachia	m a l a k i a
+it	malacoda	m a l a k o d a
+it	malafronte	m a l a f r o n t e
+it	malaspina	m a l a s p i n a
+it	malawi	m a l a w i
+it	malco	m a l k o
+it	maldini	m a l d i n i
+it	maldive	m a l d i v e
+it	malebolge	m a l e b ɔ l d͡ʒ e
+it	malebranche	m a l b r a n ʃ
+it	malerba	m a l ɛ r b a
+it	malesia	m a l ɛ z j a
+it	mali	m a l i
+it	malpica	m a l p i k a
+it	malta	m a l t a
+it	malvagna	m a l v a ɲ ɲ a
+it	manasse	m a n a s s e
+it	manca	m a n k a
+it	mancestria	m a n t͡ʃ ɛ s t r j a
+it	mancini	m a n t͡ʃ i n i
+it	manciuria	m a n t͡ʃ u r j a
+it	manco	m a n k o
+it	mancuso	m a n k u z o
+it	manfredi	m a n f r e d i
+it	manfredonia	m a n f r e d ɔ n j a
+it	mangione	m a n d͡ʒ o n e
+it	mangioni	m a n d͡ʒ o n i
+it	mango	m a n ɡ o
+it	mangone	m a n ɡ o n e
+it	maniero	m a n j ɛ r o
+it	manila	m a n i l a
+it	manlio	m a n l j o
+it	manno	m a n n o
+it	mannoia	m a n n ɔ j a
+it	mannu	m a n n u
+it	mansi	m a n s i
+it	mantegazza	m a n t e ɡ a d d͡z a
+it	manto	m a n t o
+it	mantova	m a n t o v a
+it	manuela	m a n w ɛ l a
+it	manzanarre	m a n d͡z a n a r r e
+it	manzano	m a n d͡z a n o
+it	manzella	m a n d͡z ɛ l l a
+it	manzoni	m a n d͡z o n i
+it	maometto	m a o m e t t o
+it	maracanazo	m a r a k a n a s o
+it	maracanaço	m a r a k a n a s o
+it	maradona	m a r a d o n a
+it	maraini	m a r a i n i
+it	maranello	m a r a n ɛ l l o
+it	marangoni	m a r a n ɡ o n i
+it	maratea	m a r a t ɛ a
+it	marcantonio	m a r k a n t ɔ n j o
+it	marcegaglia	m a r t͡ʃ e ɡ a ʎ ʎ a
+it	marcelli	m a r t͡ʃ ɛ l l i
+it	marcello	m a r t͡ʃ ɛ l l o
+it	marche	m a r k e
+it	marchesi	m a r k e z i
+it	marchetti	m a r k e t t i
+it	marchino	m a r k i n o
+it	marciano	m a r t͡ʃ a n o
+it	marco	m a r k o
+it	marconi	m a r k o n i
+it	mardocheo	m a r d o k ɛ o
+it	maremma	m a r e m m a
+it	marettimo	m a r e t t i m o
+it	margherita	m a r ɡ e r i t a
+it	mari	m a r i
+it	maria	m a r i a
+it	mariangela	m a r i a n d͡ʒ e l a
+it	marianna	m a r i a n n a
+it	mariano	m a r i a n o
+it	mariella	m a r i ɛ l l a
+it	marina	m a r i n a
+it	marinetti	m a r i n e t t i
+it	marini	m a r i n i
+it	marino	m a r i n o
+it	mario	m a r j o
+it	marna	m a r n a
+it	marocco	m a r ɔ k k o
+it	marrakesh	m a r r a k e ʃ
+it	marrapodi	m a r r a p ɔ d i
+it	marsala	m a r s a l a
+it	marsiglia	m a r s i ʎ ʎ a
+it	marsilio	m a r s i l j o
+it	marta	m a r t a
+it	marte	m a r t e
+it	martelli	m a r t ɛ l l i
+it	martin	m a r t i n
+it	martina	m a r t i n a
+it	martinelli	m a r t i n ɛ l l i
+it	martinica	m a r t i n i k a
+it	martino	m a r t i n o
+it	maryland	m ɛ r i l a n d
+it	marzano	m a r d͡z a n o
+it	marziale	m a r t͡s j a l e
+it	marziali	m a r t͡s j a l i
+it	marzio	m a r t͡s j o
+it	maserati	m a z e r a t i
+it	masi	m a z i
+it	massa	m a s s a
+it	massachusetts	m a s s a t͡ʃ u s e t s
+it	massari	m a s s a r i
+it	massaua	m a s s a w a
+it	massimiliano	m a s s i m i l j a n o
+it	massimo	m a s s i m o
+it	mastella	m a s t ɛ l l a
+it	mastroianni	m a s t r o j a n n i
+it	matera	m a t ɛ r a
+it	materazzi	m a t e r a t t͡s i
+it	matilde	m a t i l d e
+it	matino	m a t i n o
+it	matrice	m a t r i t͡ʃ e
+it	mattarella	m a t t a r ɛ l l a
+it	mattatia	m a t t a t i a
+it	mattea	m a t t ɛ a
+it	matteo	m a t t ɛ o
+it	matteotti	m a t t e ɔ t t i
+it	mattia	m a t t i a
+it	matusalemme	m a t u z a l ɛ m m e
+it	mauri	m a w r i
+it	mauritius	m a u r i t t͡s j u s
+it	maurizio	m a u r i t t͡s j o
+it	mauro	m a w r o
+it	mazzaferro	m a t t͡s a f ɛ r r o
+it	mazzarino	m a d d͡z a r i n o
+it	mazzini	m a d d͡z i n i
+it	mazzone	m a t t͡s o n e
+it	mazzotta	m a t t͡s ɔ t t a
+it	mcdonald	m e k d ɔ n a l d
+it	meandro	m e a n d r o
+it	meazza	m e a t t͡s a
+it	mecenero	m e t͡ʃ e n e r o
+it	meclemburgo	m e k l e m b u r ɡ o
+it	meda	m ɛ d a
+it	medardo	m e d a r d o
+it	medici	m ɛ d i t͡ʃ i
+it	mediterraneo	m e d i t e r r a n e o
+it	medusa	m e d u z a
+it	meeting	m i t i n
+it	mefistofele	m e f i s t ɔ f e l e
+it	megalopoli	m e ɡ a l ɔ p o l i
+it	megera	m e d͡ʒ ɛ r a
+it	mekong	m e k ɔ n ɡ
+it	melada	m e l a d a
+it	melampo	m e l a m p o
+it	melandri	m e l a n d r i
+it	melania	m e l a n j a
+it	meleagro	m e l e a ɡ r o
+it	meleda	m ɛ l e d a
+it	melfi	m ɛ l f i
+it	melilli	m e l i l l i
+it	melis	m ɛ l i s
+it	melissa	m e l i s s a
+it	melodia	m e l o d i a
+it	melpomene	m e l p ɔ m e n e
+it	mendicino	m e n d i t͡ʃ i n o
+it	mendrisio	m e n d r i z j o
+it	mendrisiotto	m e n d r i z j ɔ t t o
+it	mennea	m e n n ɛ a
+it	meno	m ɛ n o
+it	mentana	m e n t a n a
+it	mentone	m e n t o n e
+it	merano	m e r a n o
+it	mercogliano	m e r k o ʎ ʎ a n o
+it	mercoli	m ɛ r k o l i
+it	mercurio	m e r k u r j o
+it	merola	m ɛ r o l a
+it	meroveo	m e r o v ɛ o
+it	mesopotamia	m e z o p o t a m j a
+it	mesoraca	m e z o r a k a
+it	messi	m e s s i
+it	messia	m e s s i a
+it	messico	m ɛ s s i k o
+it	messina	m e s s i n a
+it	mestre	m ɛ s t r e
+it	meta	m e t a
+it	meucci	m e u t t͡ʃ i
+it	mezzabarba	m ɛ d d͡z a b a r b a
+it	mezzapelle	m ɛ d d͡z a p ɛ l l e
+it	mezzaselva	m ɛ d d͡z a s e l v a
+it	mezzofiore	m ɛ d d͡z o f j o r e
+it	međugorje	m e d͡ʒ u ɡ o r j e
+it	miami	m a j ɛ m i
+it	miano	m j a n o
+it	miceli	m i t͡ʃ e l i
+it	micene	m i t͡ʃ ɛ n e
+it	michael	m a j k o l
+it	michea	m i k ɛ a
+it	michela	m i k ɛ l a
+it	michelangelo	m i k e l a n d͡ʒ e l o
+it	michele	m i k ɛ l e
+it	micheli	m i k ɛ l i
+it	michigan	m i t͡ʃ i ɡ a n
+it	micono	m i k o n o
+it	mida	m i d a
+it	miglio	m i ʎ ʎ o
+it	mila	m i l a
+it	milano	m i l a n o
+it	milazzo	m i l a t t͡s o
+it	milca	m i l k a
+it	milena	m i l ɛ n a
+it	millo	m i l l o
+it	milo	m i l o
+it	milone	m i l o n e
+it	milziade	m i l t͡s i a d e
+it	mimi	m i m i
+it	mimmo	m i m m o
+it	minervini	m i n e r v i n i
+it	minnesota	m i n n e z ɔ t a
+it	mino	m i n o
+it	minosse	m i n ɔ s s e
+it	minotauro	m i n o t a w r o
+it	mira	m i r a
+it	miranda	m i r a n d a
+it	mirca	m i r k a
+it	mirco	m i r k o
+it	mirella	m i r ɛ l l a
+it	mirka	m i r k a
+it	mirko	m i r k o
+it	mirra	m i r r a
+it	mirri	m i r r i
+it	misco	m i s k o
+it	misilmeri	m i z i l m ɛ r i
+it	mississippi	m i s s i s i p i
+it	misso	m i s s o
+it	missoni	m i s s o n i
+it	missouri	m i s s u r i
+it	mitra	m i t r a
+it	mitterrand	m i t t e r a n
+it	modena	m ɔ d e n a
+it	modesto	m o d ɛ s t o
+it	modica	m ɔ d i k a
+it	modigliani	m o d i ʎ ʎ a n i
+it	modone	m o d o n e
+it	modugno	m o d u ɲ ɲ o
+it	mogadiscio	m o ɡ a d i ʃ ʃ o
+it	mogherini	m o ɡ e r i n i
+it	moira	m ɔ i r a
+it	moire	m ɔ i r e
+it	moita	m o i t a
+it	moldava	m o l d a v a
+it	moldavia	m o l d a v j a
+it	mole	m o l ɛ
+it	molinari	m o l i n a r i
+it	molise	m o l i z e
+it	moliterno	m o l i t ɛ r n o
+it	moltrasio	m o l t r a z j o
+it	molucche	m o l u k k e
+it	momo	m ɔ m o
+it	monaco	m ɔ n a k o
+it	moncada	m o n k a d a
+it	moncalvo	m o n k a l v o
+it	mondadori	m o n d a d o r i
+it	mondello	m o n d ɛ l l o
+it	monfalcone	m o n f a l k o n e
+it	monferrato	m o n f e r r a t o
+it	mongibello	m o n d͡ʒ i b ɛ l l o
+it	mongodi	m o n ɡ ɔ d i
+it	monica	m ɔ n i k a
+it	monicelli	m o n i t͡ʃ ɛ l l i
+it	monopoli	m o n ɔ p o l i
+it	monorchio	m o n ɔ r k j o
+it	montalcini	m o n t a l t͡ʃ i n i
+it	montale	m o n t a l e
+it	montalto	m o n t a l t o
+it	montana	m o n t a n a
+it	montanari	m o n t a n a r i
+it	montanelli	m o n t a n ɛ l l i
+it	montecarlo	m o n t e k a r l o
+it	montecchi	m o n t e k k i
+it	montecitorio	m o n t e t͡ʃ i t ɔ r j o
+it	montefiore	m o n t e f j o r e
+it	monteforte	m o n t e f ɔ r t e
+it	monteleone	m o n t e l e o n e
+it	montella	m o n t ɛ l l a
+it	montemagno	m o n t e m a ɲ ɲ o
+it	montemarano	m o n t e m a r a n o
+it	montemurro	m o n t e m u r r o
+it	montenegro	m o n t e n e ɡ r o
+it	monteodorisio	m o n t e o d o r i z j o
+it	montepaone	m o n t e p a o n e
+it	montepeloso	m o n t e p e l o z o
+it	montereale	m o n t e r e a l e
+it	montesano	m o n t e s a n o
+it	montesarchio	m o n t e z a r k j o
+it	montessori	m o n t e s s ɔ r i
+it	monti	m o n t i
+it	montrone	m o n t r o n e
+it	monza	m o n t͡s a
+it	mor	m ɔ r
+it	morandi	m o r a n d i
+it	moreau	m o r o
+it	moretti	m o r e t t i
+it	morfeo	m o r f ɛ o
+it	mori	m o r i
+it	moro	m ɔ r o
+it	morosaglia	m o r o z a ʎ ʎ a
+it	morricone	m o r r i k o n e
+it	morucci	m o r u t t͡ʃ i
+it	mosca	m o s k a
+it	moscovia	m o s k ɔ v j a
+it	moscoviano	m o s k o v j a n o
+it	moscufo	m o s k u f o
+it	mose	m o z ɛ
+it	mostar	m ɔ s t a r
+it	motta	m ɔ t t a
+it	mozambico	m o d d͡z a m b i k o
+it	mozart	m ɔ d d͡z a r t
+it	muci	m u t͡ʃ i
+it	mugello	m u d͡ʒ ɛ l l o
+it	mula	m u l a
+it	mule	m u l ɛ
+it	mura	m u r a
+it	murgo	m u r ɡ o
+it	murialdo	m u r j a l d o
+it	murray	m a r r i
+it	murri	m u r r i
+it	muru	m u r u
+it	musa	m u z a
+it	musco	m u s k o
+it	musorgskij	m u s s ɔ r s k i
+it	musorgskiy	m u s s ɔ r s k i
+it	musorgsky	m u s s ɔ r s k i
+it	mussa	m u s s a
+it	mussolini	m u s s o l i n i
+it	mussorgskij	m u s s ɔ r s k i
+it	mussorgsky	m u s s ɔ r s k i
+it	muti	m u t i
+it	muzzi	m u t t͡s i
+it	myanmar	m j a m m a r
+it	n	n
+it	nabucodonosor	n a b u k o d ɔ n o z o r
+it	nacci	n a t t͡ʃ i
+it	nadi	n a d i
+it	nadia	n a d j a
+it	nagni	n a ɲ ɲ i
+it	nairobi	n a j r ɔ b i
+it	naldi	n a l d i
+it	namibia	n a m i b j a
+it	nanchino	n a n k i n o
+it	nando	n a n d o
+it	nanna	n a n n a
+it	nanni	n a n n i
+it	nannini	n a n n i n i
+it	napoleone	n a p o l e o n e
+it	napoli	n a p o l i
+it	napolitano	n a p o l i t a n o
+it	nappi	n a p p i
+it	nappo	n a p p o
+it	napuglione	n a p u ʎ ʎ o n e
+it	narbona	n a r b o n a
+it	narciso	n a r t͡ʃ i z o
+it	nardi	n a r d i
+it	nardo	n a r d ɔ
+it	narenta	n a r ɛ n t a
+it	nargi	n a r d͡ʒ i
+it	narni	n a r n i
+it	naro	n a r o
+it	nasca	n a s k a
+it	nasso	n a s s o
+it	nasta	n a s t a
+it	nasti	n a s t i
+it	natale	n a t a l e
+it	natalia	n a t a l i a
+it	natalino	n a t a l i n o
+it	nato	n a t o
+it	natoli	n a t ɔ l i
+it	natta	n a t t a
+it	nava	n a v a
+it	navona	n a v o n a
+it	naypyidaw	n a j p j i d a w
+it	nazianzo	n a d d͡z j a n d͡z o
+it	nebraska	n e b r a s k a
+it	necci	n e t t͡ʃ i
+it	nefele	n ɛ f e l e
+it	nembrot	n e m b r ɔ t
+it	nembrotto	n e m b r ɔ t t o
+it	nepal	n e p a l
+it	nepi	n ɛ p i
+it	neri	n e r i
+it	nervesa	n e r v e z a
+it	nesi	n e s i
+it	nettuno	n e t t u n o
+it	neuchatel	n ø ʃ ʃ a t ɛ l
+it	nevada	n e v a d a
+it	nevio	n ɛ v j o
+it	newcastle	n j u k a s s e l
+it	nibbi	n i b b i
+it	nica	n i k a
+it	nicaragua	n i k a r a ɡ w a
+it	nicastro	n i k a s t r o
+it	niccolo	n i k k o l ɔ
+it	nicea	n i t͡ʃ ɛ a
+it	nichele	n i k e l e
+it	nico	n i k o
+it	nicodemo	n i k o d ɛ m o
+it	nicola	n i k ɔ l a
+it	nicoletta	n i k o l e t t a
+it	nicoletti	n i k o l e t t i
+it	nicolini	n i k o l i n i
+it	nicolo	n i k o l ɔ
+it	nicolosi	n i k o l ɔ s i
+it	nicolucci	n i k o l u t t͡ʃ i
+it	nicosia	n i k o z i a
+it	nicotera	n i k ɔ t e r a
+it	nidvaldo	n i d v a l d o
+it	niger	n i d͡ʒ e r
+it	nigeria	n i d͡ʒ ɛ r j a
+it	nigro	n i ɡ r o
+it	nilde	n i l d e
+it	nilo	n i l o
+it	nimega	n i m ɛ ɡ a
+it	nimrod	n i m r ɔ d
+it	ninive	n i n i v e
+it	niro	n i r o
+it	nirta	n i r t a
+it	nisco	n i s k o
+it	nistro	n i s t r o
+it	nitti	n i t t i
+it	nitto	n i t t o
+it	nizza	n i t t͡s a
+it	noale	n o a l e
+it	nobel	n o b ɛ l
+it	nocara	n o k a r a
+it	noce	n o t͡ʃ e
+it	noe	n o ɛ
+it	noemi	n o ɛ m i
+it	nogarole	n o ɡ a r ɔ l e
+it	nola	n ɔ l a
+it	norberto	n o r b ɛ r t o
+it	norcia	n ɔ r t͡ʃ a
+it	nordio	n ɔ r d j o
+it	norimberga	n o r i m b ɛ r ɡ a
+it	normandia	n o r m a n d i a
+it	norvegia	n o r v ɛ d͡ʒ a
+it	novaglio	n o v a ʎ ʎ o
+it	novara	n o v a r a
+it	nove	n o v e
+it	novembre	n o v ɛ m b r e
+it	nudo	n u d o
+it	nulli	n u l l i
+it	numeri	n u m e r i
+it	nuoro	n u o r o
+it	nure	n u r e
+it	nurra	n u r r a
+it	nusco	n u s k o
+it	nuti	n u t i
+it	nutti	n u t t i
+it	o	o
+it	oberto	o b ɛ r t o
+it	obrovazzo	o b r o v a t t͡s o
+it	obvaldo	o b v a l d o
+it	occhipinti	ɔ k k i p i n t i
+it	oceania	o t͡ʃ e a n j a
+it	oceano	o t͡ʃ ɛ a n o
+it	ocrida	ɔ k r i d a
+it	odissea	o d i s s ɛ a
+it	odoardi	o d o a r d i
+it	odocelo	o d o t͡ʃ ɛ l o
+it	odocoileo	o d o k o j l ɛ o
+it	odorico	o d o r i k o
+it	odorizzi	o d o r i d d͡z i
+it	ofanto	ɔ f a n t o
+it	ofelia	o f ɛ l j a
+it	ogliastro	o ʎ ʎ a s t r o
+it	oglio	ɔ ʎ ʎ o
+it	ognissanti	o ɲ ɲ i s s a n t i
+it	ohio	o a j o
+it	oitana	o j t a n a
+it	oklahoma	o k l a ɔ m a
+it	olanda	o l a n d a
+it	olbia	ɔ l b j a
+it	olga	ɔ l ɡ a
+it	olimpio	o l i m p j o
+it	olimpo	o l i m p o
+it	olinto	o l i n t o
+it	olivetti	o l i v e t t i
+it	oliviero	o l i v j ɛ r o
+it	olocausto	o l o k a w s t o
+it	oloferne	o l o f ɛ r n e
+it	oman	o m a n
+it	omegna	o m e ɲ ɲ a
+it	omero	o m ɛ r o
+it	omiccioli	o m i t t͡ʃ ɔ l i
+it	oneglia	o n e ʎ ʎ a
+it	onesimo	o n ɛ z i m o
+it	oneta	o n e t a
+it	onnipotente	ɔ n n i p o t ɛ n t e
+it	onofrio	o n ɔ f r j o
+it	onu	ɔ n u
+it	opa	ɔ p a
+it	oppido	ɔ p p i d o
+it	orano	o r a n o
+it	orazio	o r a t t͡s j o
+it	orcadi	ɔ r k a d i
+it	orcomeno	o r k ɔ m e n o
+it	oregon	ɔ r e ɡ o n
+it	oreste	o r ɛ s t e
+it	orfeo	o r f ɛ o
+it	orgosolo	o r ɡ ɔ s o l o
+it	origgio	o r i d d͡ʒ o
+it	orio	ɔ r j o
+it	orione	o r j o n e
+it	oristano	o r i s t a n o
+it	orlando	o r l a n d o
+it	ormea	o r m ɛ a
+it	ornica	o r n i k a
+it	oro	ɔ r o
+it	oronte	o r o n t e
+it	orrico	o r r i k o
+it	orru	o r r u
+it	orsini	o r s i n i
+it	orte	ɔ r t e
+it	ortona	o r t o n a
+it	orvieto	o r v j e t o
+it	osaka	o s a k a
+it	oscar	ɔ s k a r
+it	oslo	ɔ z l o
+it	ossero	ɔ s s e r o
+it	ossezia	o s s ɛ t t͡s j a
+it	ostenda	o s t ɛ n d a
+it	osterlicchi	o s t e r l i k k i
+it	ostia	ɔ s t j a
+it	osvaldo	o z v a l d o
+it	otello	o t ɛ l l o
+it	otomano	o t o m a n o
+it	otranto	ɔ t r a n t o
+it	ottavia	o t t a v j a
+it	ottaviano	o t t a v j a n o
+it	ottavio	o t t a v j o
+it	ottocento	ɔ t t o t͡ʃ ɛ n t o
+it	ottomani	o t t o m a n i
+it	ottomano	o t t o m a n o
+it	ottone	o t t ɔ n e
+it	ovidio	o v i d j o
+it	oxilia	o k s i l j a
+it	p	p
+it	pacciani	p a t t͡ʃ a n i
+it	pace	p a t͡ʃ e
+it	pacelli	p a t͡ʃ ɛ l l i
+it	paci	p a t͡ʃ i
+it	pacifico	p a t͡ʃ i f i k o
+it	padalino	p a d a l i n o
+it	padania	p a d a n j a
+it	padova	p a d o v a
+it	padre	p a d r e
+it	pafo	p a f o
+it	pagani	p a ɡ a n i
+it	paganini	p a ɡ a n i n i
+it	paggi	p a d d͡ʒ i
+it	pagliarini	p a ʎ ʎ a r i n i
+it	pagliuca	p a ʎ ʎ u k a
+it	pagnotta	p a ɲ ɲ o t t a
+it	pago	p a ɡ o
+it	pakistan	p a k i s t a n
+it	pala	p a l a
+it	palamede	p a l a m ɛ d e
+it	palau	p a l a w
+it	palazzo	p a l a t t͡s o
+it	pale	p a l e
+it	palermo	p a l ɛ r m o
+it	palestina	p a l e s t i n a
+it	palinuro	p a l i n u r o
+it	palio	p a l j o
+it	palla	p a l l a
+it	palladino	p a l l a d i n o
+it	pallanza	p a l l a n t͡s a
+it	palmi	p a l m i
+it	palmieri	p a l m j ɛ r i
+it	palmira	p a l m i r a
+it	palmirena	p a l m i r ɛ n a
+it	palmiro	p a l m i r o
+it	palumbo	p a l u m b o
+it	pan	p a n
+it	panama	p a n a m a
+it	panatenee	p a n a t e n ɛ e
+it	panatta	p a n a t t a
+it	pancrazio	p a n k r a t t͡s j o
+it	pandora	p a n d ɔ r a
+it	panebianco	p a n e b j a n k o
+it	panfilia	p a n f i l j a
+it	pangea	p a n d͡ʒ ɛ a
+it	pangi	p a n d͡ʒ i
+it	panno	p a n n o
+it	pantalone	p a n t a l o n e
+it	pantani	p a n t a n i
+it	pantelleria	p a n t e l l e r i a
+it	panto	p a n t o
+it	paola	p a o l a
+it	paolini	p a o l i n i
+it	paolo	p a o l o
+it	paolucci	p a o l u t t͡ʃ i
+it	papadopoli	p a p a d ɔ p o l i
+it	papaianni	p a p a j a n n i
+it	papaleo	p a p a l ɛ o
+it	papandrea	p a p a n d r ɛ a
+it	papapietro	p a p a p j e t r o
+it	papasergio	p a p a s ɛ r d͡ʒ o
+it	paperina	p a p e r i n a
+it	paperino	p a p e r i n o
+it	paperone	p a p e r o n e
+it	paperopoli	p a p e r ɔ p o l i
+it	papini	p a p i n i
+it	pappalardo	p a p p a l a r d o
+it	parabita	p a r a b i t a
+it	paracelso	p a r a t͡ʃ ɛ l s o
+it	paraguay	p a r a ɡ w a j
+it	parana	p a r a n a
+it	parasuco	p a r a z u k o
+it	parca	p a r k a
+it	pardi	p a r d i
+it	parenti	p a r ɛ n t i
+it	paride	p a r i d e
+it	parigi	p a r i d͡ʒ i
+it	parini	p a r i n i
+it	parioli	p a r i ɔ l i
+it	parisi	p a r i z i
+it	parma	p a r m a
+it	parmenide	p a r m ɛ n i d e
+it	parnaso	p a r n a z o
+it	paro	p a r o
+it	parri	p a r r i
+it	parsifal	p a r s i f a l
+it	pasifae	p a z i f a e
+it	pasife	p a z i f e
+it	pasolini	p a z o l i n i
+it	pasqua	p a s k w a
+it	pasquale	p a s k w a l e
+it	pasquino	p a s k w i n o
+it	passi	p a s s i
+it	password	p a s s w o r d
+it	pasternak	p a s t e r n a k
+it	patrasso	p a t r a s s o
+it	patrimonio	p a t r i m ɔ n j o
+it	patrizia	p a t r i t t͡s j a
+it	patrizio	p a t r i t t͡s j o
+it	patta	p a t t a
+it	patti	p a t t i
+it	paul	p a w l
+it	pavarotti	p a v a r ɔ t t i
+it	pavia	p a v i a
+it	pazienza	p a t t͡s j ɛ n t͡s a
+it	pc	p i s i
+it	pcto	p i t͡ʃ i t i o
+it	pe	p e s k a r a
+it	peano	p e a n o
+it	pec	p ɛ k
+it	pechino	p e k i n o
+it	pecoraro	p e k o r a r o
+it	pelagia	p e l a d͡ʒ a
+it	pelagie	p e l a d͡ʒ e
+it	pelagio	p e l a d͡ʒ o
+it	pelide	p e l i d e
+it	pellegrini	p e l l e ɡ r i n i
+it	pellizzari	p e l l i t t͡s a r i
+it	peloponneso	p e l o p o n n ɛ s o
+it	pelosi	p e l o z i
+it	penelope	p e n ɛ l o p e
+it	peneo	p e n ɛ o
+it	pennica	p e n n i k a
+it	pennsylvania	p e n s i l v a n j a
+it	pentagono	p e n t a ɡ o n o
+it	pentecoste	p e n t e k ɔ s t e
+it	pentima	p ɛ n t i m a
+it	pepe	p e p e
+it	peppe	p ɛ p p e
+it	peppina	p e p p i n a
+it	peppino	p e p p i n o
+it	peppuccio	p e p p u t t͡ʃ o
+it	perasto	p e r a s t o
+it	pergola	p ɛ r ɡ o l a
+it	perpignano	p e r p i ɲ ɲ a n o
+it	perrone	p e r r o n e
+it	persefone	p e r s ɛ f o n e
+it	perseo	p e r s ɛ o
+it	persia	p ɛ r s j a
+it	persico	p ɛ r s i k o
+it	pertini	p e r t i n i
+it	pertosa	p e r t o z a
+it	peru	p e r u
+it	perugia	p e r u d͡ʒ a
+it	peruzzi	p e r u t t͡s i
+it	pesaro	p e s a r o
+it	pescara	p e s k a r a
+it	peschiera	p e s k j e r a
+it	pesci	p e ʃ ʃ i
+it	pescia	p e ʃ ʃ a
+it	pescopagano	p e s k o p a ɡ a n o
+it	pescosolido	p e s k o z ɔ l i d o
+it	pesenti	p e z ɛ n t i
+it	pestagalli	p e s t a ɡ a l l i
+it	peter	p i t e r
+it	petralia	p e t r a l i a
+it	petrarca	p e t r a r k a
+it	petrucci	p e t r u t t͡ʃ i
+it	petruzzelli	p e t r u t t͡s ɛ l l i
+it	phobos	f ɔ b o s
+it	piacenza	p j a t͡ʃ ɛ n t͡s a
+it	piantavigna	p j a n t a v i ɲ ɲ a
+it	piave	p j a v e
+it	pibiri	p i b i r i
+it	picco	p i k k o
+it	picerno	p i t͡ʃ ɛ r n o
+it	pichi	p i k i
+it	pico	p i k o
+it	piemonte	p j e m o n t e
+it	piera	p j ɛ r a
+it	pierluigi	p j e r l u i d͡ʒ i
+it	piero	p j ɛ r o
+it	pierre	p i ɛ r r e
+it	pietracatella	p j e t r a k a t ɛ l l a
+it	pietrafesa	p j e t r a f e z a
+it	pietraforte	p j e t r a f ɔ r t e
+it	pietragalla	p j e t r a ɡ a l l a
+it	pietralunga	p j e t r a l u n ɡ a
+it	pietrangeli	p j e t r a n d͡ʒ e l i
+it	pietro	p j e t r o
+it	pietropaolo	p j e t r o p a o l o
+it	pietrostefani	p j e t r o s t ɛ f a n i
+it	pilade	p i l a d e
+it	pilato	p i l a t o
+it	pili	p i l i
+it	pina	p i n a
+it	pincherle	p i n k e r l e
+it	pini	p i n i
+it	pininfarina	p i n i n f a r i n a
+it	pinna	p i n n a
+it	pino	p i n o
+it	pinocchio	p i n ɔ k k j o
+it	pinuccio	p i n u t t͡ʃ o
+it	pio	p i o
+it	piona	p j ɔ n a
+it	pippo	p i p p o
+it	piramo	p i r a m o
+it	pirandello	p i r a n d ɛ l l o
+it	pirelli	p i r ɛ l l i
+it	pirlo	p i r l o
+it	pirri	p i r r i
+it	pirro	p i r r o
+it	pisa	p i s a
+it	pisani	p i z a n i
+it	pisapia	p i z a p i a
+it	pisciotta	p i ʃ ʃ ɔ t t a
+it	pistoia	p i s t o j a
+it	pistorino	p i s t o r i n o
+it	pitagora	p i t a ɡ o r a
+it	pithiusa	p i t j u z a
+it	pito	p i t o
+it	pitta	p i t t a
+it	pittore	p i t t o r e
+it	pittori	p i t t o r i
+it	piva	p i v a
+it	pizia	p i t t͡s j a
+it	pizzaballa	p i t t͡s a b a l l a
+it	pizzi	p i t t͡s i
+it	platania	p l a t a n i a
+it	platini	p l a t i n i
+it	platone	p l a t o n e
+it	play	p l e j
+it	pletone	p l e t o n e
+it	plinio	p l i n j o
+it	pliocene	p l i o t͡ʃ ɛ n e
+it	plotino	p l o t i n o
+it	plutarco	p l u t a r k o
+it	plutone	p l u t o n e
+it	po	p ɔ
+it	poggi	p ɔ d d͡ʒ i
+it	poggiolini	p o d d͡ʒ o l i n i
+it	pogliano	p o ʎ ʎ a n o
+it	pola	p ɔ l a
+it	poletti	p o l e t t i
+it	policastro	p o l i k a s t r o
+it	polidoro	p o l i d ɔ r o
+it	polifemo	p o l i f ɛ m o
+it	polignano	p o l i ɲ ɲ a n o
+it	polistena	p o l i s t e n a
+it	polla	p o l l a
+it	pollicino	p o l l i t͡ʃ i n o
+it	polonia	p o l ɔ n j a
+it	pomarico	p o m a r i k o
+it	pombia	p ɔ m b j a
+it	pomerania	p o m e r a n j a
+it	pomezia	p o m ɛ t t͡s j a
+it	pomigliano	p o m i ʎ ʎ a n o
+it	pompei	p o m p ɛ j
+it	pompidou	p o m p i d u
+it	ponte	p o n t e
+it	pontecorvo	p o n t e k ɔ r v o
+it	pontremoli	p o n t r ɛ m o l i
+it	pordenone	p o r d e n o n e
+it	porfirio	p o r f i r j o
+it	portoferraio	p ɔ r t o f e r r a j o
+it	portogallo	p o r t o ɡ a l l o
+it	portorico	p o r t o r i k o
+it	pos	p ɔ s
+it	posillipo	p o z i l l i p o
+it	positano	p o z i t a n o
+it	potenza	p o t ɛ n t͡s a
+it	poveglia	p o v e ʎ ʎ a
+it	pozzi	p o t t͡s i
+it	pozzuoli	p o t t͡s w ɔ l i
+it	prada	p r a d a
+it	praga	p r a ɡ a
+it	prati	p r a t i
+it	prato	p r a t o
+it	pratovecchio	p r a t o v ɛ k k j o
+it	prealpi	p r e a l p i
+it	precambriano	p r e k a m b r j a n o
+it	predappio	p r e d a p p j o
+it	premiolino	p r e m j o l i n o
+it	prencipale	p r e n t͡ʃ i p a l e
+it	presburgo	p r e z b u r ɡ o
+it	presicce	p r e z i t t͡ʃ e
+it	priapo	p r j a p o
+it	prili	p r i l i
+it	primo	p r i m o
+it	pristina	p r i s t i n a
+it	priverno	p r i v ɛ r n o
+it	procida	p r ɔ t͡ʃ i d a
+it	procuste	p r o k u s t e
+it	prodi	p r ɔ d i
+it	proietti	p r o j e t t i
+it	prokof'ev	p r o k ɔ f j e f
+it	prokofev	p r o k ɔ f j e f
+it	prokofiev	p r o k ɔ f j e f
+it	prokofjev	p r o k ɔ f j e f
+it	protasi	p r o t a z i
+it	provenza	p r o v ɛ n t͡s a
+it	prussia	p r u s s j a
+it	psiche	p s i k e
+it	pucci	p u t t͡ʃ i
+it	puccini	p u t t͡ʃ i n i
+it	puglia	p u ʎ ʎ a
+it	puglisi	p u ʎ ʎ i z i
+it	pulci	p u l t͡ʃ i
+it	pulcinella	p u l t͡ʃ i n ɛ l l a
+it	pulsano	p u l s a n o
+it	punturiero	p u n t u r j ɛ r o
+it	puppi	p u p p i
+it	purgatorio	p u r ɡ a t ɔ r j o
+it	putifarre	p u t i f a r r e
+it	putignano	p u t i ɲ ɲ a n o
+it	pyongyang	p j ø ŋ j a ŋ
+it	q	k
+it	qatar	k a t a r
+it	qualiano	k w a l j a n o
+it	quarena	k w a r e n a
+it	quarto	k w a r t o
+it	quassolo	k w a s s ɔ l o
+it	quattordio	k w a t t ɔ r d j o
+it	quattrocchi	k w a t t r ɔ k k i
+it	quebec	k e b e k
+it	quercia	k w ɛ r t͡ʃ a
+it	quintino	k w i n t i n o
+it	quirina	k w i r i n a
+it	quirinale	k w i r i n a l e
+it	quirino	k w i r i n o
+it	r	r
+it	ra	r a
+it	rabat	r a b a t
+it	racca	r a k k a
+it	raccuja	r a k k u j a
+it	rachele	r a k ɛ l e
+it	rachmaninoff	r a k m a n i n o f
+it	rachmaninov	r a k m a n i n o f
+it	radice	r a d i t͡ʃ e
+it	raffaele	r a f f a ɛ l e
+it	raffaella	r a f f a ɛ l l a
+it	raffaello	r a f f a ɛ l l o
+it	raffi	r a f f i
+it	raffo	r a f f o
+it	raggi	r a d d͡ʒ i
+it	ragno	r a ɲ ɲ o
+it	ragusa	r a ɡ u s a
+it	rai	r a j
+it	rai	r a j
+it	raiano	r a j a n o
+it	raimondi	r a j m o n d i
+it	raimondo	r a j m o n d o
+it	raineri	r a j n ɛ r i
+it	rainerio	r a j n ɛ r j o
+it	rainieri	r a j n j ɛ r i
+it	rainiero	r a j n j ɛ r o
+it	rallo	r a l l o
+it	ramazzotti	r a m a t t͡s ɔ t t i
+it	ramiro	r a m i r o
+it	rana	r a n a
+it	rando	r a n d o
+it	ranieri	r a n j ɛ r i
+it	raniero	r a n j ɛ r o
+it	ranuccio	r a n u t t͡ʃ o
+it	rapallo	r a p a l l o
+it	raperonzolo	r a p e r o n t͡s o l o
+it	rapone	r a p o n e
+it	rappa	r a p p a
+it	rasmo	r a z m o
+it	ratisbona	r a t i z b ɔ n a
+it	ratta	r a t t a
+it	ratti	r a t t i
+it	rauti	r a w t i
+it	ravanelli	r a v a n ɛ l l i
+it	ravara	r a v a r a
+it	ravenna	r a v e n n a
+it	rea	r ɛ a
+it	reagan	r i ɡ a n
+it	reale	r e a l e
+it	rebecca	r e b ɛ k k a
+it	recanati	r e k a n a t i
+it	regalbuto	r e ɡ a l b u t o
+it	reich	r a j k
+it	remo	r ɛ m o
+it	renata	r e n a t a
+it	renato	r e n a t o
+it	renda	r ɛ n d a
+it	renna	r ɛ n n a
+it	renne	r ɛ n n e
+it	reno	r ɛ n o
+it	renzi	r ɛ n t͡s i
+it	renzo	r ɛ n t͡s o
+it	respighi	r e s p i ɡ i
+it	retimo	r ɛ t i m o
+it	reykjavik	r ɛ j k j a v i k
+it	rho	r ɔ
+it	rialti	r i a l t i
+it	rialto	r i a l t o
+it	riano	r i a n o
+it	riario	r i a r j o
+it	riccardo	r i k k a r d o
+it	ricci	r i t t͡ʃ i
+it	ricciardo	r i t t͡ʃ a r d o
+it	riccione	r i t t͡ʃ o n e
+it	rico	r i k o
+it	rienza	r i ɛ n t͡s a
+it	rienzo	r i ɛ n t͡s o
+it	riesi	r j ɛ z i
+it	rieti	r j e t i
+it	riga	r i ɡ a
+it	riggi	r i d d͡ʒ i
+it	righi	r i ɡ i
+it	rigi	r i d͡ʒ i
+it	rignano	r i ɲ ɲ a n o
+it	rimbaud	r e m b o
+it	rimini	r i m i n i
+it	rina	r i n a
+it	rinaldi	r i n a l d i
+it	rinaldo	r i n a l d o
+it	riniero	r i n j ɛ r o
+it	rio	r i o
+it	rioli	r i ɔ l i
+it	riolo	r i ɔ l o
+it	risi	r i z i
+it	rismondo	r i z m o n d o
+it	risorgimento	r i s o r d͡ʒ i m e n t o
+it	risso	r i s s o
+it	rita	r i t a
+it	riva	r i v a
+it	riverso	r i v ɛ r s o
+it	rivoli	r i v o l i
+it	rizzo	r i t t͡s o
+it	rizzoli	r i t t͡s ɔ l i
+it	rizzuto	r i t t͡s u t o
+it	roana	r o a n a
+it	robert	r o b ɛ r
+it	roberta	r o b ɛ r t a
+it	roberto	r o b ɛ r t o
+it	roboamo	r o b o a m o
+it	rocca	r ɔ k k a
+it	roccabruna	r ɔ k k a b r u n a
+it	roccaforte	r ɔ k k a f ɔ r t e
+it	rocco	r ɔ k k o
+it	rockefeller	r ɔ k f ɛ l l e r
+it	roda	r o d a
+it	rodano	r ɔ d a n o
+it	rodella	r o d ɛ l l a
+it	rodesia	r o d ɛ z j a
+it	rodi	r ɔ d i
+it	rodighiero	r o d i ɡ j e r o
+it	rodolfo	r o d o l f o
+it	rodota	r o d o t a
+it	rodrigo	r o d r i ɡ o
+it	roero	r o ɛ r o
+it	roffredo	r o f f r e d o
+it	roggero	r o d d͡ʒ ɛ r o
+it	rolando	r o l a n d o
+it	roma	r o m a
+it	romagna	r o m a ɲ ɲ a
+it	romagnoli	r o m a ɲ ɲ ɔ l i
+it	romania	r o m a n i a
+it	romano	r o m a n o
+it	romeo	r o m ɛ o
+it	romiti	r o m i t i
+it	romolo	r ɔ m o l o
+it	ronaldo	r o n a l d o
+it	ronco	r o n k o
+it	rondi	r o n d i
+it	roppolo	r ɔ p p o l o
+it	rosa	r ɔ z a
+it	rosano	r o z a n o
+it	rosari	r o z a r i
+it	rosaria	r o z a r j a
+it	rosario	r o z a r j o
+it	rosarno	r o z a r n o
+it	rosati	r o z a t i
+it	rospigliosi	r o s p i ʎ ʎ o z i
+it	rossa	r o s s a
+it	rossana	r o s s a n a
+it	rosselli	r o s s ɛ l l i
+it	rossellini	r o s s e l l i n i
+it	rossi	r o s s i
+it	rossini	r o s s i n i
+it	rotari	r ɔ t a r i
+it	roth	r ɔ t
+it	rotondella	r o t o n d ɛ l l a
+it	rotta	r o t t a
+it	roveda	r o v e d a
+it	rovereto	r o v e r e t o
+it	rovigno	r o v i ɲ ɲ o
+it	rovigo	r o v i ɡ o
+it	rovito	r o v i t o
+it	ruanda	r u a n d a
+it	rubano	r u b a n o
+it	rubbi	r u b b i
+it	rubbia	r u b b j a
+it	rubbo	r u b b o
+it	ruben	r u b e n
+it	rubicante	r u b i k a n t e
+it	rubicone	r u b i k o n e
+it	rubin	r u b i n
+it	rubina	r u b i n a
+it	rubini	r u b i n i
+it	rubino	r u b i n o
+it	ruco	r u k o
+it	ruffini	r u f f i n i
+it	rufo	r u f o
+it	ruggeri	r u d d͡ʒ ɛ r i
+it	ruggero	r u d d͡ʒ ɛ r o
+it	ruggiero	r u d d͡ʒ ɛ r o
+it	rulli	r u l l i
+it	rummo	r u m m o
+it	ruoti	r w ɔ t i
+it	rusca	r u s k a
+it	russi	r u s s i
+it	russia	r u s s j a
+it	russo	r u s s o
+it	russu	r u s s u
+it	rut	r u t
+it	ruta	r u t a
+it	rutelli	r u t ɛ l l i
+it	s	s
+it	saarland	s a r l a n d
+it	saba	s a b a
+it	sabatini	s a b a t i n i
+it	sabaudia	s a b a w d j a
+it	sabino	s a b i n o
+it	sabrina	s a b r i n a
+it	sacca	s a k k a
+it	sacchi	s a k k i
+it	sacco	s a k k o
+it	sacile	s a t͡ʃ i l e
+it	sada	s a d a
+it	saddam	s a d d a m
+it	saetta	s a e t t a
+it	saffi	s a f f i
+it	saffo	s a f f o
+it	sagittario	s a d͡ʒ i t t a r j o
+it	sahara	s a a r a
+it	sala	s a l a
+it	saladino	s a l a d i n o
+it	salamina	s a l a m i n a
+it	salaparuta	s a l a p a r u t a
+it	salce	s a l t͡ʃ e
+it	salemme	s a l ɛ m m e
+it	salerno	s a l ɛ r n o
+it	salgari	s a l ɡ a r i
+it	salisburghese	s a l i z b u r ɡ e z e
+it	salisburgo	s a l i z b u r ɡ o
+it	salmi	s a l m i
+it	salmonidi	s a l m ɔ n i d i
+it	salo	s a l ɔ
+it	salomone	s a l o m o n e
+it	salonicco	s a l o n i k k o
+it	salso	s a l s o
+it	salto	s a l t o
+it	salvadego	s a l v a d e ɡ o
+it	salvatore	s a l v a t o r e
+it	salvemini	s a l v ɛ m i n i
+it	salvini	s a l v i n i
+it	salvo	s a l v o
+it	sama	s a m a
+it	samarcanda	s a m a r k a n d a
+it	sammaciccia	s a m m a t͡ʃ i t t͡ʃ a
+it	samo	s a m o
+it	samoa	s a m ɔ a
+it	samuele	s a m u ɛ l e
+it	san	s a n
+it	sandi	s a n d i
+it	sandra	s a n d r a
+it	sandro	s a n d r o
+it	sanga	s a n ɡ a
+it	sangineto	s a n d͡ʒ i n e t o
+it	sangiuliano	s a n d͡ʒ u l j a n o
+it	sangro	s a n ɡ r o
+it	sanguineti	s a n ɡ w i n e t i
+it	sani	s a n i
+it	sanna	s a n n a
+it	sano	s a n ɔ
+it	sanremo	s a n r ɛ m o
+it	sansa	s a n s a
+it	sansego	s a n s e ɡ o
+it	sansone	s a n s o n e
+it	santa	s a n t a
+it	santanelli	s a n t a n ɛ l l i
+it	santapaola	s a n t a p a o l a
+it	santippe	s a n t i p p e
+it	santopadre	s a n t o p a d r e
+it	santoro	s a n t ɔ r o
+it	sanza	s a n t͡s a
+it	sapienza	s a p j ɛ n t͡s a
+it	sapri	s a p r i
+it	sara	s a r a
+it	saraceni	s a r a t͡ʃ ɛ n i
+it	saragat	s a r a ɡ a t
+it	sarajevo	s a r a j ɛ v o
+it	sarca	s a r k a
+it	sardagna	s a r d a ɲ ɲ a
+it	sardanapalo	s a r d a n a p a l o
+it	sardegna	s a r d e ɲ ɲ a
+it	sardi	s a r d i
+it	sardo	s a r d o
+it	sarli	s a r l i
+it	sarlo	s a r l o
+it	sarno	s a r n o
+it	saro	s a r o
+it	saronno	s a r ɔ n n o
+it	sarra	s a r r a
+it	sarri	s a r r i
+it	sartirana	s a r t i r a n a
+it	sarzana	s a r d͡z a n a
+it	sassari	s a s s a r i
+it	sassi	s a s s i
+it	sassonia	s a s s ɔ n j a
+it	sassuolo	s a s s w ɔ l o
+it	satana	s a t a n a
+it	satriano	s a t r j a n o
+it	satta	s a t t a
+it	saturno	s a t u r n o
+it	sava	s a v a
+it	saverio	s a v ɛ r j o
+it	savino	s a v i n o
+it	savo	s a v o
+it	savoca	s a v o k a
+it	savoia	s a v ɔ j a
+it	savona	s a v o n a
+it	sbertoli	z b ɛ r t o l i
+it	scala	s k a l a
+it	scalfaro	s k a l f a r o
+it	scalia	s k a l i a
+it	scandinavia	s k a n d i n a v j a
+it	scanio	s k a n j o
+it	scannabecchi	s k a n n a b e k k i
+it	scanno	s k a n n o
+it	scanzano	s k a n t͡s a n o
+it	scarabelli	s k a r a b ɛ l l i
+it	scaramucci	s k a r a m u t t͡ʃ i
+it	scarda	s k a r d a
+it	scardona	s k a r d o n a
+it	scarmiglione	s k a r m i ʎ ʎ o n e
+it	scarpanto	s k a r p a n t o
+it	scarpulla	s k a r p u l l a
+it	scavo	s k a v o
+it	scavolini	s k a v o l i n i
+it	scelba	ʃ e l b a
+it	scendrate	ʃ e n d r a t e
+it	schelda	s k ɛ l d a
+it	schiavo	s k j a v o
+it	schiavone	s k j a v o n e
+it	schillaci	s k i l l a t͡ʃ i
+it	schio	s k i o
+it	sciacca	ʃ a k k a
+it	sciaffusa	s k j a f f u z a
+it	scifo	ʃ i f o
+it	scilla	ʃ i l l a
+it	scindapso	ʃ i n d a p s o
+it	scio	ʃ i o
+it	sciolla	ʃ ɔ l l a
+it	scipione	ʃ i p j o n e
+it	scirea	ʃ i r ɛ a
+it	sciro	ʃ i r o
+it	scirone	ʃ i r o n e
+it	sclafani	s k l a f a n i
+it	scognamiglio	s k o ɲ ɲ a m i ʎ ʎ o
+it	scolopacidi	s k o l o p a t͡ʃ i d i
+it	scopello	s k o p ɛ l l o
+it	scopelo	s k ɔ p e l o
+it	scordia	s k o r d i a
+it	scorpione	s k o r p j o n e
+it	scorrano	s k o r r a n o
+it	scottex	s k ɔ t t e k s
+it	scotti	s k ɔ t t i
+it	scozia	s k ɔ t t͡s j a
+it	scozzese	s k o t t͡s e s e
+it	scrivano	s k r i v a n o
+it	scudo	s k u d o
+it	scuri	s k u r i
+it	scutari	s k u t a r i
+it	sebastiano	s e b a s t j a n o
+it	sebastopoli	s e b a s t ɔ p o l i
+it	sebenico	s e b e n i k o
+it	seborga	s e b o r ɡ a
+it	secchia	s e k k j a
+it	secinaro	s e t͡ʃ i n a r o
+it	secli	s e k l i
+it	sedecia	s e d e t͡ʃ i a
+it	sega	s e ɡ a
+it	seghedino	s e ɡ e d i n o
+it	segna	s e ɲ ɲ a
+it	segni	s e ɲ ɲ i
+it	segre	s ɛ ɡ r e
+it	segretario	s e ɡ r e t a r j o
+it	seicelle	s e j t͡ʃ ɛ l l e
+it	selene	s e l ɛ n e
+it	sellerio	s e l l ɛ r j o
+it	sem	s ɛ m
+it	seminara	s e m i n a r a
+it	semino	s e m i n o
+it	semiramide	s e m i r a m i d e
+it	semiramis	s e m i r a m i s
+it	seneca	s ɛ n e k a
+it	senegal	s e n e ɡ a l
+it	senerchia	s e n e r k j a
+it	seniga	s e n i ɡ a
+it	senigallia	s e n i ɡ a l l j a
+it	senna	s e n n a
+it	senofonte	s e n o f o n t e
+it	sensini	s e n s i n i
+it	serafina	s e r a f i n a
+it	serafino	s e r a f i n o
+it	serbia	s ɛ r b j a
+it	serenissima	s e r e n i s s i m a
+it	sergio	s ɛ r d͡ʒ o
+it	serio	s ɛ r j o
+it	sermoneta	s e r m o n e t a
+it	serpe	s ɛ r p e
+it	serse	s ɛ r s e
+it	servidio	s e r v i d d i o
+it	servili	s e r v i l i
+it	sesia	s ɛ z j a
+it	sesto	s ɛ s t o
+it	settimio	s e t t i m j o
+it	seul	s e u l
+it	severino	s e v e r i n o
+it	sfinge	s f i n d͡ʒ e
+it	sforza	s f ɔ r t͡s a
+it	sgarbi	z ɡ a r b i
+it	sgorlon	z ɡ o r l ɔ n
+it	shanghai	ʃ a n x a j
+it	shostakovich	ʃ o s t a k ɔ v i t͡ʃ
+it	siberia	s i b ɛ r j a
+it	sicilia	s i t͡ʃ i l j a
+it	siciliano	s i t͡ʃ i l j a n o
+it	siclari	s i k l a r i
+it	sida	s i d a
+it	siddi	s i d d i
+it	sidone	s i d o n e
+it	siena	s j ɛ n a
+it	siffredi	s i f f r e d i
+it	siffredo	s i f f r e d o
+it	sifno	s i f n o
+it	sifrido	s i f r i d o
+it	sigfredo	s i ɡ f r e d o
+it	sigfrido	s i ɡ f r i d o
+it	sigifredo	s i d͡ʒ i f r e d o
+it	sigifrido	s i d͡ʒ i f r i d o
+it	sigisfrido	s i d͡ʒ i s f r i d o
+it	signorelli	s i ɲ ɲ o r ɛ l l i
+it	signori	s i ɲ ɲ o r i
+it	sigurta	s i ɡ u r t a
+it	sila	s i l a
+it	sile	s i l e
+it	silla	s i l l a
+it	silvana	s i l v a n a
+it	silvano	s i l v a n o
+it	silverio	s i l v ɛ r j o
+it	silvestri	s i l v ɛ s t r i
+it	silvestro	s i l v ɛ s t r o
+it	silvi	s i l v i
+it	silvia	s i l v j a
+it	silvio	s i l v j o
+it	simeone	s i m e o n e
+it	simeri	s i m e r i
+it	simi	s i m i
+it	simona	s i m o n a
+it	simone	s i m o n e
+it	sinagra	s i n a ɡ r a
+it	sinatra	s i n a t r a
+it	sindona	s i n d o n a
+it	singapore	s i n ɡ a p o r e
+it	sinni	s i n n i
+it	sinopoli	s i n ɔ p o l i
+it	sion	s i o n
+it	siracusa	s i r a k u s a
+it	siragusa	s i r a ɡ u s a
+it	sirena	s i r e n a
+it	siri	s i r i
+it	siria	s i r j a
+it	sirio	s i r j o
+it	sirna	s i r n a
+it	siro	s i r o
+it	sironi	s i r o n i
+it	sisti	s i s t i
+it	siviglia	s i v i ʎ ʎ a
+it	slovacchia	z l o v a k k j a
+it	slovenia	z l o v ɛ n j a
+it	smalcalda	z m a l k a l d a
+it	smirne	z m i r n e
+it	soave	s o a v e
+it	socini	s o t͡ʃ i n i
+it	socrate	s ɔ k r a t e
+it	sodano	s o d a n o
+it	soderini	s o d e r i n i
+it	sodoma	s ɔ d o m a
+it	sofia	s o f i a
+it	sofonia	s o f o n i a
+it	sofonisba	s o f o n i z b a
+it	software	s ɔ f t w e r
+it	solagna	s o l a ɲ ɲ a
+it	solarino	s o l a r i n o
+it	sole	s o l e
+it	soletta	s o l ɛ t t a
+it	solgenitsyn	s o l d͡ʒ e n i t t͡s i n
+it	soligo	s o l i ɡ o
+it	sollecito	s o l l e t͡ʃ i t o
+it	solone	s o l o n e
+it	solta	s ɔ l t a
+it	solzenicyn	s o l d͡ʒ e n i t t͡s i n
+it	solženicyn	s a l ʒ i n j i t t͡s i n
+it	somalia	s o m a l j a
+it	somasca	s o m a s k a
+it	sondrio	s o n d r j o
+it	sonia	s ɔ n j a
+it	sonnino	s o n n i n o
+it	sonvico	s o n v i k o
+it	sordi	s o r d i
+it	sorgente	s o r d͡ʒ ɛ n t e
+it	sorrento	s o r r ɛ n t o
+it	sotero	s o t ɛ r o
+it	soči	s ɔ t͡ʃ i
+it	spa	s p a
+it	spada	s p a d a
+it	spadaro	s p a d a r o
+it	spadolini	s p a d o l i n i
+it	spaghetti	s p a ɡ e t t i
+it	spagna	s p a ɲ ɲ a
+it	spagnolo	s p a ɲ ɲ ɔ l o
+it	spalato	s p a l a t o
+it	speroni	s p e r o n i
+it	spezzacatena	s p ɛ t t͡s a k a t e n a
+it	spica	s p i k a
+it	spid	s p i d
+it	spilimbergo	s p i l i m b ɛ r ɡ o
+it	spilinga	s p i l i n ɡ a
+it	spinelli	s p i n ɛ l l i
+it	spira	s p i r a
+it	spolaore	s p o l a o r e
+it	spoleto	s p o l e t o
+it	spoltore	s p o l t o r e
+it	squarcialupi	s k w a r t͡ʃ a l u p i
+it	squizzoni	s k w i t t͡s o n i
+it	stagi	s t a d͡ʒ i
+it	staglieno	s t a ʎ ʎ e n o
+it	stalin	s t a l i n
+it	stalingrado	s t a l i n ɡ r a d o
+it	stano	s t a n o
+it	stati	s t a t i
+it	stazio	s t a t t͡s j o
+it	stefania	s t e f a n j a
+it	stefano	s t e f a n o
+it	stella	s t e l l a
+it	stellario	s t e l l a r j o
+it	stenico	s t ɛ n i k o
+it	steno	s t ɛ n o
+it	stentore	s t ɛ n t o r e
+it	stettino	s t e t t i n o
+it	stige	s t i d͡ʒ e
+it	stintino	s t i n t i n o
+it	stiria	s t i r j a
+it	stoccarda	s t o k k a r d a
+it	stoccolma	s t o k k o l m a
+it	strangolagalli	s t r a n ɡ o l a ɡ a l l i
+it	strasburgo	s t r a z b u r ɡ o
+it	stratigo	s t r a t i ɡ ɔ
+it	stravinskij	s t r a v i n s k i
+it	stregatto	s t r e ɡ a t t o
+it	striano	s t r i a n o
+it	strigonio	s t r i ɡ ɔ n j o
+it	stroppiana	s t r o p p j a n a
+it	studio	s t u d j o
+it	stura	s t u r a
+it	sturla	s t u r l a
+it	sturlese	s t u r l e z e
+it	sturzo	s t u r t͡s o
+it	sudafrica	s u d a f r i k a
+it	sudamerica	s u d a m ɛ r i k a
+it	sudan	s u d a n
+it	suez	s u e t͡s
+it	suggi	s u d d͡ʒ i
+it	sullo	s u l l o
+it	sumatra	s u m a t r a
+it	summa	s u m m a
+it	suor	s w ɔ r
+it	supino	s u p i n o
+it	susanna	s u z a n n a
+it	sutherland	s a d e r l a n d
+it	sutri	s u t r i
+it	sutto	s u t t o
+it	svevia	z v ɛ v j a
+it	svezia	z v ɛ t t͡s j a
+it	svitto	z v i t t o
+it	svizzera	z v i t t͡s e r a
+it	swaziland	s w a d d͡z i l a n d
+it	sydney	s i d n e j
+it	syracuse	s i r a k j u s
+it	t	t
+it	tabacci	t a b a t t͡ʃ i
+it	tabarca	t a b a r k a
+it	taddeo	t a d d ɛ o
+it	taeg	t a e ɡ
+it	tagikistan	t a d͡ʒ i k i s t a n
+it	tagli	t a ʎ ʎ i
+it	tagliacozzo	t a ʎ ʎ a k ɔ t t͡s o
+it	tagliamento	t a ʎ ʎ a m ɛ n t o
+it	tago	t a ɡ o
+it	tailandia	t a j l a n d j a
+it	taiwan	t a j w a n
+it	tamigi	t a m i d͡ʒ i
+it	tanai	t a n a j
+it	tanaro	t a n a r o
+it	tanato	t a n a t o
+it	tancredi	t a n k r e d i
+it	tanganica	t a n ɡ a n i k a
+it	tangentopoli	t a n d͡ʒ e n t ɔ p o l i
+it	tangeri	t a n d͡ʒ e r i
+it	tango	t a n ɡ o
+it	tantalo	t a n t a l o
+it	tanzi	t a n t͡s i
+it	taormina	t a o r m i n a
+it	tapso	t a p s o
+it	tar	t a r
+it	tarantino	t a r a n t i n o
+it	taranto	t a r a n t o
+it	taraschi	t a r a s k i
+it	tari	t a r i
+it	taris	t a r i s
+it	taro	t a r o
+it	tarragona	t a r r a ɡ o n a
+it	tarsia	t a r s i a
+it	tarso	t a r s o
+it	tartaglione	t a r t a ʎ ʎ o n e
+it	tartaro	t a r t a r o
+it	tasca	t a s k a
+it	tasco	t a s k o
+it	tasso	t a s s o
+it	taurianova	t a w r j a n ɔ v a
+it	tav	t a v
+it	tavernini	t a v e r n i n i
+it	tazio	t a t t͡s j o
+it	team	t i m
+it	tebaldo	t e b a l d o
+it	tebe	t ɛ b e
+it	tedeschi	t e d e s k i
+it	teheran	t e e r a n
+it	telefo	t ɛ l e f o
+it	telegono	t e l ɛ ɡ o n o
+it	telemaco	t e l ɛ m a k o
+it	tenco	t e n k o
+it	tenedo	t ɛ n e d o
+it	tennessee	t e n n e s s i
+it	teodo	t ɛ o d o
+it	teodora	t e o d ɔ r a
+it	teodoro	t e o d ɔ r o
+it	teramo	t ɛ r a m o
+it	teresa	t e r e z a
+it	termopili	t e r m ɔ p i l i
+it	terni	t ɛ r n i
+it	terpandro	t e r p a n d r o
+it	terra	t ɛ r r a
+it	terracina	t e r r a t͡ʃ i n a
+it	terranova	t ɛ r r a n ɔ v a
+it	tersicore	t e r s i k o r e
+it	tersite	t e r s i t e
+it	teseo	t e z ɛ o
+it	tessadro	t e s s a d r o
+it	tessaglia	t e s s a ʎ ʎ a
+it	tessalonica	t e s s a l o n i k a
+it	testagrossa	t ɛ s t a ɡ r ɔ s s a
+it	teti	t ɛ t i
+it	tetide	t ɛ t i d e
+it	tevere	t e v e r e
+it	tevero	t e v e r o
+it	texas	t ɛ k s a s
+it	tfr	t i ɛ f f e ɛ r r e
+it	tg	t i ‿ d d͡ʒ i
+it	thailandia	t a j l a n d j a
+it	thiene	t j ɛ n e
+it	tiberiade	t i b e r i a d e
+it	tiberio	t i b ɛ r j o
+it	tibisco	t i b i s k o
+it	tiburtino	t i b u r t i n o
+it	tiche	t i k e
+it	ticino	t i t͡ʃ i n o
+it	tiepolo	t j ɛ p o l o
+it	tigri	t i ɡ r i
+it	tilli	t i l l i
+it	timeo	t i m ɛ o
+it	timișoara	t i m i z o a r a
+it	tina	t i n a
+it	tine	t i n ɛ
+it	tino	t i n o
+it	tinti	t i n t i
+it	tirana	t i r a n a
+it	tiro	t i r o
+it	tirolo	t i r ɔ l o
+it	tirrenia	t i r r ɛ n j a
+it	tirreno	t i r r e n o
+it	tirso	t i r s o
+it	tisbe	t i z b e
+it	tissi	t i s s i
+it	tita	t i t a
+it	titanic	t a j t a n i k
+it	tito	t i t o
+it	titomanlio	t i t o m a n l j o
+it	titone	t i t o n e
+it	titta	t i t t a
+it	titti	t i t t i
+it	tivoli	t i v o l i
+it	tiziana	t i t t͡s j a n a
+it	tiziano	t i t t͡s j a n o
+it	tizio	t i t t͡s j o
+it	toante	t o a n t e
+it	tobia	t o b i a
+it	tobruch	t o b r u k
+it	togliatti	t o ʎ ʎ a t t i
+it	tognazzi	t o ɲ ɲ a t t͡s i
+it	togo	t ɔ ɡ o
+it	tokio	t ɔ k j o
+it	tokyo	t ɔ k j o
+it	toldo	t ɔ l d o
+it	toledo	t o l e d o
+it	tolentino	t o l e n t i n o
+it	tolomeo	t o l o m ɛ o
+it	tolone	t o l o n e
+it	tolosa	t o l o z a
+it	tolstoj	t o l s t ɔ j
+it	tolve	t o l v e
+it	tomarchio	t o m a r k j o
+it	tomaso	t o m a z o
+it	tomba	t o m b a
+it	tommasi	t o m m a z i
+it	tommaso	t o m m a z o
+it	tonga	t ɔ n ɡ a
+it	tonino	t o n i n o
+it	tony	t ɔ n i
+it	topolino	t o p o l i n o
+it	tora	t o r a
+it	torino	t o r i n o
+it	tornabene	t o r n a b ɛ n e
+it	tornatore	t o r n a t o r e
+it	toro	t ɔ r o
+it	torre	t o r r e
+it	torresan	t o r r e z a n
+it	torrice	t o r r i t͡ʃ e
+it	torricelli	t o r r i t͡ʃ ɛ l l i
+it	tortima	t ɔ r t i m a
+it	tortona	t o r t o n a
+it	tortora	t o r t o r a
+it	tortorella	t o r t o r ɛ l l a
+it	toscana	t o s k a n a
+it	toscanini	t o s k a n i n i
+it	toschi	t o s k i
+it	tosi	t o z i
+it	toto	t o t ɔ
+it	tracia	t r a t͡ʃ a
+it	tracquino	t r a k k w i n o
+it	traiano	t r a j a n o
+it	traina	t r a i n a
+it	trana	t r a n a
+it	trani	t r a n i
+it	transnistria	t r a n s i n i s t r j a
+it	trapani	t r a p a n i
+it	trapattoni	t r a p a t t o n i
+it	trapezunta	t r a p e d d͡z u n t a
+it	trasacco	t r a z a k k o
+it	trastevere	t r a s t e v e r e
+it	trebisacce	t r e b i z a t t͡ʃ e
+it	trebisonda	t r e b i s o n d a
+it	tregnago	t r e ɲ ɲ a ɡ o
+it	tremiti	t r ɛ m i t i
+it	tremonti	t r e m m o n t i
+it	trentin	t r e n t i n
+it	trentino	t r e n t i n o
+it	trento	t r e n t o
+it	trevi	t r ɛ v i
+it	treviglio	t r e v i ʎ ʎ o
+it	treviri	t r ɛ v i r i
+it	treviso	t r e v i z o
+it	trezza	t r e t t͡s a
+it	tricase	t r i k a z e
+it	tricomi	t r i k o m i
+it	trieste	t r i ɛ s t e
+it	triggiano	t r i d d͡ʒ a n o
+it	trilli	t r i l l i
+it	tripoli	t r i p o l i
+it	tripolitania	t r i p o l i t a n j a
+it	trissino	t r i s s i n o
+it	tristano	t r i s t a n o
+it	tritone	t r i t o n e
+it	trivigno	t r i v i ɲ ɲ o
+it	troisi	t r o i z i
+it	tropea	t r o p ɛ a
+it	tropeano	t r o p e a n o
+it	trovatello	t r o v a t ɛ l l o
+it	trovatore	t r o v a t o r e
+it	trupia	t r u p i a
+it	trussardi	t r u s s a r d i
+it	tucci	t u t t͡ʃ i
+it	tucidide	t u t͡ʃ i d i d e
+it	tufello	t u f ɛ l l o
+it	tufo	t u f o
+it	tullio	t u l l j o
+it	tullo	t u l l o
+it	tunisi	t u n i z i
+it	tunisia	t u n i z i a
+it	turandot	t u r a n d ɔ t
+it	turandotte	t u r a n d ɔ t t e
+it	turano	t u r a n o
+it	turati	t u r a t i
+it	turchia	t u r k i a
+it	turci	t u r t͡ʃ i
+it	turco	t u r k o
+it	turgovia	t u r ɡ ɔ v j a
+it	turingia	t u r i n d͡ʒ a
+it	tursi	t u r s i
+it	tuscia	t u ʃ ʃ a
+it	tuvalu	t u v a l u
+it	tv	t i v u
+it	u	u
+it	uberto	u b ɛ r t o
+it	uccialli	u t t͡ʃ a l l i
+it	ucraina	u k r a i n a
+it	udine	u d i n e
+it	udinese	u d i n e s e
+it	ue	u e
+it	uefa	w ɛ f a
+it	uffizi	u f f i t t͡s i
+it	ufo	u f o
+it	uganda	u ɡ a n d a
+it	ugento	u d͡ʒ e n t o
+it	ugge	u d d͡ʒ ɛ
+it	ughi	u ɡ i
+it	ugo	u ɡ o
+it	ulbo	u l b o
+it	ulderico	u l d e r i k o
+it	ulisse	u l i s s e
+it	ulma	u l m a
+it	umago	u m a ɡ o
+it	umberto	u m b ɛ r t o
+it	umbria	u m b r j a
+it	umbro	u m b r o
+it	unesco	u n ɛ s k o
+it	ungheria	u n ɡ e r i a
+it	unicode	j u n i k o d
+it	uppsala	u p s a l a
+it	urali	u r a l i
+it	urania	u r a n j a
+it	uranie	u r a n i e
+it	urano	u r a n o
+it	urbani	u r b a n i
+it	urbe	u r b e
+it	urbino	u r b i n o
+it	urciullo	u r t͡ʃ u l l o
+it	urgu	u r ɡ u
+it	uri	u r i
+it	urso	u r s o
+it	uruguay	u r u ɡ w a j
+it	usa	j u e s s e j
+it	uscio	u ʃ ʃ o
+it	ussi	u s s i
+it	ustica	u s t i k a
+it	utah	j u t a
+it	utica	u t i k a
+it	uzbekistan	u z b e k i s t a n
+it	v	v
+it	vacondio	v a k o n d i o
+it	valbrona	v a l b r o n a
+it	valdemaro	v a l d e m a r o
+it	valdo	v a l d o
+it	vale	v a l e
+it	valentina	v a l e n t i n a
+it	valentini	v a l e n t i n i
+it	valentino	v a l e n t i n o
+it	valenzano	v a l e n t͡s a n o
+it	valeria	v a l ɛ r j a
+it	valerio	v a l ɛ r j o
+it	valla	v a l l a
+it	valle	v a l l e
+it	vallebona	v a l l e b o n a
+it	vallese	v a l l e z e
+it	vallettopoli	v a l l e t t ɔ p o l i
+it	vallia	v a l l j a
+it	vallone	v a l l o n e
+it	valmarana	v a l m a r a n a
+it	valona	v a l o n a
+it	valpolicella	v a l p o l i t͡ʃ ɛ l l a
+it	valtellina	v a l t e l l i n a
+it	valtravaglia	v a l t r a v a ʎ ʎ a
+it	valve	v a l v e
+it	vandea	v a n d ɛ a
+it	vanessa	v a n e s s a
+it	vangi	v a n d͡ʒ i
+it	vanni	v a n n i
+it	vanoni	v a n o n i
+it	vanuatu	v a n u a t u
+it	vanvitelli	v a n v i t ɛ l l i
+it	vanzago	v a n d͡z a ɡ o
+it	vara	v a r a
+it	varago	v a r a ɡ o
+it	varallo	v a r a l l o
+it	varano	v a r a n o
+it	varapodio	v a r a p ɔ d j o
+it	varenna	v a r ɛ n n a
+it	varese	v a r e s e
+it	varesotto	v a r e s ɔ t t o
+it	varignana	v a r i ɲ ɲ a n a
+it	vario	v a r j o
+it	varo	v a r o
+it	varsavia	v a r s a v j a
+it	vasari	v a z a r i
+it	vasco	v a s k o
+it	vassalli	v a s s a l l i
+it	vassena	v a s s e n a
+it	vasta	v a s t a
+it	vasto	v a s t o
+it	vaticano	v a t i k a n o
+it	vattimo	v a t t i m o
+it	vaud	v o
+it	vecchiato	v e k k j a t o
+it	vega	v ɛ ɡ a
+it	veio	v ɛ j o
+it	velasco	v e l a s k o
+it	veltroni	v e l t r o n i
+it	venafro	v e n a f r o
+it	venceslao	v e n t͡ʃ e z l a o
+it	venditti	v e n d i t t i
+it	venegia	v e n ɛ d͡ʒ a
+it	venere	v ɛ n e r e
+it	veneto	v ɛ n e t o
+it	venezia	v e n ɛ t t͡s j a
+it	veneziano	v e n e t t͡s j a n o
+it	venezuela	v e n e d d͡z u ɛ l a
+it	venezziola	v e n e t t͡s j ɔ l a
+it	venier	v e n j ɛ r
+it	ventimiglia	v e n t i m i ʎ ʎ a
+it	ventura	v e n t u r a
+it	venturi	v e n t u r i
+it	verbania	v e r b a n j a
+it	vercelli	v e r t͡ʃ ɛ l l i
+it	verde	v e r d e
+it	verdi	v e r d i
+it	verdiglione	v e r d i ʎ ʎ o n e
+it	verdone	v e r d o n e
+it	verga	v e r ɡ a
+it	vergine	v e r d͡ʒ i n e
+it	verla	v e r l a
+it	vermont	v e r m ɔ n t
+it	vernasca	v e r n a s k a
+it	vernazza	v e r n a t t͡s a
+it	verne	v ɛ r n e
+it	vernole	v ɛ r n o l e
+it	verona	v e r o n a
+it	verri	v ɛ r r i
+it	versace	v e r s a t͡ʃ e
+it	versailles	v e r s a j
+it	versilia	v e r s i l j a
+it	vertova	v ɛ r t o v a
+it	verzino	v e r d͡z i n o
+it	vespa	v ɛ s p a
+it	vesuvio	v e z u v j o
+it	vi	v i
+it	viadana	v j a d a n a
+it	viagrande	v j a ɡ r a n d e
+it	vialli	v i a l l i
+it	vianello	v i a n ɛ l l o
+it	viareggio	v i a r e d d͡ʒ o
+it	vicalvi	v i k a l v i
+it	vicenza	v i t͡ʃ ɛ n t͡s a
+it	vichy	v i ʃ ʃ i
+it	vici	v i t͡ʃ i
+it	vienna	v j ɛ n n a
+it	vieri	v j ɛ r i
+it	vieste	v j ɛ s t e
+it	vietnam	v j e t n a m
+it	vigano	v i ɡ a n ɔ
+it	vigevano	v i d͡ʒ ɛ v a n o
+it	viggiano	v i d d͡ʒ a n o
+it	vighi	v i ɡ i
+it	vigliecca	v i ʎ ʎ ɛ k k a
+it	vigna	v i ɲ ɲ a
+it	vigni	v i ɲ ɲ i
+it	vigone	v i ɡ o n e
+it	vigorelli	v i ɡ o r ɛ l l i
+it	villa	v i l l a
+it	villabruna	v i l l a b r u n a
+it	villaco	v i l l a k o
+it	villadose	v i l l a d o z e
+it	villari	v i l l a r i
+it	villarosa	v i l l a r ɔ z a
+it	vilna	v i l n a
+it	vilnius	v i l n j u s
+it	viminale	v i m i n a l e
+it	vincenzo	v i n t͡ʃ ɛ n t͡s o
+it	vinci	v i n t͡ʃ i
+it	vinegia	v i n ɛ d͡ʒ a
+it	viola	v i ɔ l a
+it	violante	v i o l a n t e
+it	virga	v i r ɡ a
+it	virgilio	v i r d͡ʒ i l j o
+it	virginia	v i r d͡ʒ i n j a
+it	virna	v i r n a
+it	visconti	v i s k o n t i
+it	visini	v i z i n i
+it	visino	v i z i n o
+it	vistola	v i s t o l a
+it	vitali	v i t a l i
+it	viterbo	v i t ɛ r b o
+it	viti	v i t i
+it	vito	v i t o
+it	vitta	v i t t a
+it	vitti	v i t t i
+it	vittore	v i t t o r e
+it	vittoria	v i t t ɔ r j a
+it	vittorini	v i t t o r i n i
+it	vittorio	v i t t ɔ r j o
+it	viviana	v i v j a n a
+it	viviani	v i v j a n i
+it	vizzini	v i d d͡z i n i
+it	vladimir	v l a d i m i r
+it	vladimiro	v l a d i m i r o
+it	vo	v ɔ
+it	voghera	v o ɡ ɛ r a
+it	vogogna	v o ɡ ɔ ɲ ɲ a
+it	voi	v o i
+it	volano	v o l a n o
+it	volga	v ɔ l ɡ a
+it	volgogrado	v o l ɡ o ɡ r a d o
+it	vollero	v ɔ l l e r o
+it	volpi	v o l p i
+it	volpiano	v o l p j a n o
+it	volta	v ɔ l t a
+it	voltaggio	v o l t a d d͡ʒ o
+it	volterra	v o l t ɛ r r a
+it	volturno	v o l t u r n o
+it	vorarlberg	f o r a r l b e r ɡ
+it	vosgi	v ɔ z d͡ʒ i
+it	vulcano	v u l k a n o
+it	vulgata	v u l ɡ a t a
+it	w	d a b l j u
+it	walhalla	v a l a l l a
+it	walter	v a l t e r
+it	washington	w ɔ ʃ ʃ i n t o n
+it	weekend	w i k ɛ n d
+it	weiss	v a j s
+it	wifi	w a j f a j
+it	wikipedia	v i k i p e d i a
+it	wikizionario	w i k i t t͡s j o n a r j o
+it	wisconsin	w i s k ɔ n s i n
+it	women	w iː m e n
+it	worms	v ɔ r m s
+it	wuhan	u x a n
+it	wyoming	w a j ɔ m i ŋ
+it	x	i k s
+it	y	i
+it	yankee	j ɛ n k i
+it	yemen	j ɛ m e n
+it	york	j ɔ r k
+it	yucatan	j u k a t a n
+it	yuri	j u r i
+it	z	d d͡z
+it	zaccagnini	d͡z a k k a ɲ ɲ i n i
+it	zaccardo	d͡z a k k a r d o
+it	zaccaria	d͡z a k k a r i a
+it	zaccheo	d͡z a k k ɛ o
+it	zacinto	d͡z a t͡ʃ i n t o
+it	zagabria	d͡z a ɡ a b r i a
+it	zagarolo	d͡z a ɡ a r ɔ l o
+it	zaire	d͡z a i r e
+it	zambia	d͡z a m b j a
+it	zancle	d͡z a n k l e
+it	zanetti	d͡z a n e t t i
+it	zanni	d͡z a n n i
+it	zannone	d͡z a n n o n e
+it	zanotti	d͡z a n ɔ t t i
+it	zante	d͡z a n t e
+it	zantedeschi	d͡z a n t e d e s k i
+it	zanzibar	d͡z a n d͡z i b a r
+it	zaporižžja	d͡z a p o r i ʒ ʒ j a
+it	zappa	d͡z a p p a
+it	zappaterra	d͡z a p p a t ɛ r r a
+it	zara	d͡z a r a
+it	zaravecchia	d͡z a r a v ɛ k k j a
+it	zattere	d͡z a t t e r e
+it	zaverio	d͡z a v ɛ r j o
+it	zebedeo	t͡s e b e d ɛ o
+it	zeffirelli	d͡z e f f i r ɛ l l i
+it	zelanda	d͡z e l a n d a
+it	zemfira	d͡z e m f i r a
+it	zenga	d͡z e n ɡ a
+it	zeno	d͡z ɛ n o
+it	zeo	d͡z ɛ o
+it	zeri	d͡z ɛ r i
+it	zermagna	d͡z e r m a ɲ ɲ a
+it	zeus	d͡z ɛ u s
+it	zimbabwe	d͡z i m b a b u e
+it	zimelli	d͡z i m ɛ l l i
+it	zipangu	t͡s i p a n ɡ u
+it	zoagli	d͡z o a ʎ ʎ i
+it	zola	d͡z ɔ l a
+it	zollino	d͡z o l l i n o
+it	zoppola	d͡z ɔ p p o l a
+it	zorzi	d͡z ɔ r d͡z i
+it	zosimo	d͡z ɔ z i m o
+it	zottele	t͡s ɔ t t e l e
+it	zubiena	d͡z u b j e n a
+it	zuccheri	d͡z u k k e r i
+it	zucchi	d͡z u k k i
+it	zugo	d͡z u ɡ o
+it	zulia	t͡s u l j a
+it	zungri	d͡z u n ɡ r i
+it	zurigo	d͡z u r i ɡ o
+it	čajkovskij	t͡ʃ a j k ɔ s k i
+it	černobyl'	t͡ʃ e r n ɔ b i l
+it	łodź	l ɔ d͡z
+it	šostakovič	ʃ o s t a k ɔ v i t͡ʃ
