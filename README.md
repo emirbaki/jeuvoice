@@ -84,7 +84,7 @@ Measured on Windows with an NVIDIA RTX 3050 Ti Laptop GPU (4 GB) and the release
 
 Install these:
 
-1. [Rust](https://rustup.rs/) (stable).
+1. The Rust toolchain pinned in `rust-toolchain.toml` (1.99.1). `rustup` installs it on the first `cargo` command.
 2. Visual Studio 2022 with the **Desktop development with C++** workload.
 3. The [CUDA toolkit](https://developer.nvidia.com/cuda-downloads) and [CMake](https://cmake.org/).
 4. LLVM (`libclang`), for `bindgen`.
@@ -108,11 +108,32 @@ On the first start, the app checks the free space and the graphics card, then it
 
 ### Test
 
+The plain tests, on the default members:
 ```
-scripts\cargo.cmd test --workspace
+scripts\cargo.cmd test
 ```
 
+The GPU kernel tests, through the cuda-oxide backend:
+```
+scripts\cargo.cmd oxide test -- -p jeuvoice-gpu
+scripts\cargo.cmd oxide test -- -p jeuvoice-whisper --features cuda-kernels
+```
+
+Everything, with the format and clippy gates in front of the tests:
+```
+scripts\check-all.cmd
+```
+
+`scripts\check-all.cmd` runs rustfmt, clippy (`-D warnings`) and the plain tests. When the CUDA tools are installed, it also builds the app with `cuda-kernels` and runs both GPU test suites. It prints each stage and stops at the first failure. Without the CUDA tools, it skips the GPU stages.
+
 Some tests need the real models, a GPU or a Kaggle key. They are marked `#[ignore]`, and a normal test run skips them.
+
+### Before you merge
+
+- [ ] `scripts\check-all.cmd` passes, all stages.
+- [ ] The commit is formatted and clippy-clean on the default members (the script checks both).
+- [ ] A kernel or data-layout change ran both GPU suites: `jeuvoice-gpu` and `jeuvoice-whisper --features cuda-kernels`.
+- [ ] GitHub Actions is green for the plain crates. The GPU job needs a CUDA machine and runs locally for now.
 
 The tools in `tools/reference` write the reference values that the Rust ports are compared with. They need a Python environment with OmniVoice and PyTorch. Make it once:
 
