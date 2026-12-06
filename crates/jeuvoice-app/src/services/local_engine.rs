@@ -202,7 +202,7 @@ impl Table {
         }
     }
 
-    /// Drop the oldest finished rows above the cap. A running job is never dropped.
+    /// Drop a finished row above the cap. A running job is never dropped.
     fn prune(&mut self) {
         while self.jobs.len() >= JOB_CAP {
             let Some(oldest) = self

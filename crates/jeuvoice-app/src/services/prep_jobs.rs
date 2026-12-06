@@ -32,7 +32,7 @@ struct Job {
     cancel: Arc<AtomicBool>,
 }
 
-/// Drop the oldest finished prep rows above the cap. A running job is never dropped.
+/// Drop a finished prep row above the cap. A running job is never dropped.
 fn prune(table: &mut HashMap<JobId, Job>) {
     while table.len() >= JOB_CAP {
         let Some(oldest) = table
