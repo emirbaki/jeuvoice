@@ -16,7 +16,7 @@ use crate::services::player::PlayerOwner;
 use crate::state::{App, Deps};
 use crate::view::view;
 use crate::voice::autofix::BurstFlag;
-use crate::voice::state::{PendingAction, VoiceStatus, projects_root};
+use crate::voice::state::{PendingAction, VoiceState, projects_root};
 
 /// A transcriber that hears one word per quarter second, so spans track audio length.
 struct Spanning;
@@ -152,6 +152,96 @@ impl EngineApi for Spy {
     }
     fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, crate::services::engine_api::EngineError> {
         self.inner.fetch_adapter(r, s, t)
+    }
+}
+
+/// The order of render and transcription calls across the worker threads.
+#[derive(Default)]
+struct CallLog {
+    calls: Mutex<Vec<&'static str>>,
+}
+
+impl CallLog {
+    fn push(&self, call: &'static str) {
+        self.calls.lock().unwrap().push(call);
+    }
+
+    fn calls(&self) -> Vec<&'static str> {
+        self.calls.lock().unwrap().clone()
+    }
+
+    fn clear(&self) {
+        self.calls.lock().unwrap().clear();
+    }
+
+    /// The index of the first `name` call, or the length when there is none.
+    fn first(&self, name: &str) -> usize {
+        self.calls().iter().position(|c| *c == name).unwrap_or(usize::MAX)
+    }
+
+    /// The index of the last `name` call, or 0 when there is none.
+    fn last(&self, name: &str) -> usize {
+        self.calls().iter().rposition(|c| *c == name).unwrap_or(0)
+    }
+}
+
+/// The fake engine that records each render, inpaint and unload call.
+struct Ordered {
+    inner: Arc<dyn EngineApi>,
+    log: Arc<CallLog>,
+}
+
+impl EngineApi for Ordered {
+    fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
+        self.inner.health()
+    }
+    fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.load(m, a, s, d)
+    }
+    fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
+        self.log.push("unload");
+        self.inner.unload()
+    }
+    fn render(&self, req: &RenderRequest) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.log.push("render");
+        self.inner.render(req)
+    }
+    fn inpaint(
+        &self,
+        req: &RenderRequest,
+        spec: &crate::services::engine_api::InpaintSpec,
+    ) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.log.push("inpaint");
+        self.inner.inpaint(req, spec)
+    }
+    fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
+        self.inner.job(id)
+    }
+    fn cancel(&self, id: &JobId) -> Result<(), crate::services::engine_api::EngineError> {
+        self.inner.cancel(id)
+    }
+    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, crate::services::engine_api::EngineError> {
+        self.inner.fetch_adapter(r, s, t)
+    }
+}
+
+/// The transcriber that records each call and hears a short fixed text.
+struct OrderEar {
+    log: Arc<CallLog>,
+}
+
+impl Transcriber for OrderEar {
+    fn transcribe(
+        &self,
+        _samples: &[f32],
+        opts: &TranscribeOptions,
+        _: &mut dyn FnMut(f32),
+    ) -> Result<Transcript, WhisperError> {
+        self.log.push("transcribe");
+        Ok(Transcript {
+            language: opts.language.clone(),
+            words: heard("Joel Ellie").words,
+        })
     }
 }
 
@@ -381,7 +471,7 @@ struct Rig {
             if start.elapsed() >= Duration::from_secs(60) {
                 eprintln!(
                     "TIMEOUT waiting for {what}: status={:?} notice={:?} timeline={} project={} takes={:?} sel={:?} picked={:?} splices={:?}",
-                    self.rt.state.voice.status,
+                    self.rt.state.voice.state,
                     self.rt.state.voice.notice,
                     self.rt.state.voice.timeline.is_some(),
                     self.rt.state.voice.project.is_some(),
@@ -505,7 +595,7 @@ fn a_stopped_render_is_a_message_not_a_failure() {
     rig.paste_script("Bir cümle.");
     rig.tap("voice-generate");
     rig.until("the stop message", |s| s.voice.notice.is_some());
-    assert_eq!(rig.rt.state.voice.status, VoiceStatus::Ready, "a stop is not a failure");
+    assert!(matches!(rig.rt.state.voice.state, VoiceState::Ready), "a stop is not a failure");
     assert_eq!(
         rig.rt.state.voice.notice.as_deref(),
         Some("The render stopped. The finished parts are kept.")
@@ -520,7 +610,7 @@ fn generate_builds_a_timeline_with_words() {
     rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
     let tl = rig.rt.state.voice.timeline.as_ref().unwrap();
     assert!(tl.audio.samples.len() > 24_000, "two paragraphs of audio");
-    assert_eq!(rig.rt.state.voice.status, VoiceStatus::Ready);
+    assert!(matches!(rig.rt.state.voice.state, VoiceState::Ready));
     // The project exists on disk with takes for both paragraphs.
     let dir = rig.dir().join("projects").join("Untitled");
     assert!(dir.join("project.json").exists());
@@ -529,6 +619,62 @@ fn generate_builds_a_timeline_with_words() {
     assert!(project.paragraphs.iter().all(|p| p.takes.len() == 1 && p.words.len() == 2));
     assert!(dir.join("audio").join("p00_t1.wav").exists());
     assert!(dir.join("audio").join("p01_t1.wav").exists());
+}
+
+#[test]
+fn generate_renders_every_paragraph_before_whisper_runs() {
+    let log = Arc::new(CallLog::default());
+    let engine = Arc::new(Ordered { inner: Arc::new(FakeEngineApi::new()), log: log.clone() });
+    let mut rig = Rig::with_all(engine, Arc::new(OrderEar { log: log.clone() }));
+    rig.paste_script("Birinci paragraf burada bitiyor.\n\nİkinci paragraf şimdi başlıyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    let calls = log.calls();
+    assert_eq!(calls.iter().filter(|c| **c == "transcribe").count(), 2, "{calls:?}");
+    assert!(log.last("render") < log.first("transcribe"), "every render runs before the first Whisper call: {calls:?}");
+}
+
+#[test]
+fn retakes_render_every_take_before_whisper_runs() {
+    let log = Arc::new(CallLog::default());
+    let engine = Arc::new(Ordered { inner: Arc::new(FakeEngineApi::new()), log: log.clone() });
+    let mut rig = Rig::with_all(engine, Arc::new(OrderEar { log: log.clone() }));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    let before = rig.rt.state.voice.project.as_ref().unwrap().paragraphs[0].takes.len();
+    log.clear();
+    drag_wave(&mut rig, 0.3, 0.8);
+    rig.tap("voice-retake");
+    rig.until("three takes appear", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == before + 3) && !s.voice.is_busy()
+    });
+    let calls = log.calls();
+    assert_eq!(calls.iter().filter(|c| **c == "render").count(), 3, "{calls:?}");
+    assert_eq!(calls.iter().filter(|c| **c == "transcribe").count(), 3, "{calls:?}");
+    assert!(log.last("render") < log.first("transcribe"), "every render runs before the first Whisper call: {calls:?}");
+}
+
+#[test]
+fn word_fixes_render_every_candidate_before_whisper_runs() {
+    let log = Arc::new(CallLog::default());
+    let engine = Arc::new(Ordered { inner: Arc::new(FakeEngineApi::new()), log: log.clone() });
+    let mut rig = Rig::with_all(engine, Arc::new(OrderEar { log: log.clone() }));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    log.clear();
+    rig.rt.update(|s, _| s.voice.fix_word(0));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four word takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5) && !s.voice.is_busy()
+    });
+    let calls = log.calls();
+    assert_eq!(calls.iter().filter(|c| **c == "inpaint").count(), 4, "{calls:?}");
+    assert_eq!(calls.iter().filter(|c| **c == "transcribe").count(), 4, "{calls:?}");
+    assert!(log.last("inpaint") < log.first("transcribe"), "every candidate renders before the first Whisper call: {calls:?}");
 }
 
 #[test]
@@ -648,7 +794,7 @@ fn engine_failure_shows_a_message_and_restart() {
     let mut rig = Rig::with_engine(Arc::new(FailingEngine));
     rig.paste_script("Birinci paragraf burada bitiyor.");
     rig.tap("voice-generate");
-    rig.until("the failure shows", |s| matches!(s.voice.status, VoiceStatus::Failed(_)));
+    rig.until("the failure shows", |s| matches!(s.voice.state, VoiceState::Failed(_)));
     assert!(rig.text("voice-status").contains("stopped"), "plain engine error: {}", rig.text("voice-status"));
     // The project draft survives the failure.
     assert!(rig.rt.state.voice.project.is_some());
@@ -688,7 +834,7 @@ fn snap_voice_to(name: &str, view: fn(&App, &mut rune::Cx<App>) -> rune::El) {
 
     use crate::settings::MemStore;
     use crate::state::{App, Deps};
-    use crate::voice::state::{VoiceStatus, VoiceTimeline};
+    use crate::voice::state::VoiceTimeline;
 
     fn fixture() -> App {
         let tmp = tempfile::tempdir().unwrap();
@@ -728,7 +874,7 @@ fn snap_voice_to(name: &str, view: fn(&App, &mut rune::Cx<App>) -> rune::El) {
             paragraphs: vec![],
         });
         app.voice.timeline = Some(VoiceTimeline { audio, words, language: "tr".into(), peaks, duration: 2.0 });
-        app.voice.status = VoiceStatus::Ready;
+        app.voice.state = VoiceState::Ready;
         app
     }
     let out = format!("{}/../../target/{name}.png", env!("CARGO_MANIFEST_DIR"));
@@ -778,8 +924,7 @@ fn a_queued_retake_runs_as_a_retake() {
 
     // A Retake pressed while the engine started waits as a retake.
     rig.rt.update(|s, _| {
-        s.voice.pending = Some(PendingAction::Retakes { regions: vec![(0, (0.0, 0.2))], count: 1, stretch: None });
-        s.voice.status = VoiceStatus::StartingEngine;
+        s.voice.state = VoiceState::Starting(PendingAction::Retakes { regions: vec![(0, (0.0, 0.2))], count: 1, stretch: None });
     });
     let health = crate::services::engine_api::Health {
         ok: true,
@@ -798,6 +943,105 @@ fn a_queued_retake_runs_as_a_retake() {
     let seen = spy.seen.lock().unwrap().clone();
     assert_eq!(seen.len(), before + 1, "one render job");
     assert_eq!(seen.last().unwrap().paragraphs, Some(vec![0]), "the queued action ran as a retake, not a generate");
+}
+
+#[test]
+fn is_busy_matches_the_state_enum() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Idle);
+    assert!(!rig.rt.state.voice.is_busy(), "Idle is not busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Ready);
+    assert!(!rig.rt.state.voice.is_busy(), "Ready is not busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::PickingBurst);
+    assert!(!rig.rt.state.voice.is_busy(), "the burst picker is not busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Failed("The render failed.".into()));
+    assert!(!rig.rt.state.voice.is_busy(), "a failure is not busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Starting(PendingAction::Generate));
+    assert!(rig.rt.state.voice.is_busy(), "a waiting action is busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Rendering { kind: crate::voice::state::JobKind::Retakes, progress: "Retaking…".into() });
+    assert!(rig.rt.state.voice.is_busy(), "a render is busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Autofixing { progress: "Fixing the bursts…".into() });
+    assert!(rig.rt.state.voice.is_busy(), "the burst fix is busy");
+}
+
+#[test]
+fn undo_after_a_pronunciation_edit_keeps_the_edit_undone_on_retake() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Beethoven'ın hikayesi");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| s.voice.pron_accept("Beethoven", "Betovın"));
+    rig.rt.frame(1.0 / 60.0);
+    assert_eq!(rig.rt.state.voice.pronounce.len(), 1, "the edit is in the list");
+    rig.tap("voice-undo");
+    assert!(rig.rt.state.voice.pronounce.is_empty(), "undo clears the list");
+    assert!(
+        rig.rt.state.voice.project.as_ref().is_some_and(|p| p.terms.pronounce.is_empty()),
+        "undo clears the project dictionary"
+    );
+    let before = rig.rt.state.voice.project.as_ref().unwrap().paragraphs[0].takes.len();
+    rig.tap("voice-retake");
+    rig.until("the retake lands", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() > before) && !s.voice.is_busy()
+    });
+    assert!(
+        rig.rt.state.voice.project.as_ref().is_some_and(|p| p.terms.pronounce.is_empty()),
+        "the undone edit does not come back on the next retake"
+    );
+    assert!(rig.rt.state.voice.pronounce.is_empty());
+}
+
+#[test]
+fn generate_writes_the_current_preset_and_render_settings() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    let presets = rig.dir().join("presets");
+    let mut preset = test_preset(&presets);
+    preset.name = "Yeni".into();
+    preset.guidance = 3.7;
+    preset.seed = 42;
+    jeuvoice_core::preset::save_preset(&presets, &preset, None).unwrap();
+    rig.rt.update(|s, _| {
+        s.voice.refresh_presets();
+        s.voice.preset_name = "Yeni".into();
+    });
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.is_some());
+    let dir = rig.dir().join("projects").join("Untitled");
+    let saved = jeuvoice_core::project::load(&dir).expect("the project file reads");
+    assert_eq!(saved.preset, "Yeni", "the preset name reaches project.json");
+    assert_eq!(saved.render.guidance, 3.7, "the guidance reaches project.json");
+    assert_eq!(saved.render.base_seed, 42, "the seed reaches project.json");
+}
+
+#[test]
+fn a_renamed_dictionary_entry_keeps_the_edit_not_the_first_duplicate() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.rt.update(|s, _| {
+        s.voice.pronounce = vec![("hala".into(), "birinci".into()), ("Beethoven".into(), "ikinci".into())];
+        s.voice.pron_begin_edit(1);
+        s.voice.pron_word = rune::TextEdit::new("hala");
+        s.voice.pron_save_form();
+    });
+    assert_eq!(
+        rig.rt.state.voice.pronounce,
+        vec![("hala".to_string(), "ikinci".to_string())],
+        "the edited entry survives and the other duplicate goes"
+    );
+}
+
+#[test]
+fn a_new_project_takes_the_terms_from_the_settings() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.rt.update(|s, _| {
+        s.settings.terms.en = vec!["beethoven".into()];
+        s.settings.terms.quote = vec!["the last of us".into()];
+        let terms = s.settings.terms.clone();
+        s.voice.new_project(&terms);
+    });
+    let project = rig.rt.state.voice.project.as_ref().expect("a new project");
+    assert_eq!(project.terms.en, vec!["beethoven".to_string()], "Settings.terms.en reaches New");
+    assert_eq!(project.terms.quote, vec!["the last of us".to_string()], "Settings.terms.quote reaches New");
 }
 
 #[test]
@@ -1698,7 +1942,7 @@ fn fix_all_bursts_marks_the_word_fixes_it_and_reverts_it() {
     assert_eq!(rig.text("voice-autofix-all"), "Fix bursts (1)");
     assert!(rig.rt.state.voice.burst_marks().iter().any(|&(i, m)| i == 0 && m == crate::waveform::Mark::Burst));
     rig.tap("voice-autofix-all");
-    rig.until("the picker shows the takes", |s| !s.voice.autofixing && s.voice.burst_walk.is_some());
+    rig.until("the picker shows the takes", |s| !s.voice.is_busy() && s.voice.burst_walk.is_some());
     let stats = rig.rt.state.voice.autofix_stats.clone().expect("stats");
     assert_eq!((stats.words, stats.candidates), (1, 3), "{stats:?}");
     let (n, count, pick) = rig.rt.state.voice.burst_heading().expect("a picker word");
@@ -1723,6 +1967,30 @@ fn fix_all_bursts_marks_the_word_fixes_it_and_reverts_it() {
     let project = rig.rt.state.voice.project.as_ref().expect("a project");
     assert_eq!(project.paragraphs[0].base_take, 0, "revert puts the old take back");
     assert!(rig.rt.state.voice.autofix_changes.is_empty());
+}
+
+#[test]
+fn autofix_renders_every_candidate_before_whisper_runs() {
+    let log = Arc::new(CallLog::default());
+    let engine = Arc::new(Ordered { inner: Arc::new(CleanInpaint::new()), log: log.clone() });
+    let mut rig = Rig::with_all(engine, Arc::new(OrderEar { log: log.clone() }));
+    rig.paste_script("bir iki");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| {
+        s.voice.bursts = vec![BurstFlag { index: 0, para: 0, local: 0, word: "Joel".into(), prob: 0.9 }];
+    });
+    log.clear();
+    rig.tap("voice-autofix-all");
+    rig.until("the picker shows the takes", |s| !s.voice.is_busy() && s.voice.burst_walk.is_some());
+    let calls = log.calls();
+    assert_eq!(calls.iter().filter(|c| **c == "inpaint").count(), 3, "{calls:?}");
+    assert_eq!(calls.iter().filter(|c| **c == "transcribe").count(), 3, "{calls:?}");
+    assert!(log.last("inpaint") < log.first("transcribe"), "every candidate renders before the first Whisper call: {calls:?}");
+    assert!(
+        log.first("unload") > log.last("inpaint") && log.first("unload") < log.first("transcribe"),
+        "phase 2 frees the voice before Whisper runs: {calls:?}"
+    );
 }
 
 #[test]

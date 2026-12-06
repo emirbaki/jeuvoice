@@ -534,10 +534,10 @@ fn run_listen(
         out_dir: out_dir.to_path_buf(),
     };
     let job = api.render(&req).map_err(|e| e.to_string())?;
-    match crate::voice::state::wait_job(api, &job, Duration::from_secs(600)) {
-        crate::voice::state::JobEnd::Done => {}
-        crate::voice::state::JobEnd::Cancelled => return Ok(ListenOutcome::Stopped),
-        crate::voice::state::JobEnd::Failed => {
+    match crate::services::jobs::wait_job(api, &job, Duration::from_secs(600)) {
+        crate::services::jobs::JobEnd::Done => {}
+        crate::services::jobs::JobEnd::Cancelled => return Ok(ListenOutcome::Stopped),
+        crate::services::jobs::JobEnd::Failed => {
             return Err(tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
         }
     }

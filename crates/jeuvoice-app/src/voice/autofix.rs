@@ -18,11 +18,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use jeuvoice_core::audio::{self, Audio};
 use jeuvoice_core::burst::{BurstDetector, MEL_BAND0_MAX, TakeFeatures, WordScore, keep_band};
-use jeuvoice_core::project::{Project, Take, TakePart};
+use jeuvoice_core::project::{Project, Take};
 use jeuvoice_core::transcript::Word;
 use jeuvoice_omnivoice::inpaint::{CONTEXT_S, PAD_S, TimedWord, context_window, pick_span, take_frames};
 use jeuvoice_omnivoice::join::join_parts;
@@ -31,7 +31,7 @@ use jeuvoice_whisper::{TranscribeOptions, Transcriber};
 use serde::Serialize;
 
 use crate::services::engine_api::{EngineApi, JobId};
-use crate::voice::state::{JobEnd, read_part, resolved_adapter, wait_job, write_wav_16};
+use crate::voice::state::read_part;
 use crate::voice::take_parts::{self, NewPart, TakeParts};
 
 const RATE: u32 = 24_000;
@@ -277,24 +277,23 @@ pub fn run(
         });
     }
     say(AutofixEvent::Progress(crate::i18n::tr!("Preparing the voice model…", "Ses modeli hazırlanıyor…").into()));
-    if let Err(e) = crate::services::clone_prompt::release() {
+    let builder = crate::voice::pipeline::TakeBuilder::new(
+        api.clone(),
+        transcriber.clone(),
+        preset,
+        ref_audio,
+        ref_prompt,
+        language.clone(),
+        use_gpu,
+        projects_dir.clone(),
+    );
+    let progress = |m: &str| say(AutofixEvent::Progress(m.to_string()));
+    if let Err(e) = builder.prepare(&settings, store.as_ref(), &progress) {
         return fail(e);
-    }
-    let adapter_dir = match resolved_adapter(&api, &preset, &settings, store.as_ref()) {
-        Ok(dir) => dir,
-        Err(e) => return fail(e),
-    };
-    say(AutofixEvent::Progress(crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into()));
-    let load = match api.load(&preset.model.base, adapter_dir.as_deref(), preset.adapter_strength(), "auto") {
-        Ok(job) => job,
-        Err(e) => return fail(e.to_string()),
-    };
-    if wait_job(&api, &load, Duration::from_secs(600)) != JobEnd::Done {
-        return fail(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
     }
     let loop_started = Instant::now();
 
-    let audio_dir = projects_dir.join(&project.name).join("audio");
+    let audio_dir = builder.audio_dir(&project);
     let work_dir = audio_dir.join(".autofix");
     let _ = std::fs::remove_dir_all(&work_dir);
     if std::fs::create_dir_all(&work_dir).is_err() {
@@ -354,7 +353,10 @@ pub fn run(
                 break;
             }
             let base = project.render.base_seed + 2000 * (work.take_id as u64 + 1) + seed;
-            let req = render_request(&project, &preset, &ref_audio, &ref_prompt, &audio_dir, target.para, base);
+            let req = match builder.render_request(&project, Some(vec![target.para]), base, project.render.guidance) {
+                Ok(req) => req,
+                Err(e) => return fail(e),
+            };
             let spec = crate::services::engine_api::InpaintSpec {
                 take_wav: work.take.clone(),
                 tokens_file: plan.tokens.clone(),
@@ -367,19 +369,13 @@ pub fn run(
                 window: plan.window,
                 part_samples: plan.part_samples.clone(),
             };
-            let job = match api.inpaint(&req, &spec) {
-                Ok(job) => job,
-                Err(e) => return fail(e.to_string()),
-            };
-            say(AutofixEvent::Job(job.clone()));
-            match wait_job(&api, &job, Duration::from_secs(1800)) {
-                JobEnd::Done => {}
-                JobEnd::Cancelled => {
+            let result = match builder.inpaint(&req, &spec, &|job| say(AutofixEvent::Job(job.clone()))) {
+                Ok(r) => r,
+                Err(crate::voice::pipeline::Stop::Cancelled) => {
                     cancelled = true;
                     break;
                 }
-                JobEnd::Failed => {
-                    let why = api.job(&job).ok().and_then(|s| s.error).unwrap_or_default();
+                Err(crate::voice::pipeline::Stop::Failed(why)) => {
                     let message = if why.is_empty() {
                         crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").to_string()
                     } else {
@@ -387,10 +383,6 @@ pub fn run(
                     };
                     return fail(message);
                 }
-            }
-            let result = match api.job(&job).ok().and_then(|s| s.render_result()) {
-                Some(r) => r,
-                None => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
             };
             let Some(part) = result.parts.iter().find(|p| p.paragraph == target.para) else { continue };
             let Some(part_samples) = read_part(&part.file) else { continue };
@@ -497,7 +489,7 @@ pub fn run(
                 lowest = lowest.min(band0);
                 if pick {
                     let words = candidate_words(work, cand, planned_word.local, (start, end), heard_word.is_some());
-                    if let Some(id) = save_pick_take(&mut project, &audio_dir, work, cand, words, pause) {
+                    if let Some(id) = save_pick_take(&builder, &mut project, &audio_dir, work, cand, words, pause) {
                         candidates.push(PickCandidate { take: id, prob: new_p, band0, seed: cand.seed, features });
                     }
                     continue;
@@ -552,7 +544,7 @@ pub fn run(
         }
         for (para, chosen_words) in by_para {
             let Some(work) = works.get(&para) else { continue };
-            if let Some(changes) = apply_group(&mut project, &audio_dir, work, chosen_words, &transcriber, &language, use_gpu, pause) {
+            if let Some(changes) = apply_group(&builder, &mut project, &audio_dir, work, chosen_words, pause) {
                 stats.kept += changes.len();
                 all_changes.extend(changes);
             }
@@ -597,6 +589,7 @@ fn candidate_words(work: &Work, cand: &Candidate, local: usize, heard: (f64, f64
 
 /// Keep one candidate take under a new id, scored or not. The paragraph's active take stays.
 fn save_pick_take(
+    builder: &crate::voice::pipeline::TakeBuilder,
     project: &mut Project,
     audio_dir: &Path,
     work: &Work,
@@ -604,7 +597,6 @@ fn save_pick_take(
     words: Vec<Word>,
     pause: f64,
 ) -> Option<u32> {
-    let para_no = project.paragraphs.iter().position(|p| p.index == work.para)?;
     let take_id = project.paragraphs.iter().flat_map(|p| p.takes.iter().map(|t| t.id)).max().unwrap_or(0) + 1;
     let (waves, tokens, texts) = match cand.at {
         Some(at) if at < work.part_waves.len() => {
@@ -628,11 +620,6 @@ fn save_pick_take(
             vec![(cand.part_index, cand.part_text.clone(), cand.part_language.clone())],
         ),
     };
-    let file = format!("p{:02}_t{take_id}.wav", work.para);
-    let items: Vec<(usize, Vec<f32>)> = waves.iter().cloned().map(|w| (0, w)).collect();
-    let samples = join_parts(&items, pause as f32, pause as f32, RATE);
-    let path = audio_dir.join(&file);
-    write_wav_16(&path, &Audio { samples, rate: RATE }).ok()?;
     let drafts: Vec<NewPart<'_>> = waves
         .iter()
         .enumerate()
@@ -641,24 +628,15 @@ fn save_pick_take(
             NewPart { index, text, language, samples: wave, tokens: tokens.get(i).cloned().flatten() }
         })
         .collect();
-    let kept = take_parts::save_take(&path, &drafts, pause, RATE).ok()?;
+    let built = builder.build(audio_dir, work.para, take_id, &drafts, pause).ok()?;
+    let para_no = project.paragraphs.iter().position(|p| p.index == work.para)?;
     let para = &mut project.paragraphs[para_no];
     para.takes.push(Take {
         id: take_id,
         seed: project.render.base_seed,
         guidance: project.render.guidance,
-        parts: kept
-            .parts
-            .iter()
-            .map(|span| TakePart {
-                index: span.index,
-                file: take_parts::tokens_path(&path, span).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
-                language: span.language.clone(),
-                text: span.text.clone(),
-                audio_s: span.samples as f32 / RATE as f32,
-            })
-            .collect(),
-        file,
+        parts: crate::voice::pipeline::saved_parts_of(&built.path, &built.manifest),
+        file: built.file,
         words,
     });
     Some(take_id)
@@ -849,33 +827,6 @@ fn plan_for(_detector: &BurstDetector, work: &Work, local: usize) -> Result<Plan
     })
 }
 
-fn render_request(
-    project: &Project,
-    preset: &jeuvoice_core::preset::Preset,
-    ref_audio: &Option<String>,
-    ref_prompt: &Option<String>,
-    audio_dir: &Path,
-    para: usize,
-    base_seed: u64,
-) -> crate::services::engine_api::RenderRequest {
-    let mut wire: crate::services::engine_api::Preset =
-        serde_json::from_value(jeuvoice_core::preset::to_engine_json(preset, None, None)).unwrap_or_default();
-    wire.guidance = project.render.guidance;
-    wire.tr_rule = project.render.tr_rule;
-    wire.ref_audio = ref_audio.clone();
-    wire.ref_prompt = ref_prompt.clone();
-    wire.ref_text = preset.ref_text.clone();
-    crate::services::engine_api::RenderRequest {
-        script: project.script.clone(),
-        paragraphs: Some(vec![para]),
-        preset: wire,
-        terms: project.terms.clone(),
-        base_seed,
-        part_overrides: Default::default(),
-        out_dir: audio_dir.join(".parts"),
-    }
-}
-
 /// The candidate take audio: the paragraph with its part replaced.
 fn candidate_audio(work: &Work, plan: &Plan, cand: &Candidate) -> Audio {
     match plan.at {
@@ -937,15 +888,12 @@ fn find_heard(words: &[Word], target: &str, offset: f64) -> Option<(f64, f64)> {
 
 /// Apply the kept words of one paragraph: rebuild the take once, transcribe it once, and
 /// remember each change.
-#[allow(clippy::too_many_arguments)]
 fn apply_group(
+    builder: &crate::voice::pipeline::TakeBuilder,
     project: &mut Project,
     audio_dir: &Path,
     work: &Work,
     chosen: Vec<Chosen>,
-    transcriber: &Arc<dyn Transcriber>,
-    language: &str,
-    use_gpu: bool,
     pause: f64,
 ) -> Option<Vec<BurstChange>> {
     let first = chosen.first()?;
@@ -988,11 +936,6 @@ fn apply_group(
         }
     }
     let take_id = project.paragraphs.iter().flat_map(|p| p.takes.iter().map(|t| t.id)).max().unwrap_or(0) + 1;
-    let file = format!("p{:02}_t{take_id}.wav", project.paragraphs[para_no].index);
-    let items: Vec<(usize, Vec<f32>)> = waves.iter().cloned().map(|w| (0, w)).collect();
-    let samples = join_parts(&items, pause as f32, pause as f32, RATE);
-    let path = audio_dir.join(&file);
-    write_wav_16(&path, &Audio { samples: samples.clone(), rate: RATE }).ok()?;
     let drafts: Vec<NewPart<'_>> = waves
         .iter()
         .enumerate()
@@ -1001,11 +944,15 @@ fn apply_group(
             NewPart { index, text, language, samples: wave, tokens: tokens.get(i).cloned().flatten() }
         })
         .collect();
-    let kept = take_parts::save_take(&path, &drafts, pause, RATE).ok()?;
+    let built = builder.build(audio_dir, project.paragraphs[para_no].index, take_id, &drafts, pause).ok()?;
     // One Whisper pass on the changed paragraph for the new word times.
-    let samples16 = audio::to_whisper(&Audio { samples, rate: RATE });
-    let opts = TranscribeOptions { language: language.into(), use_gpu };
-    let words = transcriber.transcribe(&samples16, &opts, &mut |_| {}).map(|t| t.words).unwrap_or_else(|_| work.words.clone());
+    let samples16 = audio::to_whisper(&Audio { samples: built.samples.clone(), rate: RATE });
+    let opts = TranscribeOptions { language: builder.language.clone(), use_gpu: builder.use_gpu };
+    let words = builder
+        .transcriber
+        .transcribe(&samples16, &opts, &mut |_| {})
+        .map(|t| t.words)
+        .unwrap_or_else(|_| work.words.clone());
     let mut changes = Vec::new();
     for c in &word_meta {
         let key = norm(&c.word);
@@ -1041,18 +988,8 @@ fn apply_group(
         id: take_id,
         seed: project.render.base_seed,
         guidance: project.render.guidance,
-        parts: kept
-            .parts
-            .iter()
-            .map(|span| TakePart {
-                index: span.index,
-                file: take_parts::tokens_path(&path, span).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
-                language: span.language.clone(),
-                text: span.text.clone(),
-                audio_s: span.samples as f32 / RATE as f32,
-            })
-            .collect(),
-        file,
+        parts: crate::voice::pipeline::saved_parts_of(&built.path, &built.manifest),
+        file: built.file,
         words: words.clone(),
     });
     para.base_take = para.takes.len() - 1;
@@ -1291,6 +1228,12 @@ fn prune_picks(dir: &Path, cap: u64, keep: &[PathBuf]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    use jeuvoice_core::project::TakePart;
+
+    use crate::services::jobs::{JobEnd, wait_job};
+    use crate::voice::state::write_wav_16;
 
     fn word(text: &str, start: f64, end: f64) -> Word {
         Word { text: text.into(), start, end, prob: 1.0 }

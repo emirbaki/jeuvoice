@@ -8,6 +8,7 @@ pub mod clone_prompt;
 pub mod engine;
 pub mod engine_api;
 pub mod gpu;
+pub mod jobs;
 #[cfg(feature = "cuda-kernels")]
 pub mod local_engine;
 pub mod mem;
