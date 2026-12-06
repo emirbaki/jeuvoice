@@ -17,9 +17,11 @@ use crate::audio_weights::AudioWeights;
 use crate::config::OmniVoiceConfig;
 use crate::decode::{Inpaint, Params, Tokens, decode, decode_inpaint};
 use crate::duration::{TrLength, estimate_frames_for};
+#[cfg(test)]
 use crate::parts::{Part, seed_for};
 use crate::prompt_file::ClonePrompt;
 use crate::text::{Bpe, build_layout};
+#[cfg(test)]
 use crate::token_file;
 use crate::weights::OmniVoiceWeights;
 
@@ -463,40 +465,11 @@ pub struct ScriptSettings {
     pub tr: TrLength,
 }
 
-/// Render every part, write `part_<index>.wav` and `part_<index>.tokens`, and stop when
-/// `cancel` is set.
-///
-/// The part file naming and the payload match the engine's `jobs.py`, so the app's take code
-/// reads either one. A cancel returns the parts finished so far, as the engine does.
-#[allow(clippy::too_many_arguments)]
-pub fn render_script(
-    voice: &Voice,
-    parts: &[Part],
-    prompt: Option<&ClonePrompt>,
-    settings: &ScriptSettings,
-    out_dir: &Path,
-    cancel: &AtomicBool,
-    progress: &mut dyn FnMut(usize, usize),
-) -> Result<Vec<RenderedPart>> {
-    let has_prompt = prompt.is_some();
-    render_parts_with(parts, settings, has_prompt, out_dir, cancel, progress, |part, seed| {
-        let req = PartRequest {
-            text: &part.text,
-            language: Some(&part.language),
-            instruct: settings.instruct.as_deref(),
-            prompt,
-            params: Params { seed, ..settings.params },
-            speed: settings.speed,
-            tr: settings.tr,
-        };
-        voice.render_with_tokens(&req, &mut |_, _| {}, Some(cancel))
-    })
-}
-
 /// The part loop on its own, with the render as a closure, so it can be tested without a model.
 ///
 /// The closure returns the wave and, when the render kept them, the part tokens. The loop
 /// writes `part_<index>.tokens` next to the WAV.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub fn render_parts_with(
     parts: &[Part],
