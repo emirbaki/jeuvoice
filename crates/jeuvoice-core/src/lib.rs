@@ -2,6 +2,7 @@
 pub mod audio;
 pub mod burst;
 pub mod kaggle_bundle;
+pub mod loudness;
 pub mod model_download;
 pub mod peaks;
 pub mod preset;
@@ -17,3 +18,4 @@ pub mod train;
 pub mod train_prep;
 pub mod transcript;
 pub mod turkish;
+pub mod video_export;

@@ -49,7 +49,7 @@ impl VoiceTab {
                     // A failed preload is only a log line: the first render loads again and
                     // shows its own error.
                     if let Preload::Failed(why) = &state {
-                        eprintln!("the background voice load failed: {why}");
+                        log::error!("the background voice load failed: {why}");
                     }
                     self.preload = state;
                 }

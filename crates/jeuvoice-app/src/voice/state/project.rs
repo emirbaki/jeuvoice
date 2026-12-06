@@ -169,58 +169,101 @@ impl VoiceTab {
         self.timeline.as_ref().map(|t| Transcript { language: t.language.clone(), words: t.words.clone() })
     }
 
-    /// Ask where to save the timeline as a 24 kHz 16-bit WAV.
-    pub fn export_wav(&mut self, tx: &mut Tx) {
+    /// Ask where to save the timeline as audio: WAV or MP3, with the chosen loudness.
+    pub fn export_audio(&mut self, tx: &mut Tx) {
         let Some(project) = self.project.clone() else { return };
         let dir = self.deps.projects_dir.join(&project.name);
+        let format = self.export_format;
+        let (title, filter) = match format {
+            crate::settings::ExportFormat::Wav => {
+                (crate::i18n::tr!("Export WAV", "WAV dışa aktar"), crate::i18n::tr!("WAV audio", "WAV ses"))
+            }
+            crate::settings::ExportFormat::Mp3 => {
+                (crate::i18n::tr!("Export MP3", "MP3 dışa aktar"), crate::i18n::tr!("MP3 audio", "MP3 ses"))
+            }
+        };
         let options = FileDialogOptions {
-            title: crate::i18n::tr!("Export WAV", "WAV dışa aktar").into(),
+            title: title.into(),
             directory: Some(dir),
-            file_name: Some(format!("{}.wav", project.name)),
+            file_name: Some(format!("{}.{}", project.name, format.ext())),
             ..Default::default()
         }
-        .filter(crate::i18n::tr!("WAV audio", "WAV ses"), &["wav"]);
+        .filter(filter, &[format.ext()]);
         tx.save_file(options, move |s: &mut crate::state::App, result, _tx| match result {
-            Ok(Some(to)) => s.voice.write_wav(to),
+            Ok(Some(to)) => s.voice.write_audio(to),
             Ok(None) => {}
             Err(e) => s.voice.notice = Some(crate::i18n::trf!("The Save window could not open: {e}", "Kaydet penceresi açılamadı: {e}")),
         });
     }
 
-    fn write_wav(&mut self, to: PathBuf) {
+    fn write_audio(&mut self, to: PathBuf) {
         let Some(t) = &self.timeline else { return };
-        let (audio, name) = (t.audio.clone(), to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
+        let audio = t.audio.clone();
+        let transcript = self.transcript();
+        let script = self.project.as_ref().map(|p| p.script.clone()).unwrap_or_default();
+        let (format, loudness, subtitles) = (self.export_format, self.export_loudness.target_lufs(), self.export_subtitles);
+        let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let srt_path = to.with_extension("srt");
         let (events_tx, wake) = (self.events_tx.clone(), self.waker.clone());
         std::thread::spawn(move || {
-            let _ = events_tx.send(VoiceEvent::Notice(match write_wav_16(&to, &audio) {
-                Ok(()) => crate::i18n::trf!("Saved {name}.", "{name} kaydedildi."),
+            // The normalization and the MP3 encoder read the copy, never the take or the project.
+            let exported = match loudness {
+                Some(target) => jeuvoice_core::loudness::normalize(&audio, target, jeuvoice_core::loudness::TRUE_PEAK_DBTP),
+                None => audio,
+            };
+            let saved = match format {
+                crate::settings::ExportFormat::Wav => jeuvoice_core::audio::write_wav_16(&to, &exported).map_err(|e| e.to_string()),
+                crate::settings::ExportFormat::Mp3 => crate::export::write_mp3(&to, &exported),
+            };
+            let message = match saved {
                 Err(e) => crate::i18n::trf!("{name} could not be saved: {e}", "{name} kaydedilemedi: {e}"),
-            }));
+                Ok(()) if subtitles => match transcript {
+                    Some(t) => match std::fs::write(&srt_path, to_srt_scripted(&t, &script)) {
+                        Ok(()) => {
+                            let srt = srt_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                            crate::i18n::trf!("Saved {name} and {srt}.", "{name} ve {srt} kaydedildi.")
+                        }
+                        Err(e) => crate::i18n::trf!(
+                            "Saved {name}. The subtitles could not be saved: {e}",
+                            "{name} kaydedildi. Altyazı kaydedilemedi: {e}"
+                        ),
+                    },
+                    None => crate::i18n::trf!("Saved {name}.", "{name} kaydedildi."),
+                },
+                Ok(()) => crate::i18n::trf!("Saved {name}.", "{name} kaydedildi."),
+            };
+            let _ = events_tx.send(VoiceEvent::Notice(message));
             wake();
         });
     }
 
-    /// Ask where to save the timeline words as SRT.
-    pub fn export_srt(&mut self, tx: &mut Tx) {
+    /// Ask where to save the timeline words as subtitles. `vtt` picks VTT, else SRT.
+    pub fn export_subtitles(&mut self, tx: &mut Tx, vtt: bool) {
         let Some(project) = self.project.clone() else { return };
         let dir = self.deps.projects_dir.join(&project.name);
+        let (ext, title, filter) = if vtt {
+            ("vtt", crate::i18n::tr!("Export VTT", "VTT dışa aktar"), crate::i18n::tr!("VTT subtitles", "VTT altyazı"))
+        } else {
+            ("srt", crate::i18n::tr!("Export SRT", "SRT dışa aktar"), crate::i18n::tr!("SRT subtitles", "SRT altyazı"))
+        };
         let options = FileDialogOptions {
-            title: crate::i18n::tr!("Export SRT", "SRT dışa aktar").into(),
+            title: title.into(),
             directory: Some(dir),
-            file_name: Some(format!("{}.srt", project.name)),
+            file_name: Some(format!("{}.{ext}", project.name)),
             ..Default::default()
         }
-        .filter(crate::i18n::tr!("SRT subtitles", "SRT altyazı"), &["srt"]);
+        .filter(filter, &[ext]);
         tx.save_file(options, move |s: &mut crate::state::App, result, _tx| match result {
-            Ok(Some(to)) => s.voice.write_srt(to),
+            Ok(Some(to)) => s.voice.write_subtitles(to, vtt),
             Ok(None) => {}
             Err(e) => s.voice.notice = Some(crate::i18n::trf!("The Save window could not open: {e}", "Kaydet penceresi açılamadı: {e}")),
         });
     }
 
-    fn write_srt(&mut self, to: PathBuf) {
+    fn write_subtitles(&mut self, to: PathBuf, vtt: bool) {
         let Some(t) = self.transcript() else { return };
-        let text = to_srt(&t);
+        let script = self.project.as_ref().map(|p| p.script.clone()).unwrap_or_default();
+        let text = if vtt { to_vtt_scripted(&t, &script) } else { to_srt_scripted(&t, &script) };
         let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let (events_tx, wake) = (self.events_tx.clone(), self.waker.clone());
         std::thread::spawn(move || {
@@ -228,6 +271,45 @@ impl VoiceTab {
                 Ok(()) => crate::i18n::trf!("Saved {name}.", "{name} kaydedildi."),
                 Err(e) => crate::i18n::trf!("{name} could not be saved: {e}", "{name} kaydedilemedi: {e}"),
             }));
+            wake();
+        });
+    }
+
+    /// Ask where to put one WAV per paragraph. The files go next to the chosen path.
+    pub fn export_paragraphs(&mut self, tx: &mut Tx) {
+        let Some(project) = self.project.clone() else { return };
+        let dir = self.deps.projects_dir.join(&project.name);
+        let options = FileDialogOptions {
+            title: crate::i18n::tr!("Export paragraphs", "Paragrafları dışa aktar").into(),
+            directory: Some(dir),
+            file_name: Some(format!("{}_p01.wav", project.name)),
+            ..Default::default()
+        }
+        .filter(crate::i18n::tr!("WAV audio", "WAV ses"), &["wav"]);
+        tx.save_file(options, move |s: &mut crate::state::App, result, _tx| match result {
+            Ok(Some(to)) => s.voice.write_paragraphs(to),
+            Ok(None) => {}
+            Err(e) => s.voice.notice = Some(crate::i18n::trf!("The Save window could not open: {e}", "Kaydet penceresi açılamadı: {e}")),
+        });
+    }
+
+    fn write_paragraphs(&mut self, to: PathBuf) {
+        let Some(project) = self.project.clone() else { return };
+        let out_dir = to.parent().map(Path::to_path_buf).unwrap_or_else(|| self.deps.projects_dir.clone());
+        let audio_dir = self.deps.projects_dir.join(&project.name).join(TAKE_PREFIX);
+        let prefix = project.name.clone();
+        let target = self.export_loudness.target_lufs();
+        let (events_tx, wake) = (self.events_tx.clone(), self.waker.clone());
+        std::thread::spawn(move || {
+            let load = |file: &str| audio::decode(&audio_dir.join(file)).unwrap_or(Audio { samples: vec![], rate: 24_000 });
+            let message = match jeuvoice_core::video_export::write_paragraph_wavs(&project, &load, &out_dir, &prefix, target) {
+                Ok(files) => {
+                    let n = files.len();
+                    crate::i18n::trf!("Saved {n} paragraph files.", "{n} paragraf dosyası kaydedildi.")
+                }
+                Err(e) => crate::i18n::trf!("The paragraph files could not be saved: {e}", "Paragraf dosyaları kaydedilemedi: {e}"),
+            };
+            let _ = events_tx.send(VoiceEvent::Notice(message));
             wake();
         });
     }

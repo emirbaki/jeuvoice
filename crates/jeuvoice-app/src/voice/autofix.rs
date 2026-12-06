@@ -1039,7 +1039,7 @@ struct PickWord {
 /// `<root>/burst_picks/`. A failure is a log line, never a dialog: the pick already happened.
 pub fn log_pick(root: &Path, project: &Project, projects_dir: &Path, pick: &BurstPick, chosen: PickChoice) {
     if let Err(e) = log_pick_to(root, project, projects_dir, pick, chosen) {
-        eprintln!("the burst pick log line is not written: {e}");
+        log::warn!("the burst pick log line is not written: {e}");
     }
 }
 

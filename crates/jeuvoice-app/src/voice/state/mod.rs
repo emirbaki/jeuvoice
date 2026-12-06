@@ -24,8 +24,8 @@ use jeuvoice_core::peaks::{PEAKS_PER_SECOND, Peaks, peaks};
 use jeuvoice_core::preset::{AdapterRef, Preset, list_presets};
 use jeuvoice_core::project::{History, Paragraph, Project, RenderSettings, SaveWorker, Take};
 use jeuvoice_core::script_diff::{DiffOp, script_diff, script_word_for};
-use jeuvoice_core::splice::{plan_splice, timeline};
-use jeuvoice_core::subtitles::to_srt;
+use jeuvoice_core::splice::{plan_splice, timeline, timeline_words};
+use jeuvoice_core::subtitles::{to_srt_scripted, to_vtt_scripted};
 use jeuvoice_core::transcript::{Transcript, Word, word_stretch};
 use jeuvoice_omnivoice::inpaint::{CONTEXT_S, PAD_S, TimedWord, context_window, pick_span, take_frames};
 use jeuvoice_omnivoice::token_file;
@@ -36,7 +36,7 @@ use crate::services::engine::EngineService;
 use crate::services::jobs::{JobEnd, wait_job};
 use crate::services::models::{ResolveCtx, resolve_adapter};
 use crate::services::player::{PlayerOwner, SharedPlayer};
-use crate::settings::{Settings, TokenStore, default_terms};
+use crate::settings::{ExportFormat, ExportLoudness, Settings, TokenStore, default_terms};
 use crate::voice::autofix::{self, AutofixEvent, AutofixStats, BurstChange, BurstFlag, Target};
 use crate::voice::pipeline::{self, Source, Stop, TakeBuilder};
 use crate::voice::take_parts::{self, NewPart, TakeParts};
@@ -369,6 +369,14 @@ pub struct VoiceTab {
     /// The times of the last render: the audio length, the render time and the model load.
     pub render_stats: Option<RenderStats>,
     pub notice: Option<String>,
+    /// Whether the export options panel shows.
+    pub export_open: bool,
+    /// The audio format of the video export.
+    pub export_format: ExportFormat,
+    /// The loudness normalization of the video export.
+    pub export_loudness: ExportLoudness,
+    /// Write an SRT next to the exported audio.
+    pub export_subtitles: bool,
     pub timeline: Option<VoiceTimeline>,
     pub diff: Vec<DiffOp>,
     pub view: WaveView,
@@ -464,6 +472,10 @@ impl VoiceTab {
             state: VoiceState::Idle,
             render_stats: None,
             notice: None,
+            export_open: false,
+            export_format: ExportFormat::default(),
+            export_loudness: ExportLoudness::default(),
+            export_subtitles: true,
             timeline: None,
             diff: Vec::new(),
             view: WaveView { start: 0.0, span: 1.0, selection: None, playhead: 0.0 },
@@ -690,17 +702,6 @@ fn para_word_at(project: &Project, mut i: usize) -> Option<(usize, usize)> {
     None
 }
 
-/// Timeline words of a project with paragraph `starts` (seconds), like [`timeline`].
-fn timeline_words(project: &Project, starts: &[(usize, f64)]) -> Vec<Word> {
-    let mut words = Vec::new();
-    for (para, &(_, start)) in project.paragraphs.iter().zip(starts.iter()) {
-        for w in &para.words {
-            words.push(Word { text: w.text.clone(), start: start + w.start, end: start + w.end, prob: w.prob });
-        }
-    }
-    words
-}
-
 fn split_list(s: &str) -> Vec<String> {
     s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
@@ -749,13 +750,7 @@ pub(crate) fn read_part(path: &str) -> Option<Vec<f32>> {
 }
 
 pub(crate) fn write_wav_16(path: &Path, audio: &Audio) -> std::io::Result<()> {
-    let spec = hound::WavSpec { channels: 1, sample_rate: audio.rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
-    let mut w = hound::WavWriter::create(path, spec).map_err(std::io::Error::other)?;
-    for s in &audio.samples {
-        w.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).map_err(std::io::Error::other)?;
-    }
-    w.finalize().map_err(std::io::Error::other)?;
-    Ok(())
+    jeuvoice_core::audio::write_wav_16(path, audio)
 }
 
 #[cfg(test)]

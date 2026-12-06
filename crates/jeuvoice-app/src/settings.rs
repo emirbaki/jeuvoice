@@ -70,6 +70,64 @@ impl TokenStore for MemStore {
     }
 }
 
+/// The audio format of the video export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportFormat {
+    #[default]
+    Wav,
+    Mp3,
+}
+
+impl ExportFormat {
+    pub fn code(self) -> &'static str {
+        match self {
+            ExportFormat::Wav => "wav",
+            ExportFormat::Mp3 => "mp3",
+        }
+    }
+
+    pub fn ext(self) -> &'static str {
+        self.code()
+    }
+}
+
+/// The loudness normalization of the video export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportLoudness {
+    Off,
+    #[default]
+    Minus16,
+    Minus14,
+}
+
+impl ExportLoudness {
+    /// The target in LUFS, or `None` when the export keeps its level.
+    pub fn target_lufs(self) -> Option<f64> {
+        match self {
+            ExportLoudness::Off => None,
+            ExportLoudness::Minus16 => Some(jeuvoice_core::loudness::DEFAULT_LUFS),
+            ExportLoudness::Minus14 => Some(jeuvoice_core::loudness::LOUD_LUFS),
+        }
+    }
+}
+
+/// The last export choices, saved with the settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExportPrefs {
+    pub format: ExportFormat,
+    pub loudness: ExportLoudness,
+    pub subtitles: bool,
+}
+
+impl Default for ExportPrefs {
+    fn default() -> Self {
+        Self { format: ExportFormat::Wav, loudness: ExportLoudness::Minus16, subtitles: true }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -100,6 +158,9 @@ pub struct Settings {
     /// The playback volume, 0 to 100 percent. Saved with the settings.
     #[serde(default = "full_volume")]
     pub volume: u8,
+    /// The last video export choices.
+    #[serde(default)]
+    pub export: ExportPrefs,
 }
 
 fn picks_on() -> bool {
@@ -132,6 +193,7 @@ impl Default for Settings {
             voice_auto_fix: false,
             burst_save_picks: true,
             volume: 100,
+            export: ExportPrefs::default(),
         }
     }
 }
@@ -192,6 +254,7 @@ mod tests {
             voice_auto_fix: false,
             burst_save_picks: true,
             volume: 42,
+            export: ExportPrefs { format: ExportFormat::Mp3, loudness: ExportLoudness::Minus14, subtitles: false },
         };
         s.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), s);
@@ -220,6 +283,7 @@ mod tests {
                 voice_auto_fix: false,
                 burst_save_picks: true,
                 volume: 100,
+                export: ExportPrefs::default(),
             }
         );
     }
@@ -242,6 +306,7 @@ mod tests {
                 voice_auto_fix: false,
                 burst_save_picks: true,
                 volume: 100,
+                export: ExportPrefs::default(),
             }
         );
     }
