@@ -5,7 +5,9 @@
 - Branch: `emirbaki/logs-export`
 - Worktree: `C:\Users\emir-\orca\workspaces\jeuvoice\logs-export`
 - Base: `main` at `12cd342`
-- Code commit: `cab5214` (`Add the log file, the report button and video export options`)
+- Code commits:
+  - `cab5214` (`Add the log file, the report button and video export options`)
+  - `e75941b` (`Send the core and voice eprintln lines through the log`)
 
 ## What was added
 
@@ -15,7 +17,7 @@
 - Each line has the UTC time, the level, the module and the text, for example:
   `2026-12-06 19:13:22.144 INFO  jeuvoice_app::logging: JeuVoice 0.0.1`
 - The file rotates at 5 MB and the app keeps three files: `jeuvoice.log`, `jeuvoice.log.1`, `jeuvoice.log.2`.
-- The old production `eprintln!` calls now use the `log` macros, so they reach the file and stderr. The debug build still shows them on the console.
+- The old production `eprintln!` calls now use the `log` macros, so they reach the file and stderr. This covers the app crate, the burst detector in `jeuvoice-core` and the weight cache in `jeuvoice-omnivoice`; only test code still calls `eprintln!` directly. The debug build still shows the lines on the console.
 - The start lines hold the app version, the OS and architecture, the GPU name, VRAM and driver, the Whisper model file, the voice model, the adapter and the settings that matter (`use_gpu`, language, UI language). They never read the Hugging Face token or the Kaggle key.
 - A panic hook writes the panic message, the place and the backtrace to the log, then prints the usual panic text.
 - Settings has a new **Help** tile with **Report problem**. It copies the start lines and the newest 200 log lines to the clipboard, opens the log folder in Explorer (Finder on macOS, `xdg-open` elsewhere) and shows a plain sentence about what happened. Both languages use `tr!`.
@@ -62,11 +64,11 @@ App tests:
 ## Gates
 
 - `scripts\check-all.cmd`: all stages passed (fmt, clippy with `-D warnings`, plain tests, the oxide app build and both GPU test suites).
-- Final release build after commit `cab5214`:
+- Final release build after the last code commit `e75941b`:
   `scripts\cargo.cmd oxide build -- -p jeuvoice-app --release --features cuda-kernels`
-  exited 0 in **3 min 16 s** (incremental; the clean build before this took 17 min 57 s).
+  exited 0 in **3 min 36 s** (incremental; the clean build before this took 17 min 57 s).
 - Exe: `C:\Users\emir-\orca\workspaces\jeuvoice\logs-export\target\release\jeuvoice-app.exe`
-  (43,630,592 bytes, written 2026-12-06 23:08:51).
+  (43,639,296 bytes, written 2026-12-06 23:33:37).
 
 The release exe was started with a fresh `JEUVOICE_DATA_DIR`. It wrote the log and the start lines, including `GPU: NVIDIA GeForce RTX 3050 Ti Laptop GPU (4.0 GB), driver 621.14`.
 
