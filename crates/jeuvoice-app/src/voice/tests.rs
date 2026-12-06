@@ -502,6 +502,8 @@ impl Rig {
     fn paste_script(&mut self, script: &str) {
         self.tap("voice-script");
         self.rt.paste(script);
+        // One frame applies the paste and polls; the next lets the cached flags reach the view.
+        self.rt.frame(1.0 / 60.0);
         self.rt.frame(1.0 / 60.0);
     }
 }
@@ -517,6 +519,23 @@ fn the_pronunciation_panel_flags_and_accepts_a_word() {
     assert!(rig.on_screen("voice-pron-entry-0"));
     rig.tap("voice-pron-entry-remove-0");
     assert!(rig.rt.state.voice.pronounce.is_empty());
+}
+
+#[test]
+fn the_pronunciation_analysis_is_cached_for_the_same_text() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Beethoven'ın hikayesi");
+    let first = rig.rt.state.voice.pron_flags.clone();
+    let runs = rig.rt.state.voice.pron_flags_runs;
+    assert!(runs >= 1, "the first text is analysed");
+    // The view runs on every frame: the same text and dictionary must not run `analyze` again.
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    assert_eq!(rig.rt.state.voice.pron_flags, first);
+    assert_eq!(rig.rt.state.voice.pron_flags_runs, runs, "the same text is not analysed again");
+    // A new text changes the key and runs the analysis once.
+    rig.paste_script("Başka bir metin.");
+    assert!(rig.rt.state.voice.pron_flags_runs > runs, "a new text is analysed");
 }
 
 #[test]
@@ -1813,7 +1832,7 @@ fn fix_all_bursts_marks_the_word_fixes_it_and_reverts_it() {
     // The fake take is silence, which the detector scores high. Mark the word by hand so the
     // test targets the loop and not the model.
     rig.rt.update(|s, _| {
-        s.voice.bursts = vec![BurstFlag { index: 0, para: 0, local: 0, word: "bir".into(), prob: 0.9 }];
+        s.voice.set_bursts_for_tests(vec![BurstFlag { index: 0, para: 0, local: 0, word: "bir".into(), prob: 0.9 }]);
     });
     rig.rt.frame(1.0 / 60.0);
     assert_eq!(rig.text("voice-autofix-all"), "Fix bursts (1)");
@@ -1855,8 +1874,10 @@ fn autofix_renders_every_candidate_before_whisper_runs() {
     rig.tap("voice-generate");
     rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
     rig.rt.update(|s, _| {
-        s.voice.bursts = vec![BurstFlag { index: 0, para: 0, local: 0, word: "Joel".into(), prob: 0.9 }];
+        s.voice.set_bursts_for_tests(vec![BurstFlag { index: 0, para: 0, local: 0, word: "Joel".into(), prob: 0.9 }]);
     });
+    // The view reads the burst marks: draw once so the Fix-bursts button is live.
+    rig.rt.frame(1.0 / 60.0);
     log.clear();
     rig.tap("voice-autofix-all");
     rig.until("the picker shows the takes", |s| !s.voice.is_busy() && s.voice.burst_walk.is_some());

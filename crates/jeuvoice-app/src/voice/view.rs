@@ -1,6 +1,6 @@
 //! The Voice tab: project bar, script or timeline, takes, play bar and status.
 
-use jeuvoice_core::pronounce::{FlagKind, analyze};
+use jeuvoice_core::pronounce::FlagKind;
 use jeuvoice_core::transcript::STRETCH_WARN;
 use rune::tok::{space, type_};
 use rune::{Color, Drag, El, Key, KeyEvent, Phase, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
@@ -499,7 +499,7 @@ fn fix_panel(s: &App) -> El {
 fn pronunciation_panel(s: &App) -> El {
     let t = crate::style::theme();
     let v = &s.voice;
-    let flags = analyze(&v.script_field.text, &v.pronounce);
+    let flags = &v.pron_flags;
     let count = flags.len();
     let toggle_label = trf!("Pronunciation ({count} flagged)", "Telaffuz ({count} işaretli)");
     let mut block = col().key("voice-pronounce").w_full().gap(space::S2).child(
@@ -526,7 +526,7 @@ fn pronunciation_panel(s: &App) -> El {
                 .wrap(),
         );
     }
-    for flag in &flags {
+    for flag in flags {
         let word = flag.word.clone();
         let suggestion = flag.suggestion.clone().unwrap_or_default();
         let word_key = word.to_lowercase().replace([' ', '\'', '’'], "-");

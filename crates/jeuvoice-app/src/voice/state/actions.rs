@@ -477,12 +477,26 @@ impl VoiceTab {
         }
     }
 
-    /// The burst words of the open project. Cheap: the mel front end runs on the CPU.
+    /// Start the burst detector for the open project on a worker.
+    ///
+    /// It decodes every paragraph and runs the mel front end, so it must not run on the UI
+    /// thread after every edit. The result comes back as a `VoiceEvent::Bursts`; an older run
+    /// that finishes late is dropped by its generation.
     pub fn refresh_bursts(&mut self) {
-        self.bursts = match &self.project {
-            Some(project) => autofix::detect_project(project, &self.deps.projects_dir),
-            None => Vec::new(),
+        self.burst_gen = self.burst_gen.wrapping_add(1);
+        let generation = self.burst_gen;
+        let Some(project) = self.project.clone() else {
+            self.bursts.clear();
+            return;
         };
+        let projects_dir = self.deps.projects_dir.clone();
+        let tx = self.events_tx.clone();
+        let wake = self.waker.clone();
+        std::thread::spawn(move || {
+            let flags = autofix::detect_project(&project, &projects_dir);
+            let _ = tx.send(VoiceEvent::Bursts { generation, flags });
+            wake();
+        });
     }
 
     /// The waveform marks of the burst words.

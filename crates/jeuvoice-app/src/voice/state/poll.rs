@@ -39,9 +39,34 @@ impl VoiceTab {
         }
     }
 
+    /// Recompute the pronunciation flags only when the script or the dictionary changed.
+    ///
+    /// The view runs every frame, including playback. `analyze` scans the whole script and the
+    /// Turkish word list, so the flags are cached here and the view reads the cache.
+    pub(crate) fn sync_pron_flags(&mut self) -> bool {
+        if self.pron_flags_text == self.script_field.text && self.pron_flags_dict == self.pronounce {
+            return false;
+        }
+        self.pron_flags = jeuvoice_core::pronounce::analyze(&self.script_field.text, &self.pronounce);
+        self.pron_flags_text = self.script_field.text.clone();
+        self.pron_flags_dict = self.pronounce.clone();
+        #[cfg(test)]
+        {
+            self.pron_flags_runs += 1;
+        }
+        true
+    }
+
+    /// Set the burst marks directly in a test, dropping any detector run still in flight.
+    #[cfg(test)]
+    pub fn set_bursts_for_tests(&mut self, bursts: Vec<BurstFlag>) {
+        self.burst_gen = self.burst_gen.wrapping_add(1);
+        self.bursts = bursts;
+    }
+
     /// Take in what the workers finished.
     pub fn poll(&mut self) -> bool {
-        let mut changed = false;
+        let mut changed = self.sync_pron_flags();
         while let Ok(e) = self.events.try_recv() {
             changed = true;
             match e {
@@ -122,6 +147,11 @@ impl VoiceTab {
                 VoiceEvent::Job(job) => {
                     if matches!(self.state, VoiceState::Autofixing { .. }) {
                         self.autofix_job = Some(job);
+                    }
+                }
+                VoiceEvent::Bursts { generation, flags } => {
+                    if generation == self.burst_gen {
+                        self.bursts = flags;
                     }
                 }
                 VoiceEvent::AutofixDone { project, changes, picks, stats, stopped } => {

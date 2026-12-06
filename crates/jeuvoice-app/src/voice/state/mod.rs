@@ -23,6 +23,7 @@ use jeuvoice_core::audio::{self, Audio};
 use jeuvoice_core::peaks::{PEAKS_PER_SECOND, Peaks, peaks};
 use jeuvoice_core::preset::{AdapterRef, Preset, list_presets};
 use jeuvoice_core::project::{History, Paragraph, Project, RenderSettings, SaveWorker, Take};
+use jeuvoice_core::pronounce::Flag;
 use jeuvoice_core::script_diff::{DiffOp, script_diff, script_word_for};
 use jeuvoice_core::splice::{plan_splice, timeline};
 use jeuvoice_core::subtitles::to_srt;
@@ -215,6 +216,11 @@ enum VoiceEvent {
     Notice(String),
     /// The engine job the autofix loop waits for, so Cancel can stop it.
     Job(JobId),
+    /// The burst detector finished on a worker. `gen` drops a result from an older project.
+    Bursts {
+        generation: u64,
+        flags: Vec<BurstFlag>,
+    },
     /// One autofix run ended. The project carries the new takes.
     AutofixDone {
         project: Project,
@@ -403,8 +409,17 @@ pub struct VoiceTab {
     /// The entry the form edits, when it edits one.
     pub pron_editing: Option<usize>,
     pub pron_open: bool,
+    /// The pronunciation flags of the current script, cached by the text and the dictionary.
+    pub pron_flags: Vec<Flag>,
+    pron_flags_text: String,
+    pron_flags_dict: Vec<(String, String)>,
+    /// How many times `analyze` ran, so a test can prove the same text is not analysed twice.
+    #[cfg(test)]
+    pub pron_flags_runs: usize,
     /// The words the burst detector marks on the timeline.
     pub bursts: Vec<BurstFlag>,
+    /// Bumped for every detector run. A result from an older run is dropped.
+    burst_gen: u64,
     /// The words an autofix run changed, for the A/B listen and the revert.
     pub autofix_changes: Vec<BurstChange>,
     /// The last autofix timing, for the line under the status.
@@ -492,7 +507,13 @@ impl VoiceTab {
             pron_say: TextEdit::new(""),
             pron_editing: None,
             pron_open: true,
+            pron_flags: Vec::new(),
+            pron_flags_text: String::new(),
+            pron_flags_dict: Vec::new(),
+            #[cfg(test)]
+            pron_flags_runs: 0,
             bursts: Vec::new(),
+            burst_gen: 0,
             autofix_changes: Vec::new(),
             autofix_stats: None,
             preload: Preload::Idle,
