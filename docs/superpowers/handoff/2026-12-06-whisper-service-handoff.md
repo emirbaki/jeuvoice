@@ -48,7 +48,7 @@ Commands on this machine:
 - `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels local_engine`:
   24 passed, 0 failed, 3 ignored.
 - `scripts\cargo.cmd oxide build -- -p jeuvoice-app --release --features cuda-kernels`:
-  exits 0 in 148.3 s with the warm dependency cache. `target\release\jeuvoice-app.exe` is 41.3 MB.
+  exits 0 in 151.0 s with the warm dependency cache. `target\release\jeuvoice-app.exe` is 41.3 MB.
 
 ## Check by hand
 
