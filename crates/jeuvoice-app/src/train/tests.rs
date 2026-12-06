@@ -231,11 +231,64 @@ fn reopening_the_project_restores_everything() {
     rig.three_clips();
     rig.tap("train-wplus-0");
     let dir = rig.tmp.path().join("training");
+    // The save worker is asynchronous: wait until the weight is on disk.
+    let path = dir.join("train_project.json");
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        let saved = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| serde_json::from_str::<crate::train::state::TrainProject>(&text).ok());
+        if saved.is_some_and(|p| p.sources.first().is_some_and(|s| s.weight == 2)) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let reopened = TrainData::new("Test training", dir, rig.counting.clone(), None, Arc::new(MemStore::default()), rig.kaggle.clone(), false);
     assert_eq!(reopened.sources().len(), 1);
     assert_eq!(reopened.clips().len(), 1 * 3);
     assert!(reopened.clips().iter().all(|c| !c.clip.text.is_empty()));
     assert_eq!(reopened.sources()[0].weight, 2, "the weight survived the round trip");
+}
+
+#[test]
+fn a_broken_training_project_opens_the_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut train = TrainData::new(
+        "My training",
+        dir.path().to_path_buf(),
+        Arc::new(FakeTranscriber(heard())),
+        None,
+        Arc::new(MemStore::default()),
+        Arc::new(KaggleMem::new()),
+        false,
+    );
+    train.project.sources.push(jeuvoice_core::train::Source {
+        name: "backup source".into(),
+        kind: jeuvoice_core::train::SourceKind::LocalFolder { dir: "C:/audio".into() },
+        weight: 3,
+        license: None,
+        note: None,
+    });
+    train.save_now_for_tests();
+    // A second save makes the first file the backup.
+    train.project.sources[0].weight = 4;
+    train.save_now_for_tests();
+    std::fs::write(dir.path().join("train_project.json"), b"broken").unwrap();
+    let reopened = TrainData::new(
+        "My training",
+        dir.path().to_path_buf(),
+        Arc::new(FakeTranscriber(heard())),
+        None,
+        Arc::new(MemStore::default()),
+        Arc::new(KaggleMem::new()),
+        false,
+    );
+    assert_eq!(reopened.sources().len(), 1, "the backup answered");
+    assert_eq!(reopened.sources()[0].weight, 3);
+    assert_eq!(
+        reopened.notice.as_deref(),
+        Some("The training project file was damaged. JeuVoice opened the backup.")
+    );
 }
 
 /// A project with one ready source and one fetching source, review open.

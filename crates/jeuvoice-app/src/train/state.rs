@@ -17,6 +17,7 @@ use std::sync::{Arc, mpsc};
 
 use jeuvoice_core::audio::{self, to_whisper};
 use jeuvoice_core::queue::Update;
+use jeuvoice_core::project::SaveWorker;
 use jeuvoice_core::train::{Clip, Source, SourceKind, TrainSettings, minutes_by_source};
 use crate::services::engine_api::{EngineApi, HfPrep, PrepClip, parse_prep_clips};
 use jeuvoice_kaggle::{KaggleAuth, KeyStore};
@@ -173,6 +174,8 @@ pub struct TrainData {
     pub(crate) engine_api: Option<Arc<dyn EngineApi>>,
     pub(crate) client: Option<Arc<dyn KaggleClient>>,
     pub(crate) dir: PathBuf,
+    /// One background writer for `train_project.json`. The newest snapshot wins.
+    saver: SaveWorker<TrainProject>,
     token_store: Arc<dyn TokenStore>,
     kaggle_store: Arc<dyn KeyStore>,
     pub(crate) run_events_tx: mpsc::Sender<RunEvent>,
@@ -245,6 +248,7 @@ impl TrainData {
             engine_api: None,
             client: None,
             dir,
+            saver: SaveWorker::spawn(),
             token_store,
             kaggle_store,
             run_events_tx,
@@ -260,11 +264,19 @@ impl TrainData {
             events,
             waker: Arc::new(|| {}),
         };
-        // Reopening the project folder restores everything.
-        if let Ok(saved) = std::fs::read_to_string(s.project_file()).and_then(|t| serde_json::from_str::<TrainProject>(&t).map_err(|e| std::io::Error::other(e))) {
+        // Reopening the project folder restores everything. A damaged file opens the backup.
+        if let Ok((saved, restored)) =
+            jeuvoice_core::project::load_json_backup::<TrainProject>(&s.dir, "train_project.json")
+        {
             s.project = saved;
             for src in &s.project.sources {
                 s.statuses.insert(src.name.clone(), SourceStatus::Ready);
+            }
+            if restored {
+                s.notice = Some(crate::i18n::tr!(
+                    "The training project file was damaged. JeuVoice opened the backup.",
+                    "Eğitim projesi dosyası bozuktu. JeuVoice yedeği açtı."
+                ).into());
             }
         }
         s.refresh_kaggle_user();
@@ -279,10 +291,6 @@ impl TrainData {
     #[allow(dead_code)]
     pub fn set_client(&mut self, client: Arc<dyn KaggleClient>) {
         self.client = Some(client);
-    }
-
-    fn project_file(&self) -> PathBuf {
-        self.dir.join("train_project.json")
     }
 
     /// Point the tab at an engine (tests only; the app shares the Voice engine).
@@ -1340,10 +1348,13 @@ impl TrainData {
     }
 
     fn save(&self) {
-        let _ = std::fs::create_dir_all(&self.dir);
-        if let Ok(text) = serde_json::to_string_pretty(&self.project) {
-            let _ = std::fs::write(self.project_file(), text);
-        }
+        self.saver.send(self.project.clone(), self.dir.clone(), "train_project.json", |_| {});
+    }
+
+    /// Save on this thread, for a test that reads the file at once.
+    #[cfg(test)]
+    pub fn save_now_for_tests(&self) {
+        let _ = jeuvoice_core::project::save_json(&self.project, &self.dir, "train_project.json");
     }
 }
 

@@ -801,6 +801,30 @@ fn a_queued_retake_runs_as_a_retake() {
 }
 
 #[test]
+fn a_broken_project_file_opens_the_backup_and_says_so() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    let dir = rig.dir().join("projects").join("Bozuk");
+    let project = jeuvoice_core::project::Project {
+        version: jeuvoice_core::project::PROJECT_VERSION,
+        name: "Bozuk".into(),
+        script: "Bir metin.".into(),
+        preset: "test".into(),
+        terms: Default::default(),
+        render: Default::default(),
+        paragraphs: vec![],
+    };
+    jeuvoice_core::project::save(&project, &dir).unwrap();
+    jeuvoice_core::project::save(&project, &dir).unwrap();
+    std::fs::write(dir.join("project.json"), b"not json").unwrap();
+    rig.rt.update(|s, _| s.voice.open_project(&dir));
+    assert_eq!(
+        rig.rt.state.voice.notice.as_deref(),
+        Some("The project file was damaged. JeuVoice opened the backup.")
+    );
+    assert_eq!(rig.rt.state.voice.project.as_ref().map(|p| p.name.as_str()), Some("Bozuk"));
+}
+
+#[test]
 fn retake_use_take_and_undo() {
     let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
     let mut rig = Rig::with_all(spy, Arc::new(Spanning));

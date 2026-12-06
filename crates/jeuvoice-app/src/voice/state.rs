@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use jeuvoice_core::audio::{self, Audio};
 use jeuvoice_core::peaks::{PEAKS_PER_SECOND, Peaks, peaks};
 use jeuvoice_core::preset::{AdapterRef, Preset, list_presets};
-use jeuvoice_core::project::{History, Paragraph, Project, RenderSettings, Take, save as save_project};
+use jeuvoice_core::project::{History, Paragraph, Project, RenderSettings, SaveWorker, Take};
 use jeuvoice_core::script_diff::{DiffOp, script_diff, script_word_for};
 use jeuvoice_core::splice::{plan_splice, timeline};
 use jeuvoice_core::subtitles::to_srt;
@@ -401,6 +401,8 @@ pub struct VoiceTab {
     pub recent: Vec<RecentProject>,
     recent_dirty: bool,
     recent_shown: bool,
+    /// One background writer for this tab's project files. The newest snapshot wins.
+    saver: SaveWorker<Project>,
     pub(crate) deps: VoiceDeps,
     waker: Waker,
     events_tx: mpsc::Sender<VoiceEvent>,
@@ -474,6 +476,7 @@ impl VoiceTab {
             recent: Vec::new(),
             recent_dirty: true,
             recent_shown: false,
+            saver: SaveWorker::spawn(),
             deps,
             waker: Arc::new(|| {}),
             events_tx,
@@ -709,8 +712,8 @@ impl VoiceTab {
 
     /// Open `dir` (a folder with a `project.json`) and rebuild its timeline.
     pub fn open_project(&mut self, dir: &Path) {
-        match jeuvoice_core::project::load(dir) {
-            Ok(project) => {
+        match jeuvoice_core::project::load_with_backup(dir) {
+            Ok((project, restored)) => {
                 self.script_field = TextEdit::new(project.script.clone());
                 self.name_field = TextEdit::new(project.name.clone());
                 self.preset_name = jeuvoice_core::preset::canonical_preset_name(&project.preset).to_string();
@@ -724,7 +727,13 @@ impl VoiceTab {
                 self.rebuild_timeline();
                 self.sync_advanced_fields();
                 self.status = VoiceStatus::Ready;
-                self.notice = None;
+                self.notice = restored.then(|| {
+                    crate::i18n::tr!(
+                        "The project file was damaged. JeuVoice opened the backup.",
+                        "Proje dosyası bozuktu. JeuVoice yedeği açtı."
+                    )
+                    .to_string()
+                });
                 self.mark_recent_dirty();
                 if self.presets.iter().all(|p| p.name != self.preset_name) {
                     // The project's voice was deleted: use Sami and say so.
@@ -757,17 +766,17 @@ impl VoiceTab {
 
     /// Save the open project on a worker.
     fn save_project_async(&self) {
-        if let Some(project) = self.project.clone() {
-            let dir = self.deps.projects_dir.join(&project.name);
-            let (events_tx, wake) = (self.events_tx.clone(), self.waker.clone());
-            std::thread::spawn(move || {
-                let _ = events_tx.send(match save_project(&project, &dir) {
-                    Ok(()) => VoiceEvent::Notice(crate::i18n::tr!("Saved {}.", "{} kaydedildi.", project.name)),
-                    Err(e) => VoiceEvent::Notice(crate::i18n::trf!("The project could not be saved: {e}", "Proje kaydedilemedi: {e}")),
-                });
-                wake();
+        let Some(project) = self.project.clone() else { return };
+        let dir = self.deps.projects_dir.join(&project.name);
+        let (events_tx, wake) = (self.events_tx.clone(), self.waker.clone());
+        let name = project.name.clone();
+        self.saver.send(project, dir, "project.json", move |result| {
+            let _ = events_tx.send(match result {
+                Ok(()) => VoiceEvent::Notice(crate::i18n::tr!("Saved {}.", "{} kaydedildi.", name)),
+                Err(e) => VoiceEvent::Notice(crate::i18n::trf!("The project could not be saved: {e}", "Proje kaydedilemedi: {e}")),
             });
-        }
+            wake();
+        });
     }
 
     /// Rebuild the timeline from the open project's takes (local files only).
