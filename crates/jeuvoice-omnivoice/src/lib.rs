@@ -43,6 +43,8 @@ pub mod token_file;
 pub mod trnorm;
 #[cfg(feature = "cuda-kernels")]
 pub mod weights;
+#[cfg(any(feature = "cuda-kernels", test))]
+mod weights_cache;
 
 use std::fmt;
 
@@ -66,11 +68,11 @@ pub enum TtsError {
 impl fmt::Display for TtsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            TtsError::ModelLoad(m) => write!(f, "the model could not load: {m}"),
-            TtsError::Render(m) => write!(f, "the voice could not be rendered: {m}"),
-            TtsError::Cancelled => write!(f, "the render stopped at your request"),
+            TtsError::ModelLoad(m) => write!(f, "The model could not load: {m}."),
+            TtsError::Render(m) => write!(f, "The voice could not be rendered: {m}."),
+            TtsError::Cancelled => write!(f, "The render stopped at your request."),
             #[cfg(feature = "cuda-kernels")]
-            TtsError::Gpu(e) => write!(f, "the GPU failed: {e}"),
+            TtsError::Gpu(e) => write!(f, "The GPU failed: {e}"),
         }
     }
 }
