@@ -36,10 +36,9 @@ impl AudioWeights {
         self.tensors.len()
     }
 
-    /// Read one named tensor of the decoder. Panics on a name that `expected_shapes` does not
-    /// declare, so a typo fails at the call site rather than in the driver.
-    pub fn get(&self, name: &str) -> &Tensor {
-        self.tensors.get(name).unwrap_or_else(|| panic!("AudioWeights has no tensor {name}"))
+    /// Read one named tensor of the decoder. A missing name is a plain model error.
+    pub fn get(&self, name: &str) -> Result<&Tensor> {
+        self.tensors.get(name).ok_or_else(|| TtsError::ModelLoad(format!("the audio decoder has no tensor {name}")))
     }
 
     /// Load the decoder weights from `<model_dir>/audio_tokenizer/model.safetensors`.

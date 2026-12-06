@@ -32,8 +32,9 @@ impl EncoderWeights {
         self.tensors.len()
     }
 
-    pub fn get(&self, name: &str) -> &Tensor {
-        self.tensors.get(name).unwrap_or_else(|| panic!("EncoderWeights has no tensor {name}"))
+    /// Read one named tensor of the encoder. A missing name is a plain model error.
+    pub fn get(&self, name: &str) -> Result<&Tensor> {
+        self.tensors.get(name).ok_or_else(|| TtsError::ModelLoad(format!("the audio encoder has no tensor {name}")))
     }
 
     /// Load the encoder tensors from `<model_dir>/audio_tokenizer/model.safetensors`.

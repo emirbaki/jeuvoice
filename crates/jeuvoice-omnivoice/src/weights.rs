@@ -607,8 +607,12 @@ impl OmniVoiceWeights {
     /// # Panics
     /// A missing name is a bug in the forward pass, not user input: `load` plans every tensor
     /// of the checkpoint.
-    pub fn get(&self, name: &str) -> &Tensor {
-        self.tensors.get(name).unwrap_or_else(|| panic!("the checkpoint has no tensor {name}"))
+    /// Read one named tensor of the checkpoint.
+    ///
+    /// A missing name is a plain model error: a local folder or a partly downloaded adapter
+    /// can lack a tensor, and that is not a bug at the call site.
+    pub fn get(&self, name: &str) -> Result<&Tensor> {
+        self.tensors.get(name).ok_or_else(|| TtsError::ModelLoad(format!("the checkpoint has no tensor {name}")))
     }
 
     /// True when the arena holds `name`. The fused matrices replace their parts (P3), so a

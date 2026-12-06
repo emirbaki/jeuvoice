@@ -54,7 +54,7 @@ pub fn rvq_and_fc2(
         arena,
         &buf.tokens,
         &weights.arena,
-        weights.get("rvq_embed"),
+        weights.get("rvq_embed")?,
         arena,
         &buf.gathered,
         t,
@@ -63,9 +63,9 @@ pub fn rvq_and_fc2(
         64,
     )?;
     gemm(gpu, blas, weights, "rvq_weight", &buf.gathered, arena, &buf.rvq, 1024, t, 512)?;
-    bias_add_rows(gpu, arena, &buf.rvq, &weights.arena, weights.get("rvq_bias"))?;
+    bias_add_rows(gpu, arena, &buf.rvq, &weights.arena, weights.get("rvq_bias")?)?;
     gemm(gpu, blas, weights, "fc2.weight", &buf.rvq, arena, &buf.fc2, 256, t, 1024)?;
-    bias_add_rows(gpu, arena, &buf.fc2, &weights.arena, weights.get("fc2.bias"))?;
+    bias_add_rows(gpu, arena, &buf.fc2, &weights.arena, weights.get("fc2.bias")?)?;
     Ok(())
 }
 
@@ -136,7 +136,7 @@ fn gemm(
     t: usize,
     k: usize,
 ) -> Result<()> {
-    let weight = w.get(name).reshaped(&[rows, k]);
+    let weight = w.get(name)?.reshaped(&[rows, k]);
     blas.gemm_f16(
         gpu,
         &w.arena.slice(&weight),
@@ -153,8 +153,8 @@ fn gemm(
     .map_err(|e| TtsError::Render(format!("decoder GEMM {name} failed: {e}")))
 }
 
-fn alpha(w: &AudioWeights, name: &str, channels: usize) -> Tensor {
-    w.get(name).reshaped(&[channels])
+fn alpha(w: &AudioWeights, name: &str, channels: usize) -> Result<Tensor> {
+    Ok(w.get(name)?.reshaped(&[channels]))
 }
 
 /// Decode `tokens` of `[8, t]` into `960·t` F32 samples at 24 kHz.
@@ -181,7 +181,7 @@ pub fn decode_wave(gpu: &Gpu, blas: &Blas, w: &AudioWeights, tokens: &[i32], t: 
     arena.upload(gpu, &x, &h)?;
     conv1d_im2col(gpu, &arena, &x, &cols, t, 256, 1)?;
     gemm(gpu, blas, w, "acoustic_decoder.conv1.weight", &cols, &arena, &out, 1024, t, 256 * 7)?;
-    bias_add_rows(gpu, &arena, &out, &w.arena, w.get("acoustic_decoder.conv1.bias"))?;
+    bias_add_rows(gpu, &arena, &out, &w.arena, w.get("acoustic_decoder.conv1.bias")?)?;
     h = arena.download::<half::f16>(&gpu, &out)?;
 
     // Five upsampling blocks. Each has a Snake, a transposed convolution and three residual
@@ -202,13 +202,13 @@ pub fn decode_wave(gpu: &Gpu, blas: &Blas, w: &AudioWeights, tokens: &[i32], t: 
         let arena = Arena::new(gpu, &plan)?;
         arena.upload(gpu, &x, &h)?;
 
-        snake(gpu, &arena, &x, &w.arena, &alpha(w, &format!("{base}.snake1.alpha"), cin))?;
+        snake(gpu, &arena, &x, &w.arena, &alpha(w, &format!("{base}.snake1.alpha"), cin)?)?;
         if b == 0 {
         }
         fill_f16(gpu, &arena, &up, 0.0)?;
         conv_transpose_scatter(gpu, &arena, &x, &up, tin, cin, stride, pad, lout)?;
         gemm(gpu, blas, w, &format!("{base}.conv_t1.weight_t"), &up, &arena, &cur, co, lout, cin * 2 * stride)?;
-        bias_add_rows(gpu, &arena, &cur, &w.arena, w.get(&format!("{base}.conv_t1.bias")))?;
+        bias_add_rows(gpu, &arena, &cur, &w.arena, w.get(&format!("{base}.conv_t1.bias"))?)?;
         if b == 0 {
         }
 
@@ -219,13 +219,13 @@ pub fn decode_wave(gpu: &Gpu, blas: &Blas, w: &AudioWeights, tokens: &[i32], t: 
             // `other` keeps the unit input while `active` is overwritten with the convolution.
             fill_f16(gpu, &arena, &other, 0.0)?;
             add_into(gpu, &arena, &other, &active)?;
-            snake(gpu, &arena, &active, &w.arena, &alpha(w, &format!("{u}.snake1.alpha"), co))?;
+            snake(gpu, &arena, &active, &w.arena, &alpha(w, &format!("{u}.snake1.alpha"), co)?)?;
             conv1d_im2col(gpu, &arena, &active, &cols, lout, co, dilation)?;
             gemm(gpu, blas, w, &format!("{u}.conv1.weight"), &cols, &arena, &tmp, co, lout, co * 7)?;
-            bias_add_rows(gpu, &arena, &tmp, &w.arena, w.get(&format!("{u}.conv1.bias")))?;
-            snake(gpu, &arena, &tmp, &w.arena, &alpha(w, &format!("{u}.snake2.alpha"), co))?;
+            bias_add_rows(gpu, &arena, &tmp, &w.arena, w.get(&format!("{u}.conv1.bias"))?)?;
+            snake(gpu, &arena, &tmp, &w.arena, &alpha(w, &format!("{u}.snake2.alpha"), co)?)?;
             gemm(gpu, blas, w, &format!("{u}.conv2.weight"), &tmp, &arena, &active, co, lout, co)?;
-            bias_add_rows(gpu, &arena, &active, &w.arena, w.get(&format!("{u}.conv2.bias")))?;
+            bias_add_rows(gpu, &arena, &active, &w.arena, w.get(&format!("{u}.conv2.bias"))?)?;
             add_into(gpu, &arena, &other, &active)?;
             std::mem::swap(&mut active, &mut other);
         }
@@ -240,10 +240,10 @@ pub fn decode_wave(gpu: &Gpu, blas: &Blas, w: &AudioWeights, tokens: &[i32], t: 
     let out = plan.add(DType::F16, &[1, lout]);
     let arena = Arena::new(gpu, &plan)?;
     arena.upload(gpu, &x, &h)?;
-    snake(gpu, &arena, &x, &w.arena, &alpha(w, "acoustic_decoder.snake1.alpha", 32))?;
+    snake(gpu, &arena, &x, &w.arena, &alpha(w, "acoustic_decoder.snake1.alpha", 32)?)?;
     conv1d_im2col(gpu, &arena, &x, &cols, lout, 32, 1)?;
     gemm(gpu, blas, w, "acoustic_decoder.conv2.weight", &cols, &arena, &out, 1, lout, 32 * 7)?;
-    bias_add_rows(gpu, &arena, &out, &w.arena, w.get("acoustic_decoder.conv2.bias"))?;
+    bias_add_rows(gpu, &arena, &out, &w.arena, w.get("acoustic_decoder.conv2.bias")?)?;
     let half = arena.download::<half::f16>(&gpu, &out)?;
     Ok(half.into_iter().map(|v| v.to_f32()).collect())
 }

@@ -151,7 +151,7 @@ fn forward_inner(
         // Scalar kernels read the ids and the mask, so the rows need no alignment.
         let ids_r = ids_all.rows_unaligned(r * codebooks, codebooks);
         let mask_r = mask_all.rows_unaligned(r, 1);
-        embed_mixed(gpu, ar, &ids_r, &mask_r, w.get("llm.embed_tokens.weight"), w.get("audio_embeddings.weight"), &a.h.rows(r * t, t))?;
+        embed_mixed(gpu, ar, &ids_r, &mask_r, w.get("llm.embed_tokens.weight")?, w.get("audio_embeddings.weight")?, &a.h.rows(r * t, t))?;
     }
     // The residual stream starts as the embedding, in f32.
     widen(gpu, ar, &a.h.rows(0, n), &a.x.rows(0, n))?;
@@ -160,9 +160,9 @@ fn forward_inner(
     for layer in 0..cfg.num_hidden_layers {
         let p = format!("llm.layers.{layer}");
         // 2. input_layernorm, then the fused attention projection: q | k | v in one matrix.
-        rmsnorm_to_f16(gpu, ar, &a.x.rows(0, n), w.get(&format!("{p}.input_layernorm.weight")), &a.h.rows(0, n), eps)?;
+        rmsnorm_to_f16(gpu, ar, &a.x.rows(0, n), w.get(&format!("{p}.input_layernorm.weight"))?, &a.h.rows(0, n), eps)?;
         let qkv_w = q_w + 2 * kv_w;
-        gemm(gpu, blas, ar, &a.h.rows(0, n), w.get(&format!("{p}.self_attn.qkv_proj.weight")), &a.qkv.rows(0, n), qkv_w)?;
+        gemm(gpu, blas, ar, &a.h.rows(0, n), w.get(&format!("{p}.self_attn.qkv_proj.weight"))?, &a.qkv.rows(0, n), qkv_w)?;
 
         // 3. The head layout of each block, q/k-norm per head, and RoPE.
         to_heads_at(gpu, ar, &a.qkv.rows(0, n), 0, &q_all, rows, t, hq, hd)?;
@@ -171,8 +171,8 @@ fn forward_inner(
         // The head rows are contiguous, so the row kernels see them as [rows·heads, head_dim].
         let q_flat = q_all.reshaped(&[rows * hq * t, hd]);
         let k_flat = k_all.reshaped(&[rows * hkv * t, hd]);
-        rmsnorm_rows_warp(gpu, ar, &q_flat, w.get(&format!("{p}.self_attn.q_norm.weight")), eps)?;
-        rmsnorm_rows_warp(gpu, ar, &k_flat, w.get(&format!("{p}.self_attn.k_norm.weight")), eps)?;
+        rmsnorm_rows_warp(gpu, ar, &q_flat, w.get(&format!("{p}.self_attn.q_norm.weight"))?, eps)?;
+        rmsnorm_rows_warp(gpu, ar, &k_flat, w.get(&format!("{p}.self_attn.k_norm.weight"))?, eps)?;
         rope_rows(gpu, ar, &q_flat, &a.inv_freq, t)?;
         rope_rows(gpu, ar, &k_flat, &a.inv_freq, t)?;
 
@@ -184,13 +184,13 @@ fn forward_inner(
         let scratch_arena = padded_scratch.as_ref().map(|(arena, _)| arena).unwrap_or(ar);
         attention_bidir(gpu, ar, blas, &q_all, &k_all, &v_all, &att_all, scratch, scratch_arena, if padded { Some(&valid_t) } else { None })?;
         from_heads(gpu, ar, &att_all, &a.att_row.rows(0, n), rows, t, hq, hd)?;
-        accumulate(gpu, blas, ar, &a.att_row.rows(0, n), w.get(&format!("{p}.self_attn.o_proj.weight")), &a.x.rows(0, n), d)?;
+        accumulate(gpu, blas, ar, &a.att_row.rows(0, n), w.get(&format!("{p}.self_attn.o_proj.weight"))?, &a.x.rows(0, n), d)?;
 
         // 5. post_attention_layernorm and the SwiGLU MLP, with gate and up in one matrix.
-        rmsnorm_to_f16(gpu, ar, &a.x.rows(0, n), w.get(&format!("{p}.post_attention_layernorm.weight")), &a.h.rows(0, n), eps)?;
-        gemm(gpu, blas, ar, &a.h.rows(0, n), w.get(&format!("{p}.mlp.gate_up_proj.weight")), &a.gate_up.rows(0, n), 2 * mlp)?;
+        rmsnorm_to_f16(gpu, ar, &a.x.rows(0, n), w.get(&format!("{p}.post_attention_layernorm.weight"))?, &a.h.rows(0, n), eps)?;
+        gemm(gpu, blas, ar, &a.h.rows(0, n), w.get(&format!("{p}.mlp.gate_up_proj.weight"))?, &a.gate_up.rows(0, n), 2 * mlp)?;
         swiglu_strided(gpu, ar, &a.gate_up.rows(0, n), 0, mlp, &a.gate.rows(0, n))?;
-        accumulate(gpu, blas, ar, &a.gate.rows(0, n), w.get(&format!("{p}.mlp.down_proj.weight")), &a.x.rows(0, n), d)?;
+        accumulate(gpu, blas, ar, &a.gate.rows(0, n), w.get(&format!("{p}.mlp.down_proj.weight"))?, &a.x.rows(0, n), d)?;
 
         taps(&format!("hidden_{layer:02}"), ar, &a.x.rows(0, n));
     }
@@ -204,7 +204,7 @@ fn forward_inner(
         )));
     }
     let hidden = a.x.rows(head_start, head_rows);
-    rmsnorm_to_f16(gpu, ar, &hidden, w.get("llm.norm.weight"), &a.h.rows(0, head_rows), eps)?;
+    rmsnorm_to_f16(gpu, ar, &hidden, w.get("llm.norm.weight")?, &a.h.rows(0, head_rows), eps)?;
     taps("post_norm", ar, &a.h.rows(0, head_rows));
     // The head block lands at `logits_at`. The row offset of `T_MAX` is 256-byte aligned, so the
     // GEMM takes the slice.
@@ -215,7 +215,7 @@ fn forward_inner(
         )));
     }
     let logits = a.logits.rows(logits_at, head_rows);
-    let (hs, wh, ls) = (ar.slice(&a.h.rows(0, head_rows)), ar.slice(w.get("audio_heads.weight")), ar.slice(&logits));
+    let (hs, wh, ls) = (ar.slice(&a.h.rows(0, head_rows)), ar.slice(w.get("audio_heads.weight")?), ar.slice(&logits));
     blas.gemm_f16_f32out(gpu, &hs, Op::N, &wh, Op::T, &ls, head_rows, cfg.audio_head_rows(), d, 1.0, 0.0)?;
     Ok(())
 }

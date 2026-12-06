@@ -81,7 +81,7 @@ impl Buffers {
 /// LayerNorm needs one dtype for input and affine values. The checkpoint keeps norm scales in
 /// F32, so convert them once into the F16 affine tensors used by the op.
 fn local_f32(w: &EncoderWeights, gpu: &Gpu, arena: &Arena, name: &str, dst: &Tensor, scratch: &Tensor) -> Result<()> {
-    let host = w.arena.download::<f32>(gpu, w.get(name))?;
+    let host = w.arena.download::<f32>(gpu, w.get(name)?)?;
     arena.upload(gpu, scratch, &host)?;
     let half: Vec<half::f16> = host.into_iter().map(half::f16::from_f32).collect();
     arena.upload(gpu, dst, &half)?;
@@ -93,7 +93,7 @@ fn linear(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, name: &str, x: &Tensor, ar
         gpu,
         &arena.slice(x),
         Op::N,
-        &w.arena.slice(w.get(name)),
+        &w.arena.slice(w.get(name)?),
         Op::T,
         &arena.slice(out),
         t,
@@ -155,10 +155,10 @@ pub fn hubert_encoder_with_taps(
     arena.upload(gpu, &b.x, &x_t)?;
 
     // Position convolution: k=128, p=64 gives steps+1 outputs; the model drops the last one.
-    let wf = w.arena.download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.weight_folded"))
+    let wf = w.arena.download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.weight_folded")?)
         .map_err(|e| TtsError::Render(format!("position weight download failed: {e}")))?;
     arena.upload(gpu, &b.pos_w, &wf)?;
-    let wb = w.arena.download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.bias"))
+    let wb = w.arena.download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.bias")?)
         .map_err(|e| TtsError::Render(format!("position bias download failed: {e}")))?;
     arena.upload(gpu, &b.pos_b, &wb)?;
     posconv_depthwise(gpu, &arena, &b.xc, &b.pos_w, &b.pos_b, &b.pos, C, steps, 48, 128, 64)?;
@@ -191,7 +191,7 @@ pub fn hubert_encoder_with_taps(
         linear(gpu, blas, w, &format!("{base}.attention.k_proj.weight"), &x, &arena, &b.k, steps, C, C)?;
         linear(gpu, blas, w, &format!("{base}.attention.v_proj.weight"), &x, &arena, &b.v, steps, C, C)?;
         for (name, t) in [("q_proj", &b.q), ("k_proj", &b.k), ("v_proj", &b.v)] {
-            bias_add_cols(gpu, &arena, t, &w.arena, w.get(&format!("{base}.attention.{name}.bias")))?;
+            bias_add_cols(gpu, &arena, t, &w.arena, w.get(&format!("{base}.attention.{name}.bias"))?)?;
         }
         to_heads(gpu, &arena, &b.q, &b.qh, 1, steps, HEADS, HEAD_D)?;
         to_heads(gpu, &arena, &b.k, &b.kh, 1, steps, HEADS, HEAD_D)?;
@@ -202,7 +202,7 @@ pub fn hubert_encoder_with_taps(
         )?;
         from_heads(gpu, &arena, &b.oh, &b.attn, 1, steps, HEADS, HEAD_D)?;
         linear(gpu, blas, w, &format!("{base}.attention.out_proj.weight"), &b.attn, &arena, &b.proj, steps, C, C)?;
-        bias_add_cols(gpu, &arena, &b.proj, &w.arena, w.get(&format!("{base}.attention.out_proj.bias")))?;
+        bias_add_cols(gpu, &arena, &b.proj, &w.arena, w.get(&format!("{base}.attention.out_proj.bias"))?)?;
         if l == 0 {
             taps("hubert_l0_attention", &arena, &b.proj);
         }
@@ -215,13 +215,13 @@ pub fn hubert_encoder_with_taps(
         copy_f16(gpu, &arena, &b.normed, &x)?;
 
         linear(gpu, blas, w, &format!("{base}.feed_forward.intermediate_dense.weight"), &x, &arena, &b.inter, steps, C, FFN)?;
-        bias_add_cols(gpu, &arena, &b.inter, &w.arena, w.get(&format!("{base}.feed_forward.intermediate_dense.bias")))?;
+        bias_add_cols(gpu, &arena, &b.inter, &w.arena, w.get(&format!("{base}.feed_forward.intermediate_dense.bias"))?)?;
         if l == 0 {
             taps("hubert_l0_inter", &arena, &b.inter);
         }
         bias_gelu(gpu, &arena, &b.inter, &b.zero)?;
         linear(gpu, blas, w, &format!("{base}.feed_forward.output_dense.weight"), &b.inter, &arena, &b.ffn, steps, FFN, C)?;
-        bias_add_cols(gpu, &arena, &b.ffn, &w.arena, w.get(&format!("{base}.feed_forward.output_dense.bias")))?;
+        bias_add_cols(gpu, &arena, &b.ffn, &w.arena, w.get(&format!("{base}.feed_forward.output_dense.bias"))?)?;
         if l == 0 {
             taps("hubert_l0_out", &arena, &b.ffn);
         }
@@ -272,13 +272,13 @@ fn conv3(
     cout: usize,
 ) -> Result<()> {
     jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, arena, x, cols, t, t, 3, 1, 1, 1)?;
-    blas.gemm_f16(gpu, &w.arena.slice(w.get(name)), Op::N, &arena.slice(cols), Op::N, &arena.slice(out), cout, t, cin * 3, 1.0, 0.0)
+    blas.gemm_f16(gpu, &w.arena.slice(w.get(name)?), Op::N, &arena.slice(cols), Op::N, &arena.slice(out), cout, t, cin * 3, 1.0, 0.0)
         .map_err(|e| TtsError::Render(format!("semantic GEMM {name} failed: {e}")))
 }
 
 /// A k1 convolution through one GEMM.
 fn conv1x1(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, name: &str, x: &Tensor, arena: &Arena, out: &Tensor, t: usize, c: usize) -> Result<()> {
-    blas.gemm_f16(gpu, &w.arena.slice(w.get(name)), Op::N, &arena.slice(x), Op::N, &arena.slice(out), c, t, c, 1.0, 0.0)
+    blas.gemm_f16(gpu, &w.arena.slice(w.get(name)?), Op::N, &arena.slice(x), Op::N, &arena.slice(out), c, t, c, 1.0, 0.0)
         .map_err(|e| TtsError::Render(format!("semantic GEMM {name} failed: {e}")))
 }
 
@@ -324,7 +324,7 @@ pub fn encoder_semantic(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, features: &[
             std::mem::swap(&mut cur, &mut other);
         }
         conv3(gpu, blas, w, &format!("{base}.conv.weight"), &cur, &arena, &cols, &out, steps, C, C)?;
-        bias_add_rows(gpu, &arena, &out, &w.arena, w.get(&format!("{base}.conv.bias")))?;
+        bias_add_rows(gpu, &arena, &out, &w.arena, w.get(&format!("{base}.conv.bias"))?)?;
         copy_f16(gpu, &arena, &out, &cur)?;
     }
     arena.download::<half::f16>(gpu, &cur).map_err(|e| TtsError::Render(format!("semantic download failed: {e}")))
@@ -360,10 +360,10 @@ pub fn hubert_features(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave16: &[f32
     let arena = Arena::new(gpu, &plan)?;
     arena.upload(gpu, &xin, &x)?;
     jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, &arena, &xin, &cols, t, tout0, 10, 5, 0, 1)?;
-    blas.gemm_f16(gpu, &w.arena.slice(w.get("semantic_model.feature_extractor.conv_layers.0.conv.weight")), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), 512, tout0, 10, 1.0, 0.0)
+    blas.gemm_f16(gpu, &w.arena.slice(w.get("semantic_model.feature_extractor.conv_layers.0.conv.weight")?), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), 512, tout0, 10, 1.0, 0.0)
         .map_err(|e| TtsError::Render(format!("feature conv0 failed: {e}")))?;
-    let gwh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_extractor.conv_layers.0.layer_norm.weight"))?;
-    let gbh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_extractor.conv_layers.0.layer_norm.bias"))?;
+    let gwh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_extractor.conv_layers.0.layer_norm.weight")?)?;
+    let gbh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_extractor.conv_layers.0.layer_norm.bias")?)?;
     arena.upload(gpu, &gw, &gwh)?;
     arena.upload(gpu, &gb, &gbh)?;
     jeuvoice_gpu::ops::groupnorm_gelu(gpu, &arena, &out, &gw, &gb, 512, tout0, 1e-5)?;
@@ -382,7 +382,7 @@ pub fn hubert_features(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave16: &[f32
         let arena = Arena::new(gpu, &plan)?;
         arena.upload(gpu, &xin, &x)?;
         jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, &arena, &xin, &cols, t, tout, k, stride, 0, 1)?;
-        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("semantic_model.feature_extractor.conv_layers.{l}.conv.weight"))), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), c, tout, c * k, 1.0, 0.0)
+        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("semantic_model.feature_extractor.conv_layers.{l}.conv.weight"))?), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), c, tout, c * k, 1.0, 0.0)
             .map_err(|e| TtsError::Render(format!("feature conv{l} failed: {e}")))?;
         jeuvoice_gpu::ops::gelu(gpu, &arena, &out)?;
         x = arena.download::<half::f16>(gpu, &out)?;
@@ -406,17 +406,17 @@ pub fn hubert_features(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave16: &[f32
         }
     }
     arena.upload(gpu, &xin, &xt)?;
-    let gh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_projection.layer_norm.weight"))?;
-    let bh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_projection.layer_norm.bias"))?;
+    let gh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_projection.layer_norm.weight")?)?;
+    let bh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_projection.layer_norm.bias")?)?;
     arena.upload(gpu, &scratch, &gh)?;
     let gh16: Vec<half::f16> = gh.into_iter().map(half::f16::from_f32).collect();
     arena.upload(gpu, &gamma, &gh16)?;
     let bh16: Vec<half::f16> = bh.into_iter().map(half::f16::from_f32).collect();
     arena.upload(gpu, &beta, &bh16)?;
     layernorm(gpu, &arena, &xin, &gamma, &beta, &normed, EPS)?;
-    blas.gemm_f16(gpu, &arena.slice(&normed), Op::N, &w.arena.slice(w.get("semantic_model.feature_projection.projection.weight")), Op::T, &arena.slice(&out), t, C, c, 1.0, 0.0)
+    blas.gemm_f16(gpu, &arena.slice(&normed), Op::N, &w.arena.slice(w.get("semantic_model.feature_projection.projection.weight")?), Op::T, &arena.slice(&out), t, C, c, 1.0, 0.0)
         .map_err(|e| TtsError::Render(format!("feature projection failed: {e}")))?;
-    bias_add_cols(gpu, &arena, &out, &w.arena, w.get("semantic_model.feature_projection.projection.bias"))?;
+    bias_add_cols(gpu, &arena, &out, &w.arena, w.get("semantic_model.feature_projection.projection.bias")?)?;
     Ok(arena.download::<half::f16>(gpu, &out)?)
 }
 
@@ -435,9 +435,9 @@ pub fn fc(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, acoustic: &[half::f16], se
     let out = plan.add(DType::F16, &[ca + cs, steps]);
     let arena = Arena::new(gpu, &plan)?;
     arena.upload(gpu, &xin, &x)?;
-    blas.gemm_f16(gpu, &w.arena.slice(w.get("fc.weight")), Op::N, &arena.slice(&xin), Op::N, &arena.slice(&out), ca + cs, steps, ca + cs, 1.0, 0.0)
+    blas.gemm_f16(gpu, &w.arena.slice(w.get("fc.weight")?), Op::N, &arena.slice(&xin), Op::N, &arena.slice(&out), ca + cs, steps, ca + cs, 1.0, 0.0)
         .map_err(|e| TtsError::Render(format!("fc GEMM failed: {e}")))?;
-    bias_add_rows(gpu, &arena, &out, &w.arena, w.get("fc.bias"))?;
+    bias_add_rows(gpu, &arena, &out, &w.arena, w.get("fc.bias")?)?;
     Ok(arena.download::<half::f16>(gpu, &out)?)
 }
 
@@ -453,7 +453,7 @@ pub fn rvq_encode(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, embeddings: &[half
     let mut residual = embeddings.to_vec();
     let mut ids = vec![0i32; 8 * steps];
     for q in 0..8 {
-        let codes = w.arena.download::<half::f16>(gpu, w.get(&format!("quantizer.quantizers.{q}.codebook.embed")))?;
+        let codes = w.arena.download::<half::f16>(gpu, w.get(&format!("quantizer.quantizers.{q}.codebook.embed"))?)?;
         let norms: Vec<f32> = (0..n_codes)
             .map(|c| (0..dim).map(|d| { let v = codes[c * dim + d].to_f32(); v * v }).sum())
             .collect();
@@ -471,9 +471,9 @@ pub fn rvq_encode(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, embeddings: &[half
         arena.upload(gpu, &tn, &norms)?;
         arena.upload(gpu, &tc, &codes)?;
 
-        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_in.weight"))), Op::N, &arena.slice(&r), Op::N, &arena.slice(&proj), dim, steps, n_codes, 1.0, 0.0)
+        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_in.weight"))?), Op::N, &arena.slice(&r), Op::N, &arena.slice(&proj), dim, steps, n_codes, 1.0, 0.0)
             .map_err(|e| TtsError::Render(format!("rvq project_in {q} failed: {e}")))?;
-        bias_add_rows(gpu, &arena, &proj, &w.arena, w.get(&format!("quantizer.quantizers.{q}.project_in.bias")))?;
+        bias_add_rows(gpu, &arena, &proj, &w.arena, w.get(&format!("quantizer.quantizers.{q}.project_in.bias"))?)?;
         jeuvoice_gpu::ops::nearest_code(gpu, &arena, &proj, &arena, &tc, &arena, &tn, &arena, &ids_t)?;
         let frame_ids = arena.download::<i32>(gpu, &ids_t)?;
 
@@ -485,9 +485,9 @@ pub fn rvq_encode(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, embeddings: &[half
             }
         }
         arena.upload(gpu, &dec_in, &di)?;
-        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_out.weight"))), Op::N, &arena.slice(&dec_in), Op::N, &arena.slice(&decoded), n_codes, steps, dim, 1.0, 0.0)
+        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_out.weight"))?), Op::N, &arena.slice(&dec_in), Op::N, &arena.slice(&decoded), n_codes, steps, dim, 1.0, 0.0)
             .map_err(|e| TtsError::Render(format!("rvq project_out {q} failed: {e}")))?;
-        bias_add_rows(gpu, &arena, &decoded, &w.arena, w.get(&format!("quantizer.quantizers.{q}.project_out.bias")))?;
+        bias_add_rows(gpu, &arena, &decoded, &w.arena, w.get(&format!("quantizer.quantizers.{q}.project_out.bias"))?)?;
         let dec = arena.download::<half::f16>(gpu, &decoded)?;
         for (r, d) in residual.iter_mut().zip(&dec) {
             *r = half::f16::from_f32(r.to_f32() - d.to_f32());
@@ -523,7 +523,7 @@ fn conv_f32(
     let arena = Arena::new(gpu, &plan)?;
     arena.upload(gpu, &x, input)?;
     jeuvoice_gpu::ops::conv1d_im2col_gen_f32(gpu, &arena, &x, &cols, t, tout, kk, stride, pad, dilation)?;
-    blas.gemm_f32(gpu, &w.arena.slice(w.get(weight)), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), cout, tout, cin * kk, 1.0, 0.0)
+    blas.gemm_f32(gpu, &w.arena.slice(w.get(weight)?), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), cout, tout, cin * kk, 1.0, 0.0)
         .map_err(|e| TtsError::Render(format!("acoustic GEMM {weight} failed: {e}")))?;
     if let Some(name) = bias {
         arena.upload(gpu, &b, &host_bias(w, gpu, name, cout)?)?;
@@ -534,7 +534,7 @@ fn conv_f32(
 
 /// Read a bias vector of `n` values from the encoder weights as a flat F32 vector.
 fn host_bias(w: &EncoderWeights, gpu: &Gpu, name: &str, n: usize) -> Result<Vec<f32>> {
-    Ok(w.arena.download::<f32>(gpu, &w.get(name).reshaped(&[1, n]))?)
+    Ok(w.arena.download::<f32>(gpu, &w.get(name)?.reshaped(&[1, n]))?)
 }
 
 /// Snake on a channels-first F32 host vector, run on the GPU.
@@ -696,23 +696,40 @@ fn encoder_worker(rx: std::sync::mpsc::Receiver<Message>) {
                 reply.send(()).ok();
             }
             Message::Encode { wave24, wave16, reply } => {
-                let result = (|| -> std::result::Result<Vec<i32>, String> {
-                    if model.is_none() {
-                        let gpu = Gpu::open(0).map_err(|e| e.to_string())?;
-                        let blas = Blas::load(&gpu).map_err(|e| e.to_string())?;
-                        let root = crate::config::default_cache_root();
-                        let over = std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok();
-                        let dir = crate::config::model_dir(&root, over.as_deref()).map_err(|e| e.to_string())?;
-                        let w = EncoderWeights::load(&gpu, &dir).map_err(|e| e.to_string())?;
-                        model = Some((gpu, blas, w));
-                        HOLDS.store(true, std::sync::atomic::Ordering::SeqCst);
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    (|| -> std::result::Result<Vec<i32>, String> {
+                        if model.is_none() {
+                            let gpu = Gpu::open(0).map_err(|e| e.to_string())?;
+                            let blas = Blas::load(&gpu).map_err(|e| e.to_string())?;
+                            let root = crate::config::default_cache_root();
+                            let over = std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok();
+                            let dir = crate::config::model_dir(&root, over.as_deref()).map_err(|e| e.to_string())?;
+                            let w = EncoderWeights::load(&gpu, &dir).map_err(|e| e.to_string())?;
+                            model = Some((gpu, blas, w));
+                            HOLDS.store(true, std::sync::atomic::Ordering::SeqCst);
+                        }
+                        let Some((gpu, blas, w)) = model.as_ref() else {
+                            return Err("the encoder did not load".into());
+                        };
+                        encode_wav(gpu, blas, w, &wave24, &wave16).map_err(|e| e.to_string())
+                    })()
+                }));
+                match result {
+                    Ok(result) => {
+                        reply.send(result).ok();
                     }
-                    let Some((gpu, blas, w)) = model.as_ref() else {
-                        return Err("the encoder did not load".into());
-                    };
-                    encode_wav(gpu, blas, w, &wave24, &wave16).map_err(|e| e.to_string())
-                })();
-                reply.send(result).ok();
+                    Err(_) => {
+                        // A panic: drop the model, free the card and stay alive for the next
+                        // message. The next encode loads the encoder again from a clean state.
+                        model = None;
+                        HOLDS.store(false, std::sync::atomic::Ordering::SeqCst);
+                        reply
+                            .send(Err(
+                                "the voice encoder failed on the graphics card. The card is free; try again.".into()
+                            ))
+                            .ok();
+                    }
+                }
             }
         }
     }
