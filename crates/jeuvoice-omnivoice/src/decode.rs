@@ -326,7 +326,7 @@ fn sample_row_inner<F: FnMut(usize) -> f32>(
 
 /// One row of the product mode: the token from the top-k filtered distribution with Gumbel
 /// noise, and the confidence of the unfiltered distribution for the position score.
-#[cfg(any(feature = "cuda-kernels", test))]
+#[cfg(test)]
 fn sample_row(c: &[f32], u: &[f32], guidance: f32, mask_id: usize, temperature: f32, y: &mut [f32], rng: &mut Rng) -> (f32, i32) {
     sample_row_inner(c, u, guidance, mask_id, temperature, y, |_| rng.gumbel())
 }

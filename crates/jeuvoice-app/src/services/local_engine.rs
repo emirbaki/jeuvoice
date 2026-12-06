@@ -224,6 +224,7 @@ impl Downloads {
     }
 
     /// The same layout with another hub, for tests and developer tools.
+    #[cfg(test)]
     pub fn with_hub(data_dir: PathBuf, hub: Box<dyn Hub + Send + Sync>) -> Self {
         Self { data_dir, hub }
     }
@@ -248,12 +249,17 @@ pub fn app_data_dir() -> PathBuf {
 pub struct LocalEngine {
     table: Arc<Mutex<Table>>,
     tx: mpsc::Sender<Command>,
+    // The handle detaches the worker on drop; the flags are shared with the worker. The GPU
+    // build reads them through other owners, so the fields only keep the objects alive.
+    #[allow(dead_code)]
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
     /// True while the worker holds the model on the card.
+    #[allow(dead_code)]
     holds: Arc<AtomicBool>,
     /// The adapter download. A test passes a fake hub.
     downloads: Arc<dyn AdapterDownloads>,
     /// True while a load renders one short text after the model load.
+    #[allow(dead_code)]
     warm_up: Arc<AtomicBool>,
 }
 
@@ -308,6 +314,7 @@ impl LocalEngine {
 
     /// Turn the load warm-up on or off. On is the default. A test turns it off to prove that
     /// it is optional; the first part then pays the kernel load itself.
+    #[cfg(test)]
     pub fn set_warm_up(&self, on: bool) {
         self.warm_up.store(on, Ordering::SeqCst);
     }
@@ -323,6 +330,7 @@ impl LocalEngine {
 
     /// Load and wait for the answer. The switch in `EngineService` uses this to find out
     /// whether the Rust path works before the app hands it a render.
+    #[cfg(test)]
     pub fn load_now(&self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<(), EngineError> {
         let job = self.queue_load(model, adapter, adapter_scale)?;
         let started = std::time::Instant::now();
@@ -623,7 +631,6 @@ fn worker_loop(
                 if released.is_err() {
                     // A panic in the unload: drop the voice and start clean on the next load.
                     voice = None;
-                    loaded_with = None;
                 }
                 card.release(Family::Voice);
                 holds.store(false, Ordering::SeqCst);

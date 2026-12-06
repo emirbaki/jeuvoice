@@ -26,6 +26,7 @@ pub enum EngineState {
 }
 
 /// The sentence for a build without the GPU kernels.
+#[cfg(any(test, not(feature = "cuda-kernels")))]
 pub fn no_voice_engine() -> &'static str {
     crate::i18n::tr!(
         "This build has no voice engine, so it cannot read text aloud. Install the release build.",

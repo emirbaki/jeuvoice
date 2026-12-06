@@ -103,7 +103,7 @@ impl CardOwner {
 
     /// Make room for `family`: unload every other family that holds the card and wait until
     /// each one is free. A family that does not let go gives a plain error.
-    #[cfg(test)]
+    #[cfg(any(feature = "cuda-kernels", test))]
     pub fn acquire(&self, family: Family) -> Result<(), String> {
         let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
         self.acquire_locked(family, &mut |_| {})
