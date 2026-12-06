@@ -88,32 +88,43 @@ pub fn register_card_family() {
     crate::services::card::owner().register(std::sync::Arc::new(EncoderCard));
 }
 
+/// The clone prompt of `clip` at `text`: decode, resample to 24 kHz, trim the silence,
+/// resample to 16 kHz, then run the encoder.
+///
+/// The caller must already own the card for the encoder. The Voices tab acquires it first;
+/// the Voice worker frees its own model before it calls this, so both paths run the same
+/// preprocessing and the same encode.
+#[cfg(feature = "cuda-kernels")]
+pub(crate) fn make_prompt(clip: &Path, text: &str) -> Result<jeuvoice_omnivoice::prompt_file::ClonePrompt, String> {
+    use jeuvoice_core::audio;
+    use jeuvoice_omnivoice::audio_prep::{HOP, prepare_wave, rms};
+    use jeuvoice_omnivoice::prompt_file::ClonePrompt;
+
+    let decoded = audio::decode(clip).map_err(|e| crate::core_text::audio_error(&e))?;
+    let wav24 = audio::resample_sinc(&decoded, 24_000);
+    let level = rms(&wav24.samples);
+    let samples = prepare_wave(&wav24.samples, 24_000);
+    if samples.len() < 2 * HOP {
+        return Err(crate::i18n::tr!(
+            "The clip has no clear speech in it after the silence is removed. Use another clip.",
+            "Sessizlik ayıklandıktan sonra klipte net konuşma kalmadı. Başka bir klip kullanın."
+        )
+        .into());
+    }
+    let wav16 = audio::resample_sinc(&audio::Audio { samples: samples.clone(), rate: 24_000 }, 16_000);
+    let ids = jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples)
+        .map_err(|e| crate::i18n::trf!("The voice prompt could not be prepared: {e}", "Ses istemi hazırlanamadı: {e}"))?;
+    ClonePrompt::new(ids, level, text.to_string())
+}
+
 #[cfg(feature = "cuda-kernels")]
 impl PromptMaker for RustEncoder {
     fn make(&self, clip: &Path, text: &str, dir: &Path) -> Result<Option<PathBuf>, String> {
-        use jeuvoice_core::audio;
-        use jeuvoice_omnivoice::audio_prep::{HOP, prepare_wave, rms};
-        use jeuvoice_omnivoice::prompt_file::ClonePrompt;
-
-        let decoded = audio::decode(clip).map_err(|e| crate::core_text::audio_error(&e))?;
-        let wav24 = audio::resample_sinc(&decoded, 24_000);
-        let level = rms(&wav24.samples);
-        let samples = prepare_wave(&wav24.samples, 24_000);
-        if samples.len() < 2 * HOP {
-            return Err(crate::i18n::tr!(
-                "The clip has no clear speech in it after the silence is removed. Use another clip.",
-                "Sessizlik ayıklandıktan sonra klipte net konuşma kalmadı. Başka bir klip kullanın."
-            )
-            .into());
-        }
-        let wav16 = audio::resample_sinc(&audio::Audio { samples: samples.clone(), rate: 24_000 }, 16_000);
         // One model family on the card: a loaded voice model goes before the encoder loads.
         crate::services::card::owner().acquire(crate::services::card::Family::Encoder)?;
-        let ids = jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples)
-            .map_err(|e| crate::i18n::trf!("The voice prompt could not be prepared: {e}", "Ses istemi hazırlanamadı: {e}"));
+        let prompt = make_prompt(clip, text);
         crate::services::card::owner().release(crate::services::card::Family::Encoder);
-        let ids = ids?;
-        let prompt = ClonePrompt::new(ids, level, text.to_string())?;
+        let prompt = prompt?;
         let path = dir.join(format!("prompt-{}-{}.bin", std::process::id(), stamp()));
         prompt
             .write(&path)

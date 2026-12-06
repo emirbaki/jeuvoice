@@ -433,7 +433,8 @@ pub fn run(
     let mut chosen: Vec<Chosen> = Vec::new();
     let mut picks: Vec<BurstPick> = Vec::new();
     if !stopped {
-        let _ = api.unload();
+        // Whisper needs the card, but the host copy of the voice stays for the next render.
+        let _ = api.release_card();
         for (k, planned_word) in planned.iter().enumerate() {
             if cancel.load(Ordering::SeqCst) {
                 stopped = true;
@@ -1417,7 +1418,7 @@ mod tests {
                 tokens: part.tokens_file.clone().map(PathBuf::from),
             }];
             let kept = take_parts::save_take(&audio_dir.join(&take_file), &drafts, 0.1, RATE).expect("the take parts");
-            api.unload().ok();
+            api.release_card().ok();
 
             // The words of the real take. The guard uses the same lazy Whisper after the voice
             // model is free.

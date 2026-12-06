@@ -182,8 +182,12 @@ struct Table {
     loaded: bool,
 }
 
+/// The most jobs one table keeps. The app stays open all day, so finished rows must not pile up.
+const JOB_CAP: usize = 100;
+
 impl Table {
     fn add(&mut self, state: JobState) -> (JobId, Arc<AtomicBool>) {
+        self.prune();
         self.next += 1;
         let id = format!("local-{}", self.next);
         let flag = Arc::new(AtomicBool::new(false));
@@ -195,6 +199,22 @@ impl Table {
     fn update(&mut self, id: &JobId, f: impl FnOnce(&mut JobStatus)) {
         if let Some(status) = self.jobs.get_mut(id) {
             f(status);
+        }
+    }
+
+    /// Drop the oldest finished rows above the cap. A running job is never dropped.
+    fn prune(&mut self) {
+        while self.jobs.len() >= JOB_CAP {
+            let Some(oldest) = self
+                .jobs
+                .iter()
+                .find(|(_, s)| matches!(s.state, JobState::Done | JobState::Failed | JobState::Cancelled))
+                .map(|(id, _)| id.clone())
+            else {
+                break;
+            };
+            self.jobs.remove(&oldest);
+            self.cancel.remove(&oldest);
         }
     }
 }
@@ -261,6 +281,8 @@ pub struct LocalEngine {
     /// True while a load renders one short text after the model load.
     #[allow(dead_code)]
     warm_up: Arc<AtomicBool>,
+    /// False once the worker thread ended, so `health` does not report a dead engine as ready.
+    alive: Arc<AtomicBool>,
 }
 
 impl LocalEngine {
@@ -292,7 +314,8 @@ impl LocalEngine {
         let warm_up = Arc::new(AtomicBool::new(true));
         let worker_warm_up = warm_up.clone();
         let busy = Arc::new(AtomicBool::new(false));
-        let worker = Worker { holds: holds.clone(), busy: busy.clone(), card: card.clone() };
+        let alive = Arc::new(AtomicBool::new(true));
+        let worker = Worker { holds: holds.clone(), busy: busy.clone(), card: card.clone(), alive: alive.clone() };
         let thread = std::thread::Builder::new()
             .name("jeuvoice-local-engine".into())
             .spawn(move || {
@@ -306,7 +329,7 @@ impl LocalEngine {
                 worker_loop(voice, rx, shared, worker, worker_warm_up);
             })
             .expect("the voice worker starts");
-        let engine = Self { table, tx, worker: Mutex::new(Some(thread)), holds: holds.clone(), downloads, warm_up };
+        let engine = Self { table, tx, worker: Mutex::new(Some(thread)), holds: holds.clone(), downloads, warm_up, alive };
         // The encoder unloads the voice before it loads, so the two never share a 4 GB card.
         card.register(Arc::new(VoiceCard { holds, busy, tx: engine.tx.clone() }));
         engine
@@ -363,6 +386,9 @@ impl LocalEngine {
 
 impl EngineApi for LocalEngine {
     fn health(&self) -> Result<Health, EngineError> {
+        if !self.alive.load(Ordering::SeqCst) {
+            return Err(EngineError::Stopped);
+        }
         Ok(Health {
             ok: true,
             backend: "omnivoice (Rust)".into(),
@@ -381,6 +407,13 @@ impl EngineApi for LocalEngine {
     fn unload(&self) -> Result<(), EngineError> {
         let (reply, answer) = mpsc::channel();
         self.send(Command::Unload { reply, keep_host: false })?;
+        answer.recv_timeout(REPLY_LIMIT).map_err(|_| EngineError::Failed("The voice model did not unload. Try again.".into()))
+    }
+
+    fn release_card(&self) -> Result<(), EngineError> {
+        let (reply, answer) = mpsc::channel();
+        // The GPU copy goes; the host copy stays for the next render.
+        self.send(Command::Unload { reply, keep_host: true })?;
         answer.recv_timeout(REPLY_LIMIT).map_err(|_| EngineError::Failed("The voice model did not unload. Try again.".into()))
     }
 
@@ -435,6 +468,8 @@ struct Worker {
     /// True while a render job runs. The worker reads no command then.
     busy: Arc<AtomicBool>,
     card: Arc<CardOwner>,
+    /// False when this thread ends, so `health` sees a dead engine.
+    alive: Arc<AtomicBool>,
 }
 
 fn worker_loop(
@@ -444,7 +479,7 @@ fn worker_loop(
     worker: Worker,
     warm_up: Arc<AtomicBool>,
 ) {
-    let Worker { holds, busy, card } = worker;
+    let Worker { holds, busy, card, alive } = worker;
     let mut voice = voice;
     // What the card holds now: the app calls `load` before every render. The adapter strength is
     // part of the key: another preset strength must merge the adapter again.
@@ -646,6 +681,7 @@ fn worker_loop(
     }
     holds.store(false, Ordering::SeqCst);
     card.release(Family::Voice);
+    alive.store(false, Ordering::SeqCst);
 }
 
 /// The plain message of a worker panic.
@@ -1088,25 +1124,8 @@ impl LocalVoice for RustVoice {
     }
 
     fn prompt_from_clip(&mut self, clip: &Path, text: &str) -> Result<ClonePrompt, String> {
-        use jeuvoice_core::audio;
-        use jeuvoice_omnivoice::audio_prep::{HOP, prepare_wave, rms};
-
-        let decoded = audio::decode(clip).map_err(|e| crate::core_text::audio_error(&e))?;
-        let wav24 = audio::resample_sinc(&decoded, 24_000);
-        let level = rms(&wav24.samples);
-        let samples = prepare_wave(&wav24.samples, 24_000);
-        if samples.len() < 2 * HOP {
-            return Err(crate::i18n::tr!(
-                "The clip has no clear speech in it after the silence is removed. Use another clip.",
-                "Sessizlik ayıklandıktan sonra klipte net konuşma kalmadı. Başka bir klip kullanın."
-            )
-            .into());
-        }
-        let wav16 = audio::resample_sinc(&audio::Audio { samples: samples.clone(), rate: 24_000 }, 16_000);
         // The worker freed the card for the encoder before this call (`resolve_prompt`).
-        let ids = jeuvoice_omnivoice::audio_encode::encode_reference(&samples, &wav16.samples)
-            .map_err(|e| crate::i18n::trf!("The voice prompt could not be prepared: {e}", "Ses istemi hazırlanamadı: {e}"))?;
-        ClonePrompt::new(ids, level, text.to_string())
+        crate::services::clone_prompt::make_prompt(clip, text)
     }
 
     fn render(
@@ -1235,6 +1254,8 @@ mod tests {
         /// The warm-up count of the loads.
         warm_ups: Arc<AtomicUsize>,
         unloads: Arc<AtomicUsize>,
+        /// The free-the-card calls that keep the host copy.
+        releases: Arc<AtomicUsize>,
         /// The parts the worker handed to the voice.
         seen: Arc<Mutex<Vec<PartJob>>>,
         /// The part index that stops after one step, as a cancel inside a decode does.
@@ -1261,6 +1282,7 @@ mod tests {
                 loads: Arc::new(AtomicUsize::new(0)),
                 warm_ups: Arc::new(AtomicUsize::new(0)),
                 unloads: Arc::new(AtomicUsize::new(0)),
+                releases: Arc::new(AtomicUsize::new(0)),
                 seen: Arc::new(Mutex::new(Vec::new())),
                 stop_at: None,
                 fail_at: None,
@@ -1341,6 +1363,12 @@ mod tests {
 
         fn unload(&mut self) {
             self.unloads.fetch_add(1, Ordering::SeqCst);
+            self.loaded = false;
+        }
+
+        fn release_card(&mut self) {
+            // The GPU copy goes; the host copy would stay on the real voice.
+            self.releases.fetch_add(1, Ordering::SeqCst);
             self.loaded = false;
         }
 
@@ -2163,5 +2191,37 @@ mod tests {
         let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         assert_eq!(wait(&api, &job).state, JobState::Done);
         assert_eq!(loads.load(Ordering::SeqCst), 2, "the model loads again");
+    }
+
+    #[test]
+    fn releasing_the_card_keeps_the_host_copy() {
+        let fake = FakeVoice::new();
+        let (releases, unloads) = (fake.releases.clone(), fake.unloads.clone());
+        let api = engine_on(Arc::new(CardOwner::new(Vec::new())), fake);
+        api.release_card().unwrap();
+        assert_eq!(releases.load(Ordering::SeqCst), 1, "the keep-host path ran");
+        assert_eq!(unloads.load(Ordering::SeqCst), 0, "the host copy was not dropped");
+        assert!(!api.health().unwrap().model_loaded, "the card is free");
+    }
+
+    #[test]
+    fn the_finished_jobs_are_pruned() {
+        let mut table = Table::default();
+        for _ in 0..(JOB_CAP + 10) {
+            let (id, _) = table.add(JobState::Waiting);
+            table.update(&id, |s| s.state = JobState::Done);
+        }
+        assert_eq!(table.jobs.len(), JOB_CAP, "the table keeps its cap");
+        assert!(table.jobs.values().all(|s| s.state == JobState::Done), "only finished rows are dropped");
+        assert_eq!(table.cancel.len(), JOB_CAP, "the cancel flags go with their jobs");
+    }
+
+    #[test]
+    fn a_dead_worker_is_not_ready() {
+        let api = engine_on(Arc::new(CardOwner::new(Vec::new())), FakeVoice::new());
+        assert!(api.health().unwrap().ok, "a live worker is ready");
+        api.tx.send(Command::Stop).unwrap();
+        api.worker.lock().unwrap().take().expect("the worker handle").join().expect("the worker ends");
+        assert_eq!(api.health().unwrap_err(), EngineError::Stopped, "a dead worker is not ready");
     }
 }

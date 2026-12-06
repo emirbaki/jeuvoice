@@ -236,6 +236,11 @@ pub trait EngineApi: Send + Sync {
     /// 1.0 is the adapter as trained, 0.0 the base model.
     fn load(&self, model: &str, adapter_dir: Option<&str>, adapter_scale: f32, device: &str) -> Result<JobId, EngineError>;
     fn unload(&self) -> Result<(), EngineError>;
+    /// Free the graphics card but keep the host weight copy, so the next render loads from RAM
+    /// instead of the disk. The default frees everything; the Rust engine keeps the host copy.
+    fn release_card(&self) -> Result<(), EngineError> {
+        self.unload()
+    }
     fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError>;
     /// Render one span of a take again and keep every other token (handoff 2026-12-04).
     ///
