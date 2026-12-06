@@ -7,7 +7,10 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::terms::Terms;
@@ -171,25 +174,191 @@ pub fn project_file(dir: &Path) -> PathBuf {
     dir.join("project.json")
 }
 
-/// Save the project: write `project.json.tmp`, then rename.
+/// Save the project: a unique temp file, then a sync, the backup, and the rename.
 pub fn save(project: &Project, dir: &Path) -> io::Result<()> {
-    let json = serde_json::to_vec_pretty(project).map_err(io::Error::other)?;
+    save_json(project, dir, "project.json")
+}
+
+/// The name of the one backup file next to a project file.
+pub fn backup_file(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{name}.bak"))
+}
+
+/// Serialize `value` into `dir/name` in one atomic step.
+///
+/// The previous `name` becomes `name.bak` when it parses, so a damaged file never replaces
+/// the last good backup.
+pub fn save_json<T: Serialize + DeserializeOwned>(value: &T, dir: &Path, name: &str) -> io::Result<()> {
+    let json = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
+    let backup = read_json::<T>(&dir.join(name)).is_ok();
+    write_atomic(dir, name, &json, backup)
+}
+
+/// Write `bytes` to `dir/name`: a unique temp file in the same folder, flush, sync, backup,
+/// rename. The temp file is removed on error.
+pub fn write_atomic(dir: &Path, name: &str, bytes: &[u8], backup: bool) -> io::Result<()> {
+    use std::io::Write;
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join("project.json.tmp");
-    std::fs::write(&tmp, json)?;
-    std::fs::rename(&tmp, project_file(dir))?;
-    Ok(())
+    let target = dir.join(name);
+    let tmp = dir.join(format!(".{name}.tmp-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let write = (|| -> io::Result<()> {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.flush()?;
+        file.sync_all()?;
+        drop(file);
+        if backup && target.exists() {
+            let bak = backup_file(dir, name);
+            std::fs::copy(&target, &bak)?;
+            let bak_file = std::fs::OpenOptions::new().write(true).open(&bak)?;
+            bak_file.sync_all()?;
+        }
+        std::fs::rename(&tmp, &target)
+    })();
+    if write.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    write
+}
+
+fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, ProjectError> {
+    let bytes = std::fs::read(path).map_err(|e| {
+        if e.kind() == io::ErrorKind::NotFound {
+            ProjectError::NotFound(path.to_path_buf())
+        } else {
+            ProjectError::Damaged(e.to_string())
+        }
+    })?;
+    serde_json::from_slice(&bytes).map_err(|e| ProjectError::Damaged(e.to_string()))
+}
+
+/// Read `dir/name`; when it does not parse, read `dir/name.bak`. The flag says the backup ran.
+pub fn load_json_backup<T: DeserializeOwned>(dir: &Path, name: &str) -> Result<(T, bool), ProjectError> {
+    match read_json::<T>(&dir.join(name)) {
+        Ok(value) => Ok((value, false)),
+        Err(ProjectError::Damaged(why)) => match read_json::<T>(&backup_file(dir, name)) {
+            Ok(value) => Ok((value, true)),
+            Err(_) => Err(ProjectError::Damaged(why)),
+        },
+        Err(e) => Err(e),
+    }
+}
+
+/// One background writer for one project file.
+///
+/// The newest snapshot wins: older snapshots that wait in the channel are dropped unread.
+pub struct SaveWorker<T> {
+    tx: mpsc::Sender<SaveJob<T>>,
+}
+
+struct SaveJob<T> {
+    snapshot: T,
+    dir: PathBuf,
+    name: &'static str,
+    done: Box<dyn FnOnce(io::Result<()>) + Send>,
+}
+
+impl<T: Serialize + DeserializeOwned + Send + 'static> SaveWorker<T> {
+    /// Start the writer thread. It exits when the tab drops the worker.
+    pub fn spawn() -> Self {
+        let (tx, rx) = mpsc::channel::<SaveJob<T>>();
+        std::thread::spawn(move || {
+            while let Ok(mut job) = rx.recv() {
+                // Keep the newest snapshot and forget the ones behind it.
+                while let Ok(next) = rx.try_recv() {
+                    job = next;
+                }
+                let result = save_json(&job.snapshot, &job.dir, job.name);
+                (job.done)(result);
+            }
+        });
+        Self { tx }
+    }
+
+    /// Queue a snapshot. `done` runs after this snapshot is written, or never when a newer
+    /// snapshot replaces it.
+    pub fn send(&self, snapshot: T, dir: PathBuf, name: &'static str, done: impl FnOnce(io::Result<()>) + Send + 'static) {
+        let _ = self.tx.send(SaveJob { snapshot, dir, name, done: Box::new(done) });
+    }
+}
+
+/// Load the project in `dir`, with the backup when the file does not parse.
+///
+/// The flag is true when the backup was used, so the caller can tell the user.
+pub fn load_with_backup(dir: &Path) -> Result<(Project, bool), ProjectError> {
+    let (project, restored) = load_json_backup::<Project>(dir, "project.json")?;
+    if project.version != PROJECT_VERSION {
+        return Err(ProjectError::Damaged(format!("version {}", project.version)));
+    }
+    Ok((project, restored))
 }
 
 /// Load the project in `dir`.
 pub fn load(dir: &Path) -> Result<Project, ProjectError> {
-    let path = project_file(dir);
-    let bytes = std::fs::read(&path).map_err(|e| {
-        if e.kind() == io::ErrorKind::NotFound { ProjectError::NotFound(path.clone()) } else { ProjectError::Damaged(e.to_string()) }
-    })?;
-    let project: Project = serde_json::from_slice(&bytes).map_err(|e| ProjectError::Damaged(e.to_string()))?;
-    if project.version != PROJECT_VERSION {
-        return Err(ProjectError::Damaged(format!("version {}", project.version)));
+    load_with_backup(dir).map(|(project, _)| project)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn named(name: &str) -> Project {
+        Project {
+            version: PROJECT_VERSION,
+            name: name.into(),
+            script: "Bir metin.".into(),
+            preset: "test".into(),
+            terms: Default::default(),
+            render: Default::default(),
+            paragraphs: vec![],
+        }
     }
-    Ok(project)
+
+    #[test]
+    fn two_quick_saves_keep_the_newest_and_the_previous_file_is_the_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        save(&named("first"), dir.path()).unwrap();
+        save(&named("second"), dir.path()).unwrap();
+        assert_eq!(load(dir.path()).unwrap().name, "second");
+        let bak: Project = serde_json::from_slice(&std::fs::read(backup_file(dir.path(), "project.json")).unwrap()).unwrap();
+        assert_eq!(bak.name, "first", "the backup holds the previous good file");
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "no temp file stays behind");
+    }
+
+    #[test]
+    fn the_worker_keeps_only_the_newest_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let worker = SaveWorker::<Project>::spawn();
+        let (tx, rx) = mpsc::channel();
+        for name in ["one", "two", "three"] {
+            let done = tx.clone();
+            worker.send(named(name), dir.path().to_path_buf(), "project.json", move |result| {
+                let _ = done.send(result.is_ok());
+            });
+        }
+        drop(tx);
+        // Only the newest write reports; older queued snapshots are dropped without a report.
+        while let Ok(ok) = rx.recv_timeout(std::time::Duration::from_millis(300)) {
+            assert!(ok);
+        }
+        assert_eq!(load(dir.path()).unwrap().name, "three");
+    }
+
+    #[test]
+    fn a_damaged_project_file_falls_back_to_the_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        save(&named("good"), dir.path()).unwrap();
+        save(&named("newer"), dir.path()).unwrap();
+        std::fs::write(project_file(dir.path()), b"{ this is not json").unwrap();
+        let (project, restored) = load_with_backup(dir.path()).unwrap();
+        assert!(restored, "the backup answered");
+        assert_eq!(project.name, "good");
+        assert_eq!(load(dir.path()).unwrap().name, "good", "plain load uses the backup too");
+    }
 }

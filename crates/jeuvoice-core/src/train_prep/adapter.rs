@@ -214,7 +214,65 @@ pub fn fetch_adapter_with(
     if repo.trim().is_empty() {
         return Err(FetchError::Download);
     }
-    let files = hub.files(repo, token)?;
+    // A finished download writes the repo revision next to the files. The same revision on the
+    // Hub means the local copy is current: skip the download. The download also changes the
+    // file times, and the merged-weights cache key holds them, so a needless download also
+    // costs a new merge.
+    let marker = data_dir.join("models").join(repo.replace('/', "__")).join(REVISION_FILE);
+    let local_revision = std::fs::read_to_string(&marker).ok().map(|s| s.trim().to_string());
+    let snapshot = hub.snapshot(repo, token);
+    if let Err(e @ (FetchError::Token | FetchError::NotFound(_))) = &snapshot {
+        return Err(e.clone());
+    }
+    match (&snapshot, &local_revision) {
+        (Ok(snap), Some(local)) if *local == snap.revision => {
+            if let Some(dir) = local_adapter(data_dir, repo, subfolder) {
+                return Ok(dir);
+            }
+        }
+        // No connection: a finished earlier download is good enough.
+        (Err(FetchError::Download), Some(_)) => {
+            if let Some(dir) = local_adapter(data_dir, repo, subfolder) {
+                return Ok(dir);
+            }
+        }
+        _ => {}
+    }
+    // A half download must not pass as a finished one.
+    let _ = std::fs::remove_file(&marker);
+    // The snapshot holds the file list. A hub without one answers the list on its own.
+    let files = match &snapshot {
+        Ok(snap) => snap.files.iter().map(|f| f.path.clone()).collect(),
+        Err(_) => hub.files(repo, token)?,
+    };
+    let dir = download_adapter(hub, data_dir, repo, subfolder, token, &files)?;
+    if let Ok(snap) = &snapshot {
+        let _ = std::fs::write(&marker, &snap.revision);
+    }
+    Ok(dir)
+}
+
+/// The file that holds the revision of the last finished download, in the repo folder.
+pub const REVISION_FILE: &str = ".jeuvoice-revision";
+
+/// The local adapter folder for `subfolder`, then for the repo root, if it holds a config.
+fn local_adapter(data_dir: &Path, repo: &str, subfolder: Option<&str>) -> Option<PathBuf> {
+    let sub = subfolder.map(str::trim).filter(|s| !s.is_empty());
+    [sub, None]
+        .into_iter()
+        .map(|s| adapter_dir(data_dir, repo, s))
+        .find(|dir| dir.join("adapter_config.json").is_file())
+}
+
+/// Download every adapter file of `repo`: the subfolder first, then the repo root.
+fn download_adapter(
+    hub: &dyn Hub,
+    data_dir: &Path,
+    repo: &str,
+    subfolder: Option<&str>,
+    token: Option<&str>,
+    files: &[String],
+) -> Result<PathBuf, FetchError> {
     let mut candidates: Vec<Option<&str>> = Vec::new();
     if let Some(s) = subfolder.map(str::trim).filter(|s| !s.is_empty()) {
         candidates.push(Some(s));
@@ -345,6 +403,97 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let hub = Fake { files: vec![], fail: None };
         assert_eq!(fetch_adapter_with(&hub, tmp.path(), "  ", None, None), Err(FetchError::Download));
+    }
+
+    /// A hub with a revision that counts the downloads.
+    struct Versioned {
+        revision: std::sync::Mutex<String>,
+        online: std::sync::atomic::AtomicBool,
+        downloads: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Versioned {
+        fn new(revision: &str) -> Self {
+            Self {
+                revision: std::sync::Mutex::new(revision.into()),
+                online: std::sync::atomic::AtomicBool::new(true),
+                downloads: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+        fn count(&self) -> usize {
+            self.downloads.load(std::sync::atomic::Ordering::SeqCst)
+        }
+        fn up(&self) -> Result<(), FetchError> {
+            if self.online.load(std::sync::atomic::Ordering::SeqCst) { Ok(()) } else { Err(FetchError::Download) }
+        }
+    }
+
+    impl Hub for Versioned {
+        fn files(&self, _repo: &str, _token: Option<&str>) -> Result<Vec<String>, FetchError> {
+            self.up()?;
+            Ok(vec!["adapter_config.json".into(), "adapter_model.safetensors".into()])
+        }
+        fn download(&self, _repo: &str, file: &str, _token: Option<&str>, dest: &Path) -> Result<(), FetchError> {
+            self.up()?;
+            self.downloads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            std::fs::write(dest, file.as_bytes()).map_err(|e| FetchError::Save(e.to_string()))
+        }
+        fn snapshot(&self, _repo: &str, _token: Option<&str>) -> Result<Snapshot, FetchError> {
+            self.up()?;
+            let files = ["adapter_config.json", "adapter_model.safetensors"]
+                .into_iter()
+                .map(|p| RepoFile { path: p.into(), size: 0 })
+                .collect();
+            Ok(Snapshot { revision: self.revision.lock().unwrap().clone(), files })
+        }
+        fn open_file(&self, _repo: &str, _revision: &str, _file: &str, _token: Option<&str>, _offset: u64) -> Result<FileBody, FetchError> {
+            Err(FetchError::Download)
+        }
+    }
+
+    #[test]
+    fn the_same_revision_downloads_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = Versioned::new("aaa");
+        let first = fetch_adapter_with(&hub, tmp.path(), "org/tr3", Some(""), None).expect("fetch");
+        assert_eq!(hub.count(), 2);
+        let second = fetch_adapter_with(&hub, tmp.path(), "org/tr3", Some(""), None).expect("fetch");
+        assert_eq!(second, first);
+        assert_eq!(hub.count(), 2, "the second fetch used the local copy");
+    }
+
+    #[test]
+    fn a_new_revision_downloads_again() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = Versioned::new("aaa");
+        fetch_adapter_with(&hub, tmp.path(), "org/tr3", None, None).expect("fetch");
+        *hub.revision.lock().unwrap() = "bbb".into();
+        fetch_adapter_with(&hub, tmp.path(), "org/tr3", None, None).expect("fetch");
+        assert_eq!(hub.count(), 4);
+        let marker = tmp.path().join("models/org__tr3").join(REVISION_FILE);
+        assert_eq!(std::fs::read_to_string(marker).unwrap(), "bbb");
+    }
+
+    #[test]
+    fn no_connection_uses_a_finished_download() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = Versioned::new("aaa");
+        let first = fetch_adapter_with(&hub, tmp.path(), "org/tr3", None, None).expect("fetch");
+        hub.online.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(fetch_adapter_with(&hub, tmp.path(), "org/tr3", None, None), Ok(first));
+    }
+
+    #[test]
+    fn no_connection_without_a_finished_download_is_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let hub = Versioned::new("aaa");
+        hub.online.store(false, std::sync::atomic::Ordering::SeqCst);
+        // Files without the revision file are a half download.
+        let dir = tmp.path().join("models/org__tr3");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("adapter_config.json"), "{}").unwrap();
+        assert_eq!(fetch_adapter_with(&hub, tmp.path(), "org/tr3", None, None), Err(FetchError::Download));
     }
 
     #[test]

@@ -15,7 +15,8 @@ use crate::settings::MemStore;
 use crate::services::player::PlayerOwner;
 use crate::state::{App, Deps};
 use crate::view::view;
-use crate::voice::state::{VoiceStatus, projects_root};
+use crate::voice::autofix::BurstFlag;
+use crate::voice::state::{PendingAction, VoiceStatus, projects_root};
 
 /// A transcriber that hears one word per quarter second, so spans track audio length.
 struct Spanning;
@@ -332,9 +333,7 @@ impl EngineApi for Stopping {
 struct Rig {
     rt: Runtime<App>,
     tmp: tempfile::TempDir,
-}
-
-impl Rig {
+}impl Rig {
     fn with_engine(engine: Arc<dyn EngineApi>) -> Self {
         Self::with_all(engine, Arc::new(FakeTranscriber(heard("Joel Ellie"))))
     }
@@ -360,6 +359,7 @@ impl Rig {
         let mut app = App::new(deps);
         test_preset(&tmp.path().join("presets"));
         app.voice.set_dirs(tmp.path().join("presets"), tmp.path().join("projects"));
+        app.voice.deps.picks_dir = tmp.path().join("picks");
         app.voice.engine_api = Some(engine);
         App::setup(&mut app, Arc::new(|| {}));
         let mut rt = Runtime::new(app, view, size, Env { system_dark: true, scale: 2.0 });
@@ -754,6 +754,77 @@ fn drag_wave(rig: &mut Rig, a: f64, b: f64) {
 }
 
 #[test]
+fn a_second_voice_action_while_busy_does_nothing() {
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(FakeTranscriber(heard("Joel Ellie"))));
+    rig.paste_script("Joel sabah geldi.");
+    // Two direct calls in one frame: the second finds the first job running.
+    rig.rt.update(|s, _| {
+        s.generate_voice();
+        s.generate_voice();
+    });
+    rig.until("the render ends", |s| s.voice.timeline.is_some() && !s.voice.is_busy());
+    assert_eq!(spy.seen.lock().unwrap().len(), 1, "two calls make one render");
+}
+
+#[test]
+fn a_queued_retake_runs_as_a_retake() {
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(FakeTranscriber(heard("Joel Ellie"))));
+    rig.paste_script("Joel sabah geldi.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.is_some() && !s.voice.is_busy());
+    let before = spy.seen.lock().unwrap().len();
+
+    // A Retake pressed while the engine started waits as a retake.
+    rig.rt.update(|s, _| {
+        s.voice.pending = Some(PendingAction::Retakes { regions: vec![(0, (0.0, 0.2))], count: 1, stretch: None });
+        s.voice.status = VoiceStatus::StartingEngine;
+    });
+    let health = crate::services::engine_api::Health {
+        ok: true,
+        backend: "fake".into(),
+        device: "none".into(),
+        vram_total_gb: None,
+        model_loaded: true,
+        version: "test".into(),
+    };
+    rig.rt.update(move |s, _| {
+        s.transcribe.engine_mut().set_state_for_tests(crate::services::engine::EngineState::Ready(health))
+    });
+    rig.until("the queued retake ends", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 2) && !s.voice.is_busy()
+    });
+    let seen = spy.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), before + 1, "one render job");
+    assert_eq!(seen.last().unwrap().paragraphs, Some(vec![0]), "the queued action ran as a retake, not a generate");
+}
+
+#[test]
+fn a_broken_project_file_opens_the_backup_and_says_so() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    let dir = rig.dir().join("projects").join("Bozuk");
+    let project = jeuvoice_core::project::Project {
+        version: jeuvoice_core::project::PROJECT_VERSION,
+        name: "Bozuk".into(),
+        script: "Bir metin.".into(),
+        preset: "test".into(),
+        terms: Default::default(),
+        render: Default::default(),
+        paragraphs: vec![],
+    };
+    jeuvoice_core::project::save(&project, &dir).unwrap();
+    jeuvoice_core::project::save(&project, &dir).unwrap();
+    std::fs::write(dir.join("project.json"), b"not json").unwrap();
+    rig.rt.update(|s, _| s.voice.open_project(&dir));
+    assert_eq!(
+        rig.rt.state.voice.notice.as_deref(),
+        Some("The project file was damaged. JeuVoice opened the backup.")
+    );
+    assert_eq!(rig.rt.state.voice.project.as_ref().map(|p| p.name.as_str()), Some("Bozuk"));
+}
+
+#[test]
 fn retake_use_take_and_undo() {
     let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
     let mut rig = Rig::with_all(spy, Arc::new(Spanning));
@@ -801,6 +872,31 @@ fn retake_use_take_and_undo() {
     rig.tap("voice-redo");
     rig.until("redo changes again", |s| {
         s.voice.timeline.as_ref().is_some_and(|t| t.audio.samples.len() == samples_after)
+    });
+}
+
+/// A reopened project has takes but no region. "Try 3 more" then retakes the whole panel
+/// paragraph, and "Use this take" replaces the whole paragraph.
+#[test]
+fn try_more_and_use_take_work_without_a_region() {
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy, Arc::new(Spanning));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    // As after a reopen: no selection and no region of this session.
+    rig.rt.state.voice.view.selection = None;
+    rig.rt.state.voice.retake_regions.clear();
+    rig.tap("voice-try-more");
+    rig.until("three takes appear", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 4));
+    let notice = rig.rt.state.voice.notice.clone().unwrap_or_default();
+    assert!(!notice.contains("region") && !notice.contains("bölge"), "no 'drag a region' notice: {notice}");
+
+    rig.rt.state.voice.retake_regions.clear();
+    rig.tap("take-3");
+    rig.tap("voice-use-take");
+    rig.until("the take replaces the paragraph", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].base_take == 2 && p.paragraphs[0].splices.is_empty())
     });
 }
 
@@ -1519,3 +1615,311 @@ fn the_recent_list_shows_eight_rows_and_leaves_the_script_on_screen() {
     assert!(play[1] + play[3] <= 560.0, "the play bar stays inside the window: {play:?}");
     assert!(viewport[1] + viewport[3] <= play[1] + 0.5, "the script stays above the play bar");
 }
+
+/// The fake engine, with a clean tone in place of the silent part. The detector scores the
+/// tone low, so a manual burst flag has a candidate that passes the keep rule.
+struct CleanInpaint {
+    inner: FakeEngineApi,
+}
+
+impl CleanInpaint {
+    fn new() -> Self {
+        Self { inner: FakeEngineApi::new() }
+    }
+}
+
+fn write_tone_part(path: &str) {
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 24_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut w = hound::WavWriter::create(path, spec).expect("the candidate part");
+    let n = 24_000;
+    for i in 0..n {
+        let v = (0.2 * (i as f32 * 220.0 * std::f32::consts::TAU / 24_000.0).sin()).clamp(-1.0, 1.0);
+        w.write_sample((v * i16::MAX as f32) as i16).expect("a sample");
+    }
+    w.finalize().expect("the candidate part ends");
+}
+
+impl EngineApi for CleanInpaint {
+    fn health(&self) -> Result<crate::services::engine_api::Health, crate::services::engine_api::EngineError> {
+        self.inner.health()
+    }
+    fn load(&self, m: &str, a: Option<&str>, s: f32, d: &str) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.load(m, a, s, d)
+    }
+    fn unload(&self) -> Result<(), crate::services::engine_api::EngineError> {
+        self.inner.unload()
+    }
+    fn render(&self, req: &RenderRequest) -> Result<JobId, crate::services::engine_api::EngineError> {
+        self.inner.render(req)
+    }
+    fn inpaint(
+        &self,
+        req: &RenderRequest,
+        spec: &crate::services::engine_api::InpaintSpec,
+    ) -> Result<JobId, crate::services::engine_api::EngineError> {
+        let job = self.inner.inpaint(req, spec)?;
+        if let Ok(status) = self.inner.job(&job)
+            && let Some(result) = status.render_result()
+        {
+            for part in result.parts {
+                write_tone_part(&part.file);
+            }
+        }
+        Ok(job)
+    }
+    fn job(&self, id: &JobId) -> Result<JobStatus, crate::services::engine_api::EngineError> {
+        self.inner.job(id)
+    }
+    fn cancel(&self, id: &JobId) -> Result<(), crate::services::engine_api::EngineError> {
+        self.inner.cancel(id)
+    }
+    fn fetch_adapter(&self, r: &str, s: Option<&str>, t: Option<&str>) -> Result<PathBuf, crate::services::engine_api::EngineError> {
+        self.inner.fetch_adapter(r, s, t)
+    }
+}
+
+#[test]
+fn fix_all_bursts_marks_the_word_fixes_it_and_reverts_it() {
+    let mut rig = Rig::with_all(Arc::new(CleanInpaint::new()), Arc::new(FakeTranscriber(heard("bir iki"))));
+    rig.paste_script("bir iki");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    // The fake take is silence, which the detector scores high. Mark the word by hand so the
+    // test targets the loop and not the model.
+    rig.rt.update(|s, _| {
+        s.voice.bursts = vec![BurstFlag { index: 0, para: 0, local: 0, word: "bir".into(), prob: 0.9 }];
+    });
+    rig.rt.frame(1.0 / 60.0);
+    assert_eq!(rig.text("voice-autofix-all"), "Fix bursts (1)");
+    assert!(rig.rt.state.voice.burst_marks().iter().any(|&(i, m)| i == 0 && m == crate::waveform::Mark::Burst));
+    rig.tap("voice-autofix-all");
+    rig.until("the picker shows the takes", |s| !s.voice.autofixing && s.voice.burst_walk.is_some());
+    let stats = rig.rt.state.voice.autofix_stats.clone().expect("stats");
+    assert_eq!((stats.words, stats.candidates), (1, 3), "{stats:?}");
+    let (n, count, pick) = rig.rt.state.voice.burst_heading().expect("a picker word");
+    assert_eq!((n, count), (1, 1));
+    assert_eq!(pick.candidates.len(), 3, "three scored takes");
+    assert_eq!(rig.rt.state.voice.autofix_changes.len(), 0, "nothing is applied yet");
+    let project = rig.rt.state.voice.project.as_ref().expect("a project");
+    assert_eq!(project.paragraphs[0].takes.len(), 4, "the old take and three candidates");
+    assert!(rig.on_screen("voice-burst-use"));
+    rig.tap("voice-burst-use");
+    rig.until("the picker moves on", |s| s.voice.burst_walk.is_none());
+    assert_eq!(rig.rt.state.voice.autofix_changes.len(), 1, "one changed word");
+    let log = rig.dir().join("picks").join("burst_picks.jsonl");
+    let text = std::fs::read_to_string(&log).expect("the pick is logged");
+    assert_eq!(text.lines().count(), 1, "one pick line");
+    assert!(text.contains("\"word\":\"bir\""), "{text}");
+    let project = rig.rt.state.voice.project.as_ref().expect("a project");
+    assert_ne!(project.paragraphs[0].base_take, 0, "a candidate is in use");
+    assert!(rig.on_screen("voice-autofix-revert-0"));
+    rig.rt.update(|s, _| s.voice.revert_burst(0));
+    rig.rt.frame(1.0 / 60.0);
+    let project = rig.rt.state.voice.project.as_ref().expect("a project");
+    assert_eq!(project.paragraphs[0].base_take, 0, "revert puts the old take back");
+    assert!(rig.rt.state.voice.autofix_changes.is_empty());
+}
+
+#[test]
+fn the_burst_fix_setting_is_off_by_default() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    assert!(!rig.rt.state.settings.voice_auto_fix);
+    rig.rt.update(|s, _| s.set_voice_auto_fix(true));
+    assert!(rig.rt.state.settings.voice_auto_fix);
+    // The switch lives in the Advanced panel, so the default layout is unchanged.
+    rig.paste_script("Bir paragraf.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.is_some());
+    rig.tap("voice-advanced");
+    assert!(rig.on_screen("voice-auto-fix"));
+}
+
+#[test]
+fn the_pick_log_setting_is_on_by_default_and_shows_in_advanced() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    assert!(rig.rt.state.settings.burst_save_picks, "the pick log is on by default");
+    rig.rt.update(|s, _| s.set_burst_save_picks(false));
+    assert!(!rig.rt.state.settings.burst_save_picks);
+    rig.paste_script("Bir paragraf.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.is_some());
+    rig.tap("voice-advanced");
+    assert!(rig.on_screen("voice-save-picks"));
+}
+
+// -- the bottom player bar --
+
+/// Give the open timeline a length that the 5 s buttons can move around in.
+fn stretch_timeline(rig: &mut Rig, duration: f64) {
+    rig.rt.update(|s, _| {
+        let t = s.voice.timeline.as_mut().expect("a timeline to stretch");
+        t.duration = duration;
+        t.audio.rate = 16_000;
+        t.audio.samples.resize((duration * 16_000.0) as usize, 0.0);
+        s.voice.view.span = duration;
+    });
+    rig.rt.frame(1.0 / 60.0);
+}
+
+/// A generated project with a 12.8 s timeline: long enough for a 5 s move each way.
+fn rig_with_a_long_timeline() -> Rig {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    stretch_timeline(&mut rig, 12.8);
+    rig
+}
+
+fn playhead(rig: &Rig) -> f64 {
+    rig.rt.state.voice.view.playhead
+}
+
+#[test]
+fn the_player_bar_plays_pauses_and_resumes_where_it_stopped() {
+    let mut rig = rig_with_a_long_timeline();
+    assert_eq!(rig.text("voice-play"), "Play", "a fresh timeline shows Play");
+    assert_eq!(rig.text("voice-time"), "0:00.0 / 0:12.8");
+
+    rig.tap("voice-play");
+    assert_eq!(rig.text("voice-play"), "Pause", "playing shows Pause");
+    // No device in the tests: put the playhead where the sound would have carried it.
+    rig.rt.update(|s, _| s.voice.view.playhead = 3.2);
+    rig.tap("voice-play");
+    assert_eq!(rig.text("voice-play"), "Resume", "paused mid-way shows Resume");
+    assert_eq!(playhead(&rig), 3.2, "pausing keeps the position");
+
+    rig.tap("voice-play");
+    assert_eq!(rig.text("voice-play"), "Pause", "Resume plays again");
+    assert_eq!(playhead(&rig), 3.2, "Resume continues from the paused position, not 0");
+    assert_eq!(rig.text("voice-time"), "0:03.2 / 0:12.8", "the read-out follows the playhead");
+}
+
+#[test]
+fn the_player_bar_moves_five_seconds_and_clamps() {
+    let mut rig = rig_with_a_long_timeline();
+    rig.rt.update(|s, _| s.voice.view.playhead = 6.0);
+
+    rig.tap("voice-player-back");
+    assert!((playhead(&rig) - 1.0).abs() < 1e-9, "back moves the playhead 5 s");
+
+    rig.rt.update(|s, _| s.voice.view.playhead = 2.0);
+    rig.tap("voice-player-back");
+    assert_eq!(playhead(&rig), 0.0, "back clamps at the start");
+    assert_eq!(rig.text("voice-play"), "Play", "at the start the bar shows Play");
+
+    rig.tap("voice-player-forward");
+    assert!((playhead(&rig) - 5.0).abs() < 1e-9, "forward moves the playhead 5 s");
+    assert_eq!(rig.text("voice-play"), "Resume", "a playhead moved mid-way can resume");
+
+    rig.rt.update(|s, _| s.voice.view.playhead = 10.0);
+    rig.tap("voice-player-forward");
+    assert_eq!(playhead(&rig), 12.8, "forward clamps at the end");
+    assert_eq!(rig.text("voice-play"), "Play", "the end stops the sound");
+    assert_eq!(rig.text("voice-time"), "0:12.8 / 0:12.8");
+}
+
+#[test]
+fn a_seek_while_playing_keeps_playing() {
+    let mut rig = rig_with_a_long_timeline();
+    rig.tap("voice-play");
+    rig.rt.update(|s, _| s.voice.view.playhead = 8.0);
+
+    rig.tap("voice-player-back");
+    assert!((playhead(&rig) - 3.0).abs() < 1e-9);
+    assert_eq!(rig.text("voice-play"), "Pause", "the bar keeps playing after a seek");
+
+    rig.tap("voice-player-forward");
+    assert!((playhead(&rig) - 8.0).abs() < 1e-9);
+    assert_eq!(rig.text("voice-play"), "Pause");
+}
+
+#[test]
+fn stop_puts_the_playhead_back_at_the_start() {
+    let mut rig = rig_with_a_long_timeline();
+    rig.tap("voice-play");
+    rig.rt.update(|s, _| s.voice.view.playhead = 4.0);
+
+    rig.tap("voice-player-stop");
+    assert_eq!(playhead(&rig), 0.0, "stop returns to the start");
+    assert_eq!(rig.text("voice-play"), "Play");
+    assert_eq!(rig.text("voice-time"), "0:00.0 / 0:12.8");
+}
+
+/// Press the pointer at `frac` of `key`'s width, as a click on a slider does.
+fn click_at(rig: &mut Rig, key: &str, frac: f32) {
+    let r = rect(rig, key);
+    let (x, y) = (r[0] + r[2] * frac, r[1] + r[3] * 0.5);
+    rig.rt.pointer_move(x, y);
+    rig.rt.pointer_down(x, y);
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.pointer_up(x, y);
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn the_volume_slider_sets_the_player_gain() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    assert_eq!(rig.rt.state.settings.volume, 100, "a fresh app is at full volume");
+    assert!((rig.rt.state.transcribe.player().gain() - 1.0).abs() < 1e-6);
+
+    click_at(&mut rig, "voice-volume", 0.5);
+    assert_eq!(rig.rt.state.settings.volume, 50, "the middle of the slider is 50 %");
+    assert!(
+        (rig.rt.state.transcribe.player().gain() - 0.25).abs() < 1e-6,
+        "a square curve: 50 % is a quarter of the level"
+    );
+
+    click_at(&mut rig, "voice-volume", 0.0);
+    assert_eq!(rig.rt.state.settings.volume, 0, "the start of the slider mutes");
+    assert!(rig.rt.state.transcribe.player().gain().abs() < 1e-6);
+}
+
+#[test]
+fn the_mute_icon_brings_back_the_last_volume() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    click_at(&mut rig, "voice-volume", 0.4);
+    assert_eq!(rig.rt.state.settings.volume, 40);
+
+    rig.tap("voice-volume-mute");
+    assert_eq!(rig.rt.state.settings.volume, 0, "the icon mutes");
+    assert!(rig.rt.state.transcribe.player().gain().abs() < 1e-6);
+
+    rig.tap("voice-volume-mute");
+    assert_eq!(rig.rt.state.settings.volume, 40, "a second press brings 40 % back");
+    assert!((rig.rt.state.transcribe.player().gain() - 0.16).abs() < 1e-6);
+}
+
+#[test]
+fn the_volume_survives_a_settings_reload() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    click_at(&mut rig, "voice-volume", 0.6);
+    assert_eq!(rig.rt.state.settings.volume, 60);
+
+    let path = rig.dir().join("config").join("settings.json");
+    let saved = crate::settings::Settings::load_from(&path);
+    assert_eq!(saved.volume, 60, "the drag end saved the volume");
+
+    // A fresh app on the same settings starts at the saved level.
+    let deps = Deps {
+        transcriber: Arc::new(FakeTranscriber(heard("Joel Ellie"))),
+        ensure_model: None,
+        cache_dir: Some(rig.dir().join("cache")),
+        sound: false,
+        model: None,
+        settings: saved,
+        settings_path: Some(path),
+        token_store: Arc::new(MemStore::default()),
+        setup_paths: None,
+    };
+    let app = App::new(deps);
+    assert_eq!(app.settings.volume, 60, "the saved volume loads at start");
+    assert!((app.transcribe.player().gain() - 0.36).abs() < 1e-6, "and reaches the shared player");
+}
+

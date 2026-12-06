@@ -388,9 +388,9 @@ fn local_hub(routes: Vec<(&'static str, u16, &'static str)>) -> String {
 fn the_http_client_maps_the_status_codes_and_writes_the_files() {
     let endpoint = local_hub(vec![
         (
-            "/api/models/org/demo",
+            "/api/models/org/demo?blobs=true",
             200,
-            r#"{"siblings":[{"rfilename":"lora/adapter_config.json"},{"rfilename":"lora/adapter_model.safetensors"},{"rfilename":"README.md"}]}"#,
+            r#"{"sha":"abc","siblings":[{"rfilename":"lora/adapter_config.json"},{"rfilename":"lora/adapter_model.safetensors"},{"rfilename":"README.md"}]}"#,
         ),
         ("/org/demo/resolve/main/lora/adapter_config.json", 200, "{}"),
         ("/org/demo/resolve/main/lora/adapter_model.safetensors", 200, "weights"),
@@ -405,13 +405,13 @@ fn the_http_client_maps_the_status_codes_and_writes_the_files() {
 
 #[test]
 fn the_http_client_tells_a_bad_token_from_a_missing_repo() {
-    let endpoint = local_hub(vec![("/api/models/org/locked", 401, "{}")]);
+    let endpoint = local_hub(vec![("/api/models/org/locked?blobs=true", 401, "{}")]);
     let hub = jeuvoice_core::train_prep::HttpHub { endpoint };
     let tmp = tempfile::tempdir().unwrap();
     let err = fetch_adapter_with(&hub, tmp.path(), "org/locked", None, Some("bad")).unwrap_err();
     assert_eq!(err.to_string(), "Add your Hugging Face token in Settings.");
 
-    let endpoint = local_hub(vec![("/api/models/org/yok", 404, "{}")]);
+    let endpoint = local_hub(vec![("/api/models/org/yok?blobs=true", 404, "{}")]);
     let hub = jeuvoice_core::train_prep::HttpHub { endpoint };
     let err = fetch_adapter_with(&hub, tmp.path(), "org/yok", None, None).unwrap_err();
     assert_eq!(err.to_string(), "The model repository org/yok was not found. Check the name.");

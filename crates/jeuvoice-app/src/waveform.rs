@@ -24,6 +24,7 @@ pub enum Mark {
     Added,
     Changed,
     LowProb,
+    Burst,
 }
 
 /// Height of the wave in points.
@@ -285,6 +286,8 @@ fn word_row<S: 'static>(
             red()
         } else if has(Mark::Added) {
             green()
+        } else if has(Mark::Burst) {
+            orange()
         } else {
             t.text
         };

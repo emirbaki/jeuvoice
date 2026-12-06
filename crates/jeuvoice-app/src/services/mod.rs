@@ -10,6 +10,7 @@ pub mod engine_api;
 pub mod gpu;
 #[cfg(feature = "cuda-kernels")]
 pub mod local_engine;
+pub mod mem;
 pub mod models;
 pub mod player;
 pub mod prep_jobs;

@@ -29,11 +29,13 @@ pub struct SharedPlayer {
     owner: Option<PlayerOwner>,
     sound: bool,
     error: Option<String>,
+    /// The playback level, 0 to 1. It stays here so a device that opens later takes it too.
+    gain: f32,
 }
 
 impl SharedPlayer {
     pub fn new(sound: bool) -> Self {
-        Self { playback: None, owner: None, sound, error: None }
+        Self { playback: None, owner: None, sound, error: None, gain: 1.0 }
     }
 
     /// Which tab owns the player now. The Voice tab (Plan 2) reads this.
@@ -81,13 +83,30 @@ impl SharedPlayer {
     fn ensure_device(&mut self) {
         if self.playback.is_none() && self.sound {
             match Playback::new() {
-                Ok(pb) => self.playback = Some(pb),
+                Ok(mut pb) => {
+                    pb.set_gain(self.gain);
+                    self.playback = Some(pb);
+                }
                 Err(e) => {
                     self.sound = false;
                     self.error = Some(e);
                 }
             }
         }
+    }
+
+    /// The playback level, 0 to 1. It reaches the sound output at once, also while it plays,
+    /// and every tab shares it because every tab shares this player.
+    pub fn set_gain(&mut self, gain: f32) {
+        self.gain = if gain.is_finite() { gain.clamp(0.0, 1.0) } else { 1.0 };
+        if let Some(pb) = self.playback.as_mut() {
+            pb.set_gain(self.gain);
+        }
+    }
+
+    /// The playback level, 0 to 1.
+    pub fn gain(&self) -> f32 {
+        self.gain
     }
 
     /// Load a clip for `owner`, taking the player. Takes the audio by value: no clone.

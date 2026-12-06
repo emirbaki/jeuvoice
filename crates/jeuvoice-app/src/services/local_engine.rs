@@ -96,6 +96,10 @@ pub struct InpaintJob {
     pub new_frames: usize,
     /// Add the silence tail at the end of the take, and cut its samples.
     pub tail: bool,
+    /// The frames of the part the decode reads. `None` reads the whole part.
+    pub window: Option<std::ops::Range<usize>>,
+    /// The part wave the windowed result is spliced into.
+    pub part_samples: Vec<f32>,
 }
 
 /// One loaded voice, as the worker sees it. `service::Voice` is the real one, and a test uses
@@ -155,6 +159,11 @@ pub trait LocalVoice {
     }
     /// Free the video memory.
     fn unload(&mut self);
+    /// Free the video memory but keep the prepared weights in host RAM, so a later load is a
+    /// host-to-device copy. The default frees everything.
+    fn release_card(&mut self) {
+        self.unload();
+    }
 }
 
 /// What the worker works on.
@@ -162,7 +171,7 @@ enum Command {
     Load { model: String, adapter: Option<PathBuf>, adapter_scale: f32, job: JobId },
     Render { req: Box<RenderRequest>, job: JobId, cancel: Arc<AtomicBool> },
     Inpaint { req: Box<RenderRequest>, spec: Box<InpaintSpec>, job: JobId, cancel: Arc<AtomicBool> },
-    Unload { reply: mpsc::Sender<()> },
+    Unload { reply: mpsc::Sender<()>, keep_host: bool },
     Stop,
 }
 
@@ -375,7 +384,7 @@ impl EngineApi for LocalEngine {
 
     fn unload(&self) -> Result<(), EngineError> {
         let (reply, answer) = mpsc::channel();
-        self.send(Command::Unload { reply })?;
+        self.send(Command::Unload { reply, keep_host: false })?;
         answer.recv_timeout(REPLY_LIMIT).map_err(|_| EngineError::Failed("The voice model did not unload. Try again.".into()))
     }
 
@@ -479,25 +488,35 @@ fn worker_loop(
                     s.message = crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into();
                 });
                 // One model family on the card: Whisper and the encoder go first.
-                let loaded = card.acquire(Family::Voice).map_err(|e| e.to_string()).and_then(|()| {
-                    voice
-                        .as_mut()
-                        .ok_or_else(|| "The Rust voice engine did not start.".to_string())?
-                        .load(&model, adapter.as_deref(), adapter_scale)
-                });
-                let loaded = loaded.and_then(|()| {
-                    if warm_up.load(Ordering::SeqCst) {
-                        let started = std::time::Instant::now();
-                        let result = voice
+                let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    card.acquire(Family::Voice).map_err(|e| e.to_string()).and_then(|()| {
+                        voice
                             .as_mut()
                             .ok_or_else(|| "The Rust voice engine did not start.".to_string())?
-                            .warm_up();
-                        eprintln!("the voice warms up in {:.1} s", started.elapsed().as_secs_f64());
-                        result
-                    } else {
-                        Ok(())
+                            .load(&model, adapter.as_deref(), adapter_scale)
+                    })
+                    .and_then(|()| {
+                        if warm_up.load(Ordering::SeqCst) {
+                            let started = std::time::Instant::now();
+                            let result = voice
+                                .as_mut()
+                                .ok_or_else(|| "The Rust voice engine did not start.".to_string())?
+                                .warm_up();
+                            eprintln!("the voice warms up in {:.1} s", started.elapsed().as_secs_f64());
+                            result
+                        } else {
+                            Ok(())
+                        }
+                    })
+                }));
+                let loaded = match loaded {
+                    Ok(loaded) => loaded,
+                    Err(_) => {
+                        panic_cleanup(&table, &job, &card, &holds, &mut voice);
+                        loaded_with = None;
+                        continue;
                     }
-                });
+                };
                 match loaded {
                     Ok(()) => {
                         holds.store(true, Ordering::SeqCst);
@@ -524,17 +543,27 @@ fn worker_loop(
             }
             Command::Render { req, job, cancel } => {
                 busy.store(true, Ordering::SeqCst);
-                let running = voice.as_mut().ok_or_else(|| "The Rust voice engine did not load the model.".to_string());
-                let outcome = match running {
-                    Ok(v) => {
-                        let mut swap = Swap { card: &card, holds: &holds, loaded_with: &loaded_with };
-                        resolve_prompt(v.as_mut(), &req, &mut swap)
-                            .and_then(|prompt| render_job(v.as_mut(), &req, prompt, &job, &cancel, &table))
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let running = voice.as_mut().ok_or_else(|| "The Rust voice engine did not load the model.".to_string());
+                    match running {
+                        Ok(v) => {
+                            let mut swap = Swap { card: &card, holds: &holds, loaded_with: &loaded_with };
+                            resolve_prompt(v.as_mut(), &req, &mut swap)
+                                .and_then(|prompt| render_job(v.as_mut(), &req, prompt, &job, &cancel, &table))
+                        }
+                        Err(e) => Err(e),
                     }
-                    Err(e) => Err(e),
-                };
+                }));
                 busy.store(false, Ordering::SeqCst);
                 let stopped = cancel.load(Ordering::SeqCst);
+                let outcome = match outcome {
+                    Ok(outcome) => outcome,
+                    Err(_) => {
+                        panic_cleanup(&table, &job, &card, &holds, &mut voice);
+                        loaded_with = None;
+                        continue;
+                    }
+                };
                 match outcome {
                     Ok(parts) => {
                         let result = RenderResult {
@@ -559,20 +588,30 @@ fn worker_loop(
             }
             Command::Inpaint { req, spec, job, cancel } => {
                 busy.store(true, Ordering::SeqCst);
-                let running = voice.as_mut().ok_or_else(|| "The Rust voice engine did not load the model.".to_string());
-                let outcome = match running {
-                    Ok(v) => {
-                        let mut swap = Swap { card: &card, holds: &holds, loaded_with: &loaded_with };
-                        take_tokens(v.as_mut(), &spec, &mut swap)
-                            .and_then(|known| {
-                                resolve_prompt(v.as_mut(), &req, &mut swap).map(|prompt| (known, prompt))
-                            })
-                            .and_then(|(known, prompt)| inpaint_job(v.as_mut(), &req, &spec, &known, prompt, &job, &cancel, &table))
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let running = voice.as_mut().ok_or_else(|| "The Rust voice engine did not load the model.".to_string());
+                    match running {
+                        Ok(v) => {
+                            let mut swap = Swap { card: &card, holds: &holds, loaded_with: &loaded_with };
+                            take_tokens(v.as_mut(), &spec, &mut swap)
+                                .and_then(|known| {
+                                    resolve_prompt(v.as_mut(), &req, &mut swap).map(|prompt| (known, prompt))
+                                })
+                                .and_then(|(known, prompt)| inpaint_job(v.as_mut(), &req, &spec, &known, prompt, &job, &cancel, &table))
+                        }
+                        Err(e) => Err(e),
                     }
-                    Err(e) => Err(e),
-                };
+                }));
                 busy.store(false, Ordering::SeqCst);
                 let stopped = cancel.load(Ordering::SeqCst);
+                let outcome = match outcome {
+                    Ok(outcome) => outcome,
+                    Err(_) => {
+                        panic_cleanup(&table, &job, &card, &holds, &mut voice);
+                        loaded_with = None;
+                        continue;
+                    }
+                };
                 match outcome {
                     Ok(parts) => {
                         let result = RenderResult { parts, pause: req.preset.pause, para_pause: req.preset.para_pause };
@@ -591,9 +630,20 @@ fn worker_loop(
                     }
                 }
             }
-            Command::Unload { reply } => {
-                if let Some(v) = voice.as_mut() {
-                    v.unload();
+            Command::Unload { reply, keep_host } => {
+                let released = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if let Some(v) = voice.as_mut() {
+                        if keep_host {
+                            v.release_card();
+                        } else {
+                            v.unload();
+                        }
+                    }
+                }));
+                if released.is_err() {
+                    // A panic in the unload: drop the voice and start clean on the next load.
+                    voice = None;
+                    loaded_with = None;
                 }
                 card.release(Family::Voice);
                 holds.store(false, Ordering::SeqCst);
@@ -609,6 +659,39 @@ fn worker_loop(
     }
     holds.store(false, Ordering::SeqCst);
     card.release(Family::Voice);
+}
+
+/// The plain message of a worker panic.
+fn worker_panic_message() -> String {
+    crate::i18n::tr!(
+        "The voice engine failed on the graphics card. The card is free; try again.",
+        "Ses motoru ekran kartında hata verdi. Kart serbest; yeniden deneyin."
+    )
+    .into()
+}
+
+/// After a panic in a command: drop the model, fail the job and free the card.
+///
+/// The worker stays alive. The next load starts the model again from a clean state.
+fn panic_cleanup(
+    table: &Mutex<Table>,
+    job: &JobId,
+    card: &CardOwner,
+    holds: &AtomicBool,
+    voice: &mut Option<Box<dyn LocalVoice>>,
+) {
+    if let Some(v) = voice.as_mut() {
+        v.unload();
+    }
+    card.release(Family::Voice);
+    holds.store(false, Ordering::SeqCst);
+    table.lock().unwrap_or_else(|e| e.into_inner()).loaded = false;
+    update(table, job, |s| {
+        s.state = JobState::Failed;
+        s.progress = s.progress.min(1.0);
+        s.message = String::new();
+        s.error = Some(worker_panic_message());
+    });
 }
 
 /// The worker state that a clip prompt changes: the encoder needs the card, so the worker
@@ -754,6 +837,8 @@ fn inpaint_job(
         span: spec.span.0..spec.span.1,
         new_frames: spec.new_frames,
         tail: spec.tail,
+        window: spec.window.map(|(a, b)| a..b),
+        part_samples: spec.part_samples.clone(),
     };
     update(table, job, |s| {
         s.state = JobState::Running;
@@ -826,7 +911,7 @@ impl CardFamily for VoiceCard {
             .to_string());
         }
         let (reply, answer) = mpsc::channel();
-        if self.tx.send(Command::Unload { reply }).is_err() {
+        if self.tx.send(Command::Unload { reply, keep_host: true }).is_err() {
             // The worker is gone, so nothing holds the card.
             self.holds.store(false, Ordering::SeqCst);
             return Ok(());
@@ -949,14 +1034,18 @@ fn write_wav(path: &Path, wave: &[f32]) -> Result<(), String> {
 }
 
 /// The real voice: `service::Voice` on the worker thread.
+///
+/// The prepared weights stay in host RAM when the card owner takes the card for Whisper or the
+/// encoder. A later load is then a host-to-device copy, not a disk read and an adapter merge.
 pub struct RustVoice {
     voice: Option<jeuvoice_omnivoice::service::Voice>,
+    host: Option<jeuvoice_omnivoice::weights::HostWeights>,
 }
 
 impl RustVoice {
     /// The voice for the worker. It holds nothing until `load` runs.
     pub fn new() -> Self {
-        Self { voice: None }
+        Self { voice: None, host: None }
     }
 }
 
@@ -980,9 +1069,43 @@ impl LocalVoice for RustVoice {
         }
         .map_err(|e| e.to_string())?;
         let started = std::time::Instant::now();
-        let voice = jeuvoice_omnivoice::service::Voice::load_with_scale(&dir, adapter, adapter_scale).map_err(|e| e.to_string())?;
-        eprintln!("the voice model loads in {:.1} s", started.elapsed().as_secs_f64());
+        // `JEUVOICE_WEIGHT_CACHE=0` turns the disk cache and the host copy off, so a developer
+        // can measure the old load path on the same build.
+        let cache_on = std::env::var("JEUVOICE_WEIGHT_CACHE").map(|v| v != "0").unwrap_or(true);
+        let key = jeuvoice_omnivoice::weights::weights_key(&dir, adapter, adapter_scale).map_err(|e| e.to_string())?;
+        // A host copy of the same key is the fastest load: no disk, no merge.
+        if cache_on
+            && let Some(host) = self.host.as_ref()
+            && host.key() == key
+            && let Ok(voice) = jeuvoice_omnivoice::service::Voice::load_from_host(&dir, host)
+        {
+            eprintln!("the voice model loads from host RAM in {:.1} s", started.elapsed().as_secs_f64());
+            self.voice = Some(voice);
+            return Ok(());
+        }
+        // A host copy is only kept when the machine has room for it. The check is cheap. A
+        // developer can force it with `JEUVOICE_WEIGHT_HOST=1` to measure the reload.
+        let force_host = std::env::var("JEUVOICE_WEIGHT_HOST").map(|v| v == "1").unwrap_or(false);
+        let keep_host = cache_on && (force_host || crate::services::mem::free_ram_gb().is_some_and(|gb| gb >= 6.0));
+        let cache = app_data_dir().join("weights-cache");
+        let (voice, host) = jeuvoice_omnivoice::service::Voice::load_cached(
+            &dir,
+            adapter,
+            adapter_scale,
+            cache_on.then_some(cache.as_path()),
+            keep_host,
+        )
+        .map_err(|e| e.to_string())?;
+        if !keep_host {
+            eprintln!("the host weight copy is skipped: free RAM is under 6 GB");
+        }
+        eprintln!(
+            "the voice model loads in {:.1} s{}",
+            started.elapsed().as_secs_f64(),
+            host.as_ref().map(|h| format!(", {} MB in host RAM", h.bytes() / (1024 * 1024))).unwrap_or_default()
+        );
         self.voice = Some(voice);
+        self.host = host;
         Ok(())
     }
 
@@ -1111,6 +1234,8 @@ impl LocalVoice for RustVoice {
             span: job.span.clone(),
             new_frames: job.new_frames,
             tail: job.tail,
+            take_samples: (!job.part_samples.is_empty()).then_some(job.part_samples.as_slice()),
+            window: job.window.clone(),
         };
         voice
             .render_inpaint(&req, progress, Some(cancel))
@@ -1122,6 +1247,12 @@ impl LocalVoice for RustVoice {
     }
 
     fn unload(&mut self) {
+        self.voice = None;
+        self.host = None;
+    }
+
+    fn release_card(&mut self) {
+        // The GPU copy goes; the host copy stays for the next load.
         self.voice = None;
     }
 }
@@ -1152,6 +1283,8 @@ mod tests {
         stop_at: Option<usize>,
         /// The part index that fails.
         fail_at: Option<usize>,
+        /// The part index that panics, as a missing tensor does.
+        panic_at: Option<usize>,
         steps: usize,
         /// A pause per step, so a test that samples the progress sees values inside a part.
         slow: bool,
@@ -1171,6 +1304,7 @@ mod tests {
                 seen: Arc::new(Mutex::new(Vec::new())),
                 stop_at: None,
                 fail_at: None,
+                panic_at: None,
                 steps: 4,
                 slow: false,
                 clip_while_loaded: Arc::new(Mutex::new(Vec::new())),
@@ -1231,6 +1365,9 @@ mod tests {
                     std::thread::sleep(std::time::Duration::from_millis(5));
                 }
                 progress(step, self.steps);
+            }
+            if self.panic_at == Some(part.index) {
+                panic!("the checkpoint has no tensor");
             }
             if self.fail_at == Some(part.index) {
                 return Err(RenderStop::Failed("the model ran out of memory".into()));
@@ -1818,6 +1955,90 @@ mod tests {
         }
     }
 
+    /// Cold, warm and reload-after-Whisper load times, cache off and cache on, median of three.
+    ///
+    ///     scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels --release \
+    ///       --bin jeuvoice-app -- --ignored --nocapture --test-threads 1 the_load_times
+    #[test]
+    #[ignore = "needs the GPU and the main model; the adapter is used when its folder is there"]
+    fn the_load_times_cold_warm_and_after_whisper() {
+        use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
+
+        struct Other(Arc<AtomicBool>);
+        impl CardFamily for Other {
+            fn family(&self) -> Family {
+                Family::Whisper
+            }
+            fn holds_card(&self) -> bool {
+                self.0.load(Ordering::SeqCst)
+            }
+            fn unload(&self) -> Result<(), String> {
+                self.0.store(false, Ordering::SeqCst);
+                Ok(())
+            }
+        }
+
+        let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref())
+            .expect("the main model folder");
+        let adapter = std::env::var("JEUVOICE_LOAD_ADAPTER").ok().map(PathBuf::from).filter(|p| p.is_dir());
+        let cache = app_data_dir().join("weights-cache");
+        let data = app_data_dir();
+        let start = |card: Arc<CardOwner>| {
+            LocalEngine::start_with_card(
+                || Ok(Box::new(RustVoice::new()) as Box<dyn LocalVoice>),
+                Arc::new(Downloads::http(data.clone())),
+                card,
+            )
+        };
+        let model = dir.to_string_lossy().into_owned();
+        let mut report: Vec<(String, Vec<f64>)> = Vec::new();
+        for cache_on in [false, true] {
+            // SAFETY: the test runs with --test-threads 1, so no other thread reads the env.
+            unsafe { std::env::set_var("JEUVOICE_WEIGHT_CACHE", if cache_on { "1" } else { "0" }) };
+            let mut cold = Vec::new();
+            let mut warm = Vec::new();
+            let mut after = Vec::new();
+            for run in 0..3 {
+                if cache_on {
+                    let _ = std::fs::remove_dir_all(&cache);
+                }
+                let card = Arc::new(CardOwner::new(Vec::new()));
+                let engine = start(card.clone());
+                let t = std::time::Instant::now();
+                engine.load_now(&model, adapter.as_deref(), 1.15).expect("the model loads");
+                cold.push(t.elapsed().as_secs_f64());
+                engine.unload().expect("the card is free");
+                drop(engine);
+
+                // Warm: the cache file exists, the host copy is empty.
+                let card = Arc::new(CardOwner::new(Vec::new()));
+                let engine = start(card.clone());
+                let t = std::time::Instant::now();
+                engine.load_now(&model, adapter.as_deref(), 1.15).expect("the model loads");
+                warm.push(t.elapsed().as_secs_f64());
+
+                // Another family takes the card, as Whisper does. The voice keeps a host copy.
+                let whisper = Arc::new(Other(Arc::new(AtomicBool::new(true))));
+                card.register(whisper.clone());
+                card.acquire(Family::Whisper).expect("the voice lets go");
+                let t = std::time::Instant::now();
+                engine.load_now(&model, adapter.as_deref(), 1.15).expect("the model loads");
+                after.push(t.elapsed().as_secs_f64());
+                engine.unload().ok();
+                let _ = whisper;
+                eprintln!("run {run} cache_on {cache_on}: cold {:.2} s", cold.last().unwrap());
+            }
+            report.push((format!("cold, cache {}", if cache_on { "on" } else { "off" }), cold));
+            report.push((format!("warm, cache {}", if cache_on { "on" } else { "off" }), warm));
+            report.push((format!("after Whisper, cache {}", if cache_on { "on" } else { "off" }), after));
+        }
+        unsafe { std::env::remove_var("JEUVOICE_WEIGHT_CACHE") };
+        for (name, mut values) in report {
+            values.sort_by(f64::total_cmp);
+            eprintln!("{name}: median {:.2} s, runs {:?}", values[1], values);
+        }
+    }
+
     /// The real model renders s1 and writes its part file. The prompt ids come from the
     /// engine fixture, so no encoder runs and the card holds one family.
     /// `scripts\cargo.cmd oxide test -- -p jeuvoice-app --features cuda-kernels --release --bin jeuvoice-app -- --ignored --nocapture the_real_voice_renders_s1`
@@ -1830,7 +2051,7 @@ mod tests {
             .expect("the main model folder");
         let api = LocalEngine::start(|| Ok(Box::new(RustVoice::new()) as Box<dyn LocalVoice>));
         let started = std::time::Instant::now();
-        api.load_now(dir.to_string_lossy().as_ref(), None).expect("the model loads");
+        api.load_now(dir.to_string_lossy().as_ref(), None, 1.0).expect("the model loads");
         eprintln!("the model loads in {:.1} s", started.elapsed().as_secs_f64());
 
         let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../jeuvoice-omnivoice/tests/data/text_vectors.json");
@@ -1905,7 +2126,7 @@ mod tests {
         let ref_text = data["ref_text"].as_str().unwrap_or("");
 
         let api = LocalEngine::start(|| Ok(Box::new(RustVoice::new()) as Box<dyn LocalVoice>));
-        api.load_now(dir.to_string_lossy().as_ref(), None).expect("the model loads");
+        api.load_now(dir.to_string_lossy().as_ref(), None, 1.0).expect("the model loads");
 
         let out_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/local-engine-clip");
         let _ = std::fs::remove_dir_all(&out_dir);
@@ -1943,5 +2164,33 @@ mod tests {
 
         api.unload().expect("the card is freed");
         assert!(!api.health().unwrap().model_loaded);
+    }
+
+    #[test]
+    fn a_panicking_command_fails_the_job_and_frees_the_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let card = Arc::new(CardOwner::new(Vec::new()));
+        let mut fake = FakeVoice::new();
+        fake.panic_at = Some(1);
+        let (unloads, loads) = (fake.unloads.clone(), fake.loads.clone());
+        let api = engine_on(card.clone(), fake);
+        api.set_warm_up(false);
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
+        assert_eq!(wait(&api, &job).state, JobState::Done);
+        assert_eq!(card.holder(), Some(Family::Voice));
+
+        let job = api.render(&request(dir.path())).unwrap();
+        let status = wait(&api, &job);
+        assert_eq!(status.state, JobState::Failed, "{:?}", status.error);
+        let error = status.error.unwrap_or_default();
+        assert!(error.contains("graphics card"), "a plain message: {error}");
+        assert_eq!(card.holder(), None, "the card is free");
+        assert_eq!(unloads.load(Ordering::SeqCst), 1, "the model went");
+        assert!(!api.health().unwrap().model_loaded, "health says the model is not loaded");
+
+        // The worker is alive: the next load and render run normally.
+        let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
+        assert_eq!(wait(&api, &job).state, JobState::Done);
+        assert_eq!(loads.load(Ordering::SeqCst), 2, "the model loads again");
     }
 }

@@ -10,7 +10,7 @@ use crate::settings::{Settings, TokenStore};
 use crate::setup::{SetupDriver, SetupState};
 use crate::train::state::{TrainData, training_root};
 use crate::transcribe::TranscribeTab;
-use crate::voice::state::{VoiceDeps, projects_root};
+use crate::voice::state::{PendingAction, VoiceDeps, projects_root};
 
 pub use crate::services::speech::EnsureModel;
 
@@ -84,6 +84,8 @@ pub struct App {
     /// Probe the card in `setup` (off in tests, which have no setup paths).
     probe_gpu: bool,
     gpu_rx: Option<std::sync::mpsc::Receiver<crate::services::gpu::GpuProbe>>,
+    /// The volume to bring back when the mute icon is pressed again.
+    volume_before_mute: u8,
 }
 
 impl App {
@@ -97,6 +99,9 @@ impl App {
             transcriber: deps.transcriber.clone(),
             presets_dir: jeuvoice_core::preset::default_presets_dir().unwrap_or_else(std::env::temp_dir),
             projects_dir: projects_root(),
+            picks_dir: directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
+                .map(|d| d.data_dir().to_path_buf())
+                .unwrap_or_else(std::env::temp_dir),
         });
         let voices = crate::voices::state::VoicesTab::new(
             jeuvoice_core::preset::default_presets_dir().unwrap_or_else(std::env::temp_dir),
@@ -120,6 +125,7 @@ impl App {
         let setup = SetupDriver::new(deps.setup_paths.clone());
         let probe_gpu = deps.setup_paths.is_some();
         let first_tab = if matches!(setup.state(), SetupState::Checking) { Tab::Voice } else { Tab::Transcribe };
+        let volume_before_mute = if settings.volume == 0 { 100 } else { settings.volume };
         let mut app = Self {
             tab: first_tab,
             transcribe: TranscribeTab::new(deps),
@@ -141,8 +147,10 @@ impl App {
             gpu: crate::services::gpu::GpuProbe::Unknown,
             probe_gpu,
             gpu_rx: None,
+            volume_before_mute,
         };
         app.migrate_legacy_kaggle_key();
+        app.apply_volume();
         app
     }
 
@@ -368,6 +376,90 @@ impl App {
         voice.generate(transcribe.engine_mut(), &settings, store, cpu);
     }
 
+    /// Run the one voice action that waited for the engine, as itself.
+    fn resume_voice_pending(&mut self) {
+        let Some(action) = self.voice.pending.take() else { return };
+        self.voice.status = crate::voice::state::VoiceStatus::Ready;
+        let small = matches!(
+            &self.gpu,
+            crate::services::gpu::GpuProbe::Nvidia { vram_gb, .. } if *vram_gb < 8.0
+        );
+        let cpu = small;
+        let store = self.token_store();
+        let settings = self.settings.clone();
+        match action {
+            PendingAction::Generate => self.generate_voice(),
+            PendingAction::Retakes { regions, count, stretch } => {
+                let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+                voice.start_retakes(transcribe.engine_mut(), &settings, store, cpu, regions, count, stretch);
+            }
+            PendingAction::Inpaint { plan, word, count } => {
+                let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+                voice.start_inpaint(transcribe.engine_mut(), &settings, store, cpu, plan, word, count);
+            }
+            PendingAction::Autofix { targets, pick, seeds } => {
+                let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+                voice.start_autofix(transcribe.engine_mut(), &settings, store, cpu, targets, pick, seeds);
+            }
+            PendingAction::AutofixAfterRender => {
+                if settings.voice_auto_fix {
+                    let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+                    voice.auto_fix_bursts(transcribe.engine_mut(), &settings, store, cpu);
+                }
+            }
+        }
+    }
+
+    /// Save the "Fix bursts after render" switch.
+    pub(crate) fn set_voice_auto_fix(&mut self, on: bool) {
+        if self.settings.voice_auto_fix != on {
+            self.settings.voice_auto_fix = on;
+            self.save_settings();
+        }
+    }
+
+    /// Save the "Save my picks for training" switch.
+    pub(crate) fn set_burst_save_picks(&mut self, on: bool) {
+        if self.settings.burst_save_picks != on {
+            self.settings.burst_save_picks = on;
+            self.save_settings();
+        }
+    }
+
+    /// The player's volume, 0 to 100 percent.
+    pub(crate) fn volume(&self) -> u8 {
+        self.settings.volume
+    }
+
+    /// Set the player's volume, 0 to 100 percent. The sound changes at once; the settings
+    /// save when the drag ends (`save_volume`), so a drag does not write the file on every step.
+    pub(crate) fn set_volume(&mut self, percent: u8) {
+        let percent = percent.min(100);
+        if percent > 0 {
+            self.volume_before_mute = percent;
+        }
+        self.settings.volume = percent;
+        self.apply_volume();
+    }
+
+    /// Save the volume that `set_volume` changed.
+    pub(crate) fn save_volume(&mut self) {
+        self.save_settings();
+    }
+
+    /// Mute the player, or bring the last volume back with a second press.
+    pub(crate) fn toggle_mute(&mut self) {
+        let restore = if self.settings.volume == 0 { self.volume_before_mute.max(1) } else { 0 };
+        self.set_volume(restore);
+        self.save_settings();
+    }
+
+    /// Give the shared player the gain of the saved volume.
+    fn apply_volume(&mut self) {
+        let gain = crate::playback::gain_of_percent(self.settings.volume);
+        self.transcribe.player_mut().set_gain(gain);
+    }
+
     /// `AppSpec::poll`: takes in what the other threads finished.
     pub fn poll(s: &mut App, _clock: f64, tx: &mut Tx) -> bool {
         let mut changed = s.setup.poll();
@@ -383,6 +475,22 @@ impl App {
                 s.save_settings();
             }
             s.gpu_rx = None;
+            changed = true;
+        }
+        // Load the voice in the background once, after setup and the card check. The status
+        // row shows it; the first render does not wait for a cold load.
+        // `engine_state` is Off until the first voice call: `start_preload` starts the engine
+        // on its worker, so a Ready check here would never fire at app open.
+        if !s.voice.preload_started
+            && s.setup.ready()
+            && s.settings.use_gpu
+            && matches!(s.gpu, crate::services::gpu::GpuProbe::Nvidia { .. })
+            && !matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Failed(_))
+        {
+            let settings = s.settings.clone();
+            let store = s.token_store();
+            let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
+            voice.start_preload(transcribe.engine_mut(), &settings, store);
             changed = true;
         }
         changed |= s.transcribe.animate(_clock);
@@ -426,11 +534,16 @@ impl App {
             changed = true;
         }
         changed |= s.voices.poll(s.transcribe.player_mut());
-        // A Generate pressed while the engine started now continues.
-        if s.voice.pending_generate && matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {
-            s.voice.pending_generate = false;
-            s.generate_voice();
-            changed = true;
+        // An action pressed while the engine started now continues as itself.
+        if s.voice.pending.is_some() {
+            if matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {
+                s.resume_voice_pending();
+                changed = true;
+            } else if matches!(s.voice.pending, Some(PendingAction::AutofixAfterRender)) {
+                // No engine, no run: drop the post-render request.
+                s.voice.pending = None;
+                changed = true;
+            }
         }
         changed |= s.voice.follow_playback(s.transcribe.player_mut(), tx);
         changed

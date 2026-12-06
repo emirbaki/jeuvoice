@@ -1,10 +1,12 @@
 //! Shared types and logic for JeuVoice.
 pub mod audio;
+pub mod burst;
 pub mod kaggle_bundle;
 pub mod model_download;
 pub mod peaks;
 pub mod preset;
 pub mod project;
+pub mod pron_g2p;
 pub mod pronounce;
 pub mod queue;
 pub mod script_diff;

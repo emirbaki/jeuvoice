@@ -1,9 +1,10 @@
 //! The pronunciation dictionary: the written script stays as it is, the text sent to the
 //! model changes.
 //!
-//! Three layers apply, in this order: the user's dictionary, the built-in foreign name table,
-//! then the circumflex restore of `turkce_vurgu/sapka.py`. A rule-based suggestion for an
-//! unknown foreign word is never applied until the user accepts it.
+//! Four layers apply, in this order: the user's dictionary, the built-in foreign name table,
+//! the approved rows of the open foreign list, then the circumflex restore of
+//! `turkce_vurgu/sapka.py`. A suggestion for an unknown foreign word is never applied until
+//! the user accepts it.
 //!
 //! The circumflex data and the Turkish word list come from `turkce_vurgu/veri`
 //! (Vikisözlük, CC BY-SA 4.0; the code is MIT). See `data/README.md`.
@@ -11,6 +12,7 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
+use crate::pron_g2p;
 use crate::turkish::tr_lower;
 
 /// A word the UI flags, and the spoken form it suggests.
@@ -49,6 +51,8 @@ pub const HOMOPHONES: &[(&str, &str)] = &[
 
 /// The user-approved foreign names. The file keeps the licence note of the source.
 const BUILTIN_TSV: &str = include_str!("../data/pron_builtin.tsv");
+/// The merged open foreign list. A row is applied only when its source is `user-review`.
+const OPEN_TSV: &str = include_str!("../data/pron_foreign_open.tsv");
 /// `plain<TAB>circumflex`, from `turkce_vurgu/veri`.
 const CIRCUMFLEX_TSV: &str = include_str!("../data/pron_circumflex.tsv");
 /// Turkish words from `turkce_vurgu/veri` and the tr3 corpus.
@@ -63,6 +67,37 @@ fn builtin() -> &'static Vec<(String, String)> {
         data_lines(BUILTIN_TSV)
             .filter_map(|line| line.split_once('\t'))
             .map(|(written, spoken)| (written.to_string(), spoken.to_string()))
+            .collect()
+    });
+    &TABLE
+}
+
+fn open() -> &'static Vec<(String, String)> {
+    static TABLE: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+        data_lines(OPEN_TSV)
+            .filter_map(|line| {
+                let mut parts = line.split('\t');
+                Some((parts.next()?.to_string(), parts.next()?.to_string()))
+            })
+            .collect()
+    });
+    &TABLE
+}
+
+/// The approved rows of the open list: the ones the user reviewed on 2026-12-06.
+///
+/// Other rows come from ahenk, seslen, chatterbox or the converter. They stay suggestions and
+/// wait for the user in the panel.
+fn open_approved() -> &'static Vec<(String, String)> {
+    static TABLE: LazyLock<Vec<(String, String)>> = LazyLock::new(|| {
+        data_lines(OPEN_TSV)
+            .filter_map(|line| {
+                let mut parts = line.split('\t');
+                let written = parts.next()?.to_string();
+                let spoken = parts.next()?.to_string();
+                let source = parts.next().unwrap_or("");
+                (source == "user-review").then_some((written, spoken))
+            })
             .collect()
     });
     &TABLE
@@ -150,7 +185,13 @@ fn match_case(written: &str, spoken: &str) -> String {
     if first.is_some_and(char::is_uppercase) && out.chars().next().is_some_and(char::is_lowercase) {
         let mut up = out.chars();
         if let Some(c) = up.next() {
-            out = c.to_uppercase().collect::<String>() + up.as_str();
+            // Turkish upper case: i -> İ, ı -> I. Excel -> İksel.
+            let head = match c {
+                'i' => "İ".to_string(),
+                'ı' => "I".to_string(),
+                _ => c.to_uppercase().collect::<String>(),
+            };
+            out = head + up.as_str();
         }
     }
     out
@@ -160,6 +201,51 @@ fn match_case(written: &str, spoken: &str) -> String {
 fn builtin_word(word: &str) -> Option<String> {
     let low = tr_lower(word);
     builtin().iter().find(|(written, _)| tr_lower(written) == low).map(|(_, spoken)| spoken.clone())
+}
+
+/// A table lookup that accepts both Turkish lower case and plain Unicode lower case.
+fn table_word(word: &str, table: &[(String, String)]) -> Option<String> {
+    let low = tr_lower(word);
+    let plain = word.to_lowercase();
+    table
+        .iter()
+        .find(|(written, _)| tr_lower(written) == low || written.to_lowercase() == plain)
+        .map(|(_, spoken)| spoken.clone())
+}
+
+/// The open-list spoken form of a word, if it is there. A suggestion, not an approval.
+pub fn open_word(word: &str) -> Option<String> {
+    table_word(word, open())
+}
+
+/// The approved open-list spoken form of a word, if it is there.
+fn open_approved_word(word: &str) -> Option<String> {
+    table_word(word, open_approved())
+}
+
+/// The converter suggestion for a word, with the written case applied.
+pub fn converter_spoken(word: &str) -> Option<String> {
+    pron_g2p::suggest(word).map(|spoken| match_case(word, &spoken))
+}
+
+/// The suggestion order used by the panel: built-in, open list, converter, old rules.
+pub fn suggestion_for_word(word: &str) -> Option<(String, bool)> {
+    if let Some(spoken) = builtin_word(word) {
+        return Some((spoken, true));
+    }
+    if let Some(spoken) = open_approved_word(word) {
+        return Some((match_case(word, &spoken), true));
+    }
+    if let Some(spoken) = open_word(word) {
+        return Some((match_case(word, &spoken), false));
+    }
+    if let Some(spoken) = pron_g2p::suggest(word) {
+        return Some((match_case(word, &spoken), false));
+    }
+    if word.chars().any(|c| c.is_alphabetic()) {
+        return Some((rule_spoken(word), false));
+    }
+    None
 }
 
 /// The English letter rules: a suggestion only, the user confirms it.
@@ -250,8 +336,8 @@ fn known_turkish(word: &str) -> bool {
     false
 }
 
-/// The longest built-in phrase at `tokens[i..]`, with its spoken form and length in words.
-fn builtin_phrase(text: &str, tokens: &[Tok], i: usize) -> Option<(String, usize)> {
+/// The longest phrase at `tokens[i..]` from one table, with its spoken form and length.
+fn table_phrase(text: &str, tokens: &[Tok], i: usize, table: &[(String, String)]) -> Option<(String, usize)> {
     for len in (2..=3).rev() {
         if i + len > tokens.len() {
             continue;
@@ -265,11 +351,29 @@ fn builtin_phrase(text: &str, tokens: &[Tok], i: usize) -> Option<(String, usize
         }
         let written = span.iter().map(|t| split_suffix(&t.text).0).collect::<Vec<_>>().join(" ");
         let low = tr_lower(&written);
-        if let Some((_, spoken)) = builtin().iter().find(|(key, _)| tr_lower(key) == low) {
+        if let Some((_, spoken)) = table
+            .iter()
+            .find(|(key, _)| tr_lower(key) == low || key.to_lowercase() == written.to_lowercase())
+        {
             return Some((spoken.clone(), len));
         }
     }
     None
+}
+
+/// The longest built-in phrase at `tokens[i..]`, with its spoken form and length in words.
+fn builtin_phrase(text: &str, tokens: &[Tok], i: usize) -> Option<(String, usize)> {
+    table_phrase(text, tokens, i, builtin())
+}
+
+/// The longest open-list phrase at `tokens[i..]`, approved or not. A suggestion.
+fn open_phrase(text: &str, tokens: &[Tok], i: usize) -> Option<(String, usize)> {
+    table_phrase(text, tokens, i, open())
+}
+
+/// The longest approved open-list phrase at `tokens[i..]`.
+fn open_approved_phrase(text: &str, tokens: &[Tok], i: usize) -> Option<(String, usize)> {
+    table_phrase(text, tokens, i, open_approved())
 }
 
 /// A word token: start and end are byte offsets in the script.
@@ -328,22 +432,40 @@ fn user_spoken<'a>(map: &'a [(String, String)], word: &str) -> Option<&'a str> {
     map.iter().find(|(key, _)| *key == low).map(|(_, spoken)| spoken.as_str())
 }
 
-/// The text the model reads: user dictionary, built-in table, circumflex restore.
+/// The text the model reads: user dictionary, built-in table, approved open rows, circumflex.
 ///
 /// The written script is never changed. `user` is the project's dictionary.
 pub fn apply(text: &str, user: &[(String, String)]) -> String {
+    apply_protected(text, user, &[])
+}
+
+/// As [`apply`], and no token that overlaps a span in `protected` changes.
+///
+/// The caller protects the quote terms and the English terms, so a pronunciation row cannot
+/// rewrite the words inside them.
+pub fn apply_protected(text: &str, user: &[(String, String)], protected: &[(usize, usize)]) -> String {
     let map = user_map(user);
     let toks = tokens(text);
+    let inside = |tok: &Tok| protected.iter().any(|&(start, end)| tok.start < end && tok.end > start);
     let mut out = String::with_capacity(text.len());
     let mut last = 0usize;
     let mut i = 0usize;
     while i < toks.len() {
         let tok = &toks[i];
+        if inside(tok) {
+            i += 1;
+            continue;
+        }
         let (stem, suffix) = split_suffix(&tok.text);
         let spoken = if let Some(spoken) = user_spoken(&map, stem) {
             Some((spoken.to_string(), 1usize))
         } else if let Some((spoken, len)) = builtin_phrase(text, &toks, i)
-            .filter(|(_, len)| (0..*len).all(|k| user_spoken(&map, split_suffix(&toks[i + k].text).0).is_none()))
+            .or_else(|| open_approved_phrase(text, &toks, i))
+            .filter(|(_, len)| {
+                (0..*len).all(|k| {
+                    !inside(&toks[i + k]) && user_spoken(&map, split_suffix(&toks[i + k].text).0).is_none()
+                })
+            })
         {
             let last_tok = &toks[i + len - 1];
             let (_, last_suffix) = split_suffix(&last_tok.text);
@@ -354,7 +476,7 @@ pub fn apply(text: &str, user: &[(String, String)]) -> String {
             last = end;
             i += len;
             continue;
-        } else if let Some(spoken) = builtin_word(stem) {
+        } else if let Some(spoken) = builtin_word(stem).or_else(|| open_approved_word(stem)) {
             Some((spoken, 1usize))
         } else {
             circumflex_form(stem).map(|hat| (hat, 1usize))
@@ -478,20 +600,30 @@ pub fn analyze(text: &str, user: &[(String, String)]) -> Vec<Flag> {
         // The user dictionary comes before the built-in table, so a phrase with one decided
         // word is not replaced by the table.
         let phrase = builtin_phrase(text, &toks, i)
-            .filter(|(_, len)| (0..*len).all(|k| user_spoken(&map, split_suffix(&toks[i + k].text).0).is_none()));
-        if let Some((spoken, len)) = phrase {
+            .map(|(spoken, len)| (spoken, len, true))
+            .or_else(|| open_approved_phrase(text, &toks, i).map(|(spoken, len)| (spoken, len, true)))
+            .or_else(|| open_phrase(text, &toks, i).map(|(spoken, len)| (spoken, len, false)))
+            .filter(|(_, len, _)| (0..*len).all(|k| user_spoken(&map, split_suffix(&toks[i + k].text).0).is_none()));
+        if let Some((spoken, len, confirmed)) = phrase {
             let word = toks[i..i + len].iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(" ");
             push(
-                Flag { word, kind: FlagKind::Foreign, suggestion: Some(spoken), confirmed: true },
+                Flag { word, kind: FlagKind::Foreign, suggestion: Some(spoken), confirmed },
                 &mut out,
             );
             i += len;
             continue;
         }
         if foreign(stem, text, tok.start) {
-            let (suggestion, confirmed) = match builtin_word(stem) {
-                Some(spoken) => (Some(spoken), true),
-                None => (Some(rule_spoken(stem)), false),
+            let (suggestion, confirmed) = if let Some(spoken) = builtin_word(stem) {
+                (Some(spoken), true)
+            } else if let Some(spoken) = open_approved_word(stem) {
+                (Some(match_case(stem, &spoken)), true)
+            } else if let Some(spoken) = open_word(stem) {
+                (Some(match_case(stem, &spoken)), false)
+            } else if let Some(spoken) = pron_g2p::suggest(stem) {
+                (Some(match_case(stem, &spoken)), false)
+            } else {
+                (Some(rule_spoken(stem)), false)
             };
             push(Flag { word: stem.to_string(), kind: FlagKind::Foreign, suggestion, confirmed }, &mut out);
         }
@@ -540,13 +672,149 @@ mod tests {
 
     #[test]
     fn a_rule_suggestion_is_not_applied() {
-        assert_eq!(apply("Wellington", &[]), "Wellington");
-        let flags = analyze("Wellington", &[]);
+        assert_eq!(apply("Zorbax", &[]), "Zorbax");
+        let flags = analyze("Zorbax", &[]);
         assert_eq!(flags.len(), 1);
         assert_eq!(flags[0].kind, FlagKind::Foreign);
         assert!(!flags[0].confirmed, "a rule suggestion waits for the user");
-        assert_eq!(flags[0].suggestion.as_deref(), Some("Vellingtın"));
-        assert_eq!(apply("Wellington", &user(&[("Wellington", "Vellingtın")])), "Vellingtın");
+        assert_eq!(flags[0].suggestion, Some(rule_spoken("Zorbax")));
+        assert_eq!(apply("Zorbax", &user(&[("Zorbax", "Zorbaks")])), "Zorbaks");
+    }
+
+    #[test]
+    fn the_converter_is_a_suggestion_only() {
+        assert_eq!(apply("Wellington", &[]), "Wellington");
+        assert_eq!(suggestion_for_word("Wellington"), Some(("Velingtın".into(), false)));
+        assert_eq!(apply("Wellington", &user(&[("Wellington", "Velingtın")])), "Velingtın");
+    }
+
+    #[test]
+    fn the_ten_user_names_are_applied() {
+        for (written, spoken) in [
+            ("Stonehenge", "Stonhenç"),
+            ("Shakespeare", "Şekspir"),
+            ("Michelangelo", "Mikelanjelo"),
+            ("Leonardo da Vinci", "Leonardo da Vinçi"),
+            ("Washington", "Vaşington"),
+            ("Nietzsche", "Niçe"),
+            ("Chopin", "Şopen"),
+            ("Versailles", "Versay"),
+            ("Beethoven", "Betovın"),
+            ("Notre Dame", "Notır Dam"),
+        ] {
+            assert_eq!(apply(written, &[]), spoken, "{written}");
+        }
+    }
+
+    #[test]
+    fn twenty_open_list_rows_are_suggested() {
+        for (written, spoken) in [
+            ("Google", "gugıl"),
+            ("Apple", "epıl"),
+            ("YouTube", "yutub"),
+            ("Microsoft", "maykrosoft"),
+            ("Windows", "vindovs"),
+            ("iPhone", "ayfon"),
+            ("Netflix", "netfliks"),
+            ("Spotify", "spotifay"),
+            ("PlayStation", "pleysteyşın"),
+            ("ChatGPT", "çet ci pi ti"),
+            ("OpenAI", "opın ey ay"),
+            ("Claude", "klod"),
+            ("Juventus", "Yuventus"),
+            ("Barcelona", "Barselona"),
+            ("Chelsea", "Çelsi"),
+            ("Liverpool", "Liverpul"),
+            ("Manchester", "Mançestır"),
+            ("Einstein", "Aynştayn"),
+            ("Freud", "Froyd"),
+            ("Mozart", "Mozart"),
+        ] {
+            assert_eq!(open_word(written).as_deref(), Some(spoken), "{written}");
+        }
+    }
+
+    #[test]
+    fn twenty_held_out_converter_cases() {
+        for (written, spoken) in [
+            ("Apple", "Epıl"),
+            ("Barcelona", "Barselona"),
+            ("Camus", "Kamü"),
+            ("Docker", "Dokır"),
+            ("Einstein", "Aynştayn"),
+            ("George", "Corc"),
+            ("Google", "Gugıl"),
+            ("Javier", "Havyer"),
+            ("John", "Con"),
+            ("Juventus", "Yuventus"),
+            ("Jürgen", "Yürgen"),
+            ("Louis", "Lui"),
+            ("Marie", "Mari"),
+            ("Mozart", "Motsart"),
+            ("Porsche", "Porşe"),
+            ("Schumacher", "Şumahır"),
+            ("Smith", "Smit"),
+            ("Versailles", "Versay"),
+            ("Leonardo da Vinci", "Leonardo da vinçi"),
+            ("Chopin", "Şopen"),
+        ] {
+            assert_eq!(converter_spoken(written).as_deref(), Some(spoken), "{written}");
+        }
+    }
+
+    #[test]
+    fn only_the_approved_open_rows_are_applied() {
+        // `user-review` rows apply automatically.
+        assert_eq!(apply("Amazon ve Mario", &[]), "Amazon ve Mario");
+        assert_eq!(apply("San Francisco", &[]), "San fransisko");
+        assert_eq!(apply("DeepSeek", &[]), "Diipsiik");
+        // Rows from ahenk, seslen and chatterbox wait for the user.
+        assert_eq!(apply("Google", &[]), "Google");
+        assert_eq!(apply("Microsoft", &[]), "Microsoft");
+        assert_eq!(apply("Barcelona", &[]), "Barcelona");
+        assert_eq!(apply("Google", &user(&[("Google", "Gugıl")])), "Gugıl");
+    }
+
+    #[test]
+    fn an_unapproved_open_row_is_still_a_suggestion() {
+        let (suggestion, confirmed) = suggestion_for_word("Google").expect("a suggestion");
+        assert_eq!(suggestion, "Gugıl");
+        assert!(!confirmed, "an ahenk row waits for the user");
+        let (suggestion, confirmed) = suggestion_for_word("Amazon").expect("a suggestion");
+        assert_eq!(suggestion, "Amazon");
+        assert!(confirmed, "a user-review row is approved");
+        let flags = analyze("Bugün Google geldi", &[]);
+        let flag = flags.iter().find(|f| f.word == "Google").expect("a flag");
+        assert_eq!(flag.suggestion.as_deref(), Some("Gugıl"));
+        assert!(!flag.confirmed);
+    }
+
+    #[test]
+    fn twenty_held_out_user_converter_cases() {
+        for (written, spoken) in [
+            ("Adobe", "Adobi"),
+            ("Dark Souls", "Dark solz"),
+            ("God of War", "Gad of vor"),
+            ("Haaland", "Haalınd"),
+            ("IBM", "Aybiem"),
+            ("Intel", "İntel"),
+            ("Kane", "Keyn"),
+            ("Madrid", "Madrid"),
+            ("Mahler", "Malır"),
+            ("Messi", "Messi"),
+            ("Neuer", "Noyır"),
+            ("Nintendo", "Nintendo"),
+            ("Pique", "Pik"),
+            ("Pixar", "Piksar"),
+            ("Prague", "Prag"),
+            ("Ronaldo", "Ronaldo"),
+            ("Schubert", "Şubırt"),
+            ("Seoul", "Sol"),
+            ("Tesla", "Tesla"),
+            ("Zelda", "Zelda"),
+        ] {
+            assert_eq!(converter_spoken(written).as_deref(), Some(spoken), "{written}");
+        }
     }
 
     #[test]

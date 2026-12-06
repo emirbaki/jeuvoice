@@ -90,6 +90,24 @@ pub struct Settings {
     /// The UI language: "en" or "tr". Every other value shows English.
     #[serde(default = "default_ui_language")]
     pub ui_language: String,
+    /// Fix the burst words right after a render. Off by default.
+    #[serde(default)]
+    pub voice_auto_fix: bool,
+    /// Save the burst picker decisions to `<app data>/burst_picks.jsonl` for training. On by
+    /// default.
+    #[serde(default = "picks_on")]
+    pub burst_save_picks: bool,
+    /// The playback volume, 0 to 100 percent. Saved with the settings.
+    #[serde(default = "full_volume")]
+    pub volume: u8,
+}
+
+fn picks_on() -> bool {
+    true
+}
+
+fn full_volume() -> u8 {
+    100
 }
 
 fn default_ui_language() -> String {
@@ -111,6 +129,9 @@ impl Default for Settings {
             kaggle_profiles: Vec::new(),
             active_kaggle_profile: None,
             ui_language: default_ui_language(),
+            voice_auto_fix: false,
+            burst_save_picks: true,
+            volume: 100,
         }
     }
 }
@@ -168,6 +189,9 @@ mod tests {
             kaggle_profiles: vec!["work".into()],
             active_kaggle_profile: Some("work".into()),
             ui_language: "tr".into(),
+            voice_auto_fix: false,
+            burst_save_picks: true,
+            volume: 42,
         };
         s.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), s);
@@ -193,6 +217,9 @@ mod tests {
                 kaggle_profiles: Vec::new(),
                 active_kaggle_profile: None,
                 ui_language: "en".into(),
+                voice_auto_fix: false,
+                burst_save_picks: true,
+                volume: 100,
             }
         );
     }
@@ -212,6 +239,9 @@ mod tests {
                 kaggle_profiles: Vec::new(),
                 active_kaggle_profile: None,
                 ui_language: "en".into(),
+                voice_auto_fix: false,
+                burst_save_picks: true,
+                volume: 100,
             }
         );
     }

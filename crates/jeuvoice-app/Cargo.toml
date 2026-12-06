@@ -31,6 +31,8 @@ tempfile.workspace = true
 # Entry::new fails, so the Hugging Face token is never saved.
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+# Free physical memory for the host copy of the voice weights.
+windows-sys = { version = "0.59", features = ["Win32_System_SystemInformation"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", features = ["apple-native"] }
