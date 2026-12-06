@@ -168,11 +168,18 @@ pub fn plan_parts_pron(
     respell: &[(String, String)],
     pronounce: &[(String, String)],
 ) -> Vec<Part> {
+    // A quote term is an English term too: alone in the quote list it must still make an
+    // English part, or the quotes never reach the model.
+    let mut en_terms = en_terms.to_vec();
+    for term in quote_terms {
+        if !en_terms.iter().any(|t| t.eq_ignore_ascii_case(term)) {
+            en_terms.push(term.clone());
+        }
+    }
     let mut parts = Vec::new();
     for (paragraph, group) in split_paragraphs(script) {
-        for (language, sentence) in split_by_language(&group, en_terms) {
-            let mut protect = term_spans(&sentence, en_terms);
-            protect.extend(term_spans(&sentence, quote_terms));
+        for (language, sentence) in split_by_language(&group, &en_terms) {
+            let protect = term_spans(&sentence, &en_terms);
             let sentence = jeuvoice_core::pronounce::apply_protected(&sentence, pronounce, &protect);
             let mut text = clean(&sentence, &language, quote_terms);
             for (old, new) in respell {
@@ -320,6 +327,22 @@ mod tests {
         assert_eq!(parts[0].text, "\"The Last of Us\"'ta as harika.");
         let parts = plan_parts_pron("The Last of Us'ta Us harika.", &[], &[], &[], &pronounce);
         assert_eq!(parts[0].text, "the last of asta as harika.");
+    }
+
+    #[test]
+    fn a_quote_term_alone_makes_an_english_part() {
+        // The user puts the title only in the quote list. Project dictionary rows for the
+        // same words must not break it.
+        let pronounce = vec![("The".to_string(), "Dı".to_string()), ("Last of Us'ta".to_string(), "last of asta".to_string())];
+        let parts = plan_parts_pron(
+            "Joel sabah tünele giriyor. The Last of Us'ta bu sahne herkesin aklında kaldı.",
+            &[],
+            &en(&["The Last of Us"]),
+            &[],
+            &pronounce,
+        );
+        assert_eq!(parts.len(), 2);
+        assert_eq!((parts[1].language.as_str(), parts[1].text.as_str()), ("en", "\"The Last of Us\"'ta bu sahne herkesin aklında kaldı."));
     }
 
     #[test]
