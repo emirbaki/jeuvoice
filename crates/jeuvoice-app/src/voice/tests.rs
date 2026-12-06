@@ -656,6 +656,28 @@ fn retakes_render_every_take_before_whisper_runs() {
 }
 
 #[test]
+fn word_fixes_render_every_candidate_before_whisper_runs() {
+    let log = Arc::new(CallLog::default());
+    let engine = Arc::new(Ordered { inner: FakeEngineApi::new(), log: log.clone() });
+    let mut rig = Rig::with_all(engine, Arc::new(OrderEar { log: log.clone() }));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    log.clear();
+    rig.rt.update(|s, _| s.voice.fix_word(0));
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+    rig.tap("voice-redo-word");
+    rig.until("four word takes land", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 5) && !s.voice.is_busy()
+    });
+    let calls = log.calls();
+    assert_eq!(calls.iter().filter(|c| **c == "inpaint").count(), 4, "{calls:?}");
+    assert_eq!(calls.iter().filter(|c| **c == "transcribe").count(), 4, "{calls:?}");
+    assert!(log.last("inpaint") < log.first("transcribe"), "every candidate renders before the first Whisper call: {calls:?}");
+}
+
+#[test]
 fn a_render_shows_the_audio_length_and_the_render_time() {
     let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
     assert!(!rig.on_screen("voice-render-time"), "no time before the first render");

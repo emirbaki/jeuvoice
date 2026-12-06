@@ -20,10 +20,9 @@ use jeuvoice_core::splice::{plan_splice, timeline};
 use jeuvoice_core::subtitles::to_srt;
 use jeuvoice_core::transcript::{Transcript, Word, word_stretch};
 use jeuvoice_omnivoice::inpaint::{CONTEXT_S, PAD_S, TimedWord, context_window, pick_span, take_frames};
-use jeuvoice_omnivoice::join::join_parts;
 use jeuvoice_omnivoice::token_file;
 use crate::services::engine_api::{EngineApi, InpaintSpec, JobId};
-use jeuvoice_whisper::{TranscribeOptions, Transcriber};
+use jeuvoice_whisper::Transcriber;
 use rune::{FileDialogOptions, TextEdit, Tx, Waker};
 
 use crate::services::engine::EngineService;
@@ -2745,33 +2744,20 @@ fn run_inpaint_takes(
     say: impl Fn(VoiceEvent) + Send + 'static,
 ) {
     let fail = |e: String| say(VoiceEvent::Failed(e));
-    say(VoiceEvent::Progress(crate::i18n::tr!("Preparing the voice model…", "Ses modeli hazırlanıyor…").into()));
-    // The encoder and the main model share the card. The engine asks for the encoder again only
-    // when the take has no token file.
-    if let Err(e) = crate::services::clone_prompt::release() {
+    let builder = TakeBuilder::new(api, transcriber, preset, ref_audio, ref_prompt, language, use_gpu, projects_dir);
+    let progress = |m: &str| say(VoiceEvent::Progress(m.to_string()));
+    if let Err(e) = builder.prepare(&settings, store.as_ref(), &progress) {
         return fail(e);
     }
-    let adapter_dir = match resolved_adapter(&api, &preset, &settings, store.as_ref()) {
+    let audio_dir = match builder.make_audio_dir(&project) {
         Ok(dir) => dir,
         Err(e) => return fail(e),
     };
-    say(VoiceEvent::Progress(crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into()));
-    let load = match api.load(&preset.model.base, adapter_dir.as_deref(), preset.adapter_strength(), "auto") {
-        Ok(job) => job,
-        Err(e) => return fail(e.to_string()),
-    };
-    if wait_job(&api, &load, Duration::from_secs(600)) != JobEnd::Done {
-        return fail(crate::i18n::tr!("The voice model could not be loaded.", "Ses modeli yüklenemedi.").into());
-    }
-    let audio_dir = projects_dir.join(&project.name).join(TAKE_PREFIX);
-    if std::fs::create_dir_all(&audio_dir).is_err() {
-        return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
-    }
     let ov = project.render.overrides.get(&plan.para).cloned().unwrap_or_default();
-    let mut next_id = project.paragraphs.iter().flat_map(|p| p.takes.iter().map(|t| t.id)).max().unwrap_or(0) + 1;
+    let mut next_id = pipeline::next_take_id(&project);
     // Render every candidate first, then transcribe them all: Whisper and the voice model do not
     // fit on the card together, so a transcription after each candidate swapped the card twice.
-    let mut rendered: Vec<InpaintDraft> = Vec::new();
+    let mut rendered: Vec<Source> = Vec::new();
     // The take the word sits in, and its words: the rebuild keeps the parts the fix does not
     // touch, and the words after the new part move by the length change.
     let old_audio = match audio::decode(&plan.take) {
@@ -2788,33 +2774,10 @@ fn run_inpaint_takes(
         let take_id = next_id;
         next_id += 1;
         let base = ov.seed.unwrap_or_else(|| project.render.base_seed + 1000 * take_id as u64);
-        let mut wire = match serde_json::from_value::<crate::services::engine_api::Preset>(
-            jeuvoice_core::preset::to_engine_json(&preset, None, None),
-        ) {
-            Ok(w) => w,
-            Err(_) => {
-                return fail(crate::i18n::tr!(
-                    "The preset is broken. Make it again in the preset editor.",
-                    "Hazır ayar bozuk. Hazır ayar düzenleyicide yeniden oluşturun."
-                )
-                .into());
-            }
-        };
-        wire.guidance = ov.guidance.unwrap_or(project.render.guidance);
-        wire.tr_rule = project.render.tr_rule;
-        wire.ref_audio = ref_audio.clone();
-        wire.ref_prompt = ref_prompt.clone();
-        wire.ref_text = preset.ref_text.clone();
-        let req = crate::services::engine_api::RenderRequest {
-            script: project.script.clone(),
-            paragraphs: Some(vec![plan.para]),
-            preset: wire,
-            terms: project.terms.clone(),
-            base_seed: base,
-            part_overrides: Default::default(),
-            out_dir: PathBuf::from(
-                projects_dir.join(&project.name).join(TAKE_PREFIX).join(".parts").to_string_lossy().into_owned(),
-            ),
+        let guidance = ov.guidance.unwrap_or(project.render.guidance);
+        let req = match builder.render_request(&project, Some(vec![plan.para]), base, guidance) {
+            Ok(req) => req,
+            Err(e) => return fail(e),
         };
         let spec = InpaintSpec {
             take_wav: plan.take.clone(),
@@ -2829,28 +2792,20 @@ fn run_inpaint_takes(
             part_samples: plan.part_samples.clone(),
         };
         say(VoiceEvent::Progress(crate::i18n::trf!("Take {take_id}…", "Çekim {take_id}…")));
-        let job = match api.inpaint(&req, &spec) {
-            Ok(job) => job,
-            Err(e) => return fail(e.to_string()),
-        };
-        match wait_job(&api, &job, Duration::from_secs(1800)) {
-            JobEnd::Done => {}
-            JobEnd::Cancelled => {
+        let result = match builder.inpaint(&req, &spec, &|_| {}) {
+            Ok(r) => r,
+            Err(Stop::Cancelled) => {
                 if !rendered.is_empty() {
-                    match transcribe_inpaints(rendered, &old_words, transcriber.as_ref(), &language, use_gpu, &say) {
+                    match builder.transcribe_all(rendered, &progress) {
                         Ok(done) => say(VoiceEvent::TakesDone { takes: done, stretch: Some(word.clone()), full: true }),
                         Err(e) => return fail(e),
                     }
                 }
                 return say(VoiceEvent::Stopped);
             }
-            JobEnd::Failed => {
+            Err(Stop::Failed(_)) => {
                 return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
             }
-        }
-        let result = match api.job(&job).ok().and_then(|s| s.render_result()) {
-            Some(r) => r,
-            None => return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()),
         };
         let Some(part) = result.parts.iter().find(|pt| pt.paragraph == plan.para) else {
             return fail(crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into());
@@ -2887,22 +2842,15 @@ fn run_inpaint_takes(
                 (0, 0.0, old_samples as f64 / 24_000.0, delta)
             }
         };
-        let joined: Vec<(usize, Vec<f32>)> = waves.iter().cloned().map(|w| (0, w)).collect();
-        let samples = join_parts(&joined, plan.pause as f32, plan.pause as f32, 24_000);
-        let file = format!("p{:02}_t{take_id}.wav", plan.para);
-        if write_wav_16(&audio_dir.join(&file), &Audio { samples, rate: 24_000 }).is_err() {
-            return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
-        }
-        let path = audio_dir.join(&file);
         // Keep the parts of the new take too: a second word fix of it needs no encode.
         let new_tokens = part.tokens_file.clone().map(PathBuf::from);
         let keep: Vec<NewPart<'_>> = drafts
             .iter()
             .enumerate()
-            .map(|(i, (index, text, language))| NewPart {
+            .map(|(i, (index, text, lang))| NewPart {
                 index: *index,
                 text: text.clone(),
-                language: language.clone(),
+                language: lang.clone(),
                 samples: &waves[i],
                 tokens: if i == at {
                     new_tokens.clone()
@@ -2914,88 +2862,35 @@ fn run_inpaint_takes(
                 },
             })
             .collect();
-        let kept = match take_parts::save_take(&path, &keep, plan.pause, 24_000) {
-            Ok(kept) => kept,
-            Err(_) => return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into()),
+        let built = match builder.build(&audio_dir, plan.para, take_id, &keep, plan.pause) {
+            Ok(built) => built,
+            Err(e) => return fail(e),
         };
-
-        rendered.push(InpaintDraft {
+        rendered.push(Source::Part {
             para: plan.para,
-            part_wave: waves[at].clone(),
-            part_start,
-            part_end,
-            delta,
             take: Take {
                 id: take_id,
                 seed: base,
-                guidance: ov.guidance.unwrap_or(project.render.guidance),
-                parts: kept
-                    .parts
-                    .iter()
-                    .map(|span| jeuvoice_core::project::TakePart {
-                        index: span.index,
-                        file: take_parts::tokens_path(&path, span)
-                            .map(|p| p.to_string_lossy().into_owned())
-                            .unwrap_or_default(),
-                        language: span.language.clone(),
-                        text: span.text.clone(),
-                        audio_s: span.samples as f32 / 24_000.0,
-                    })
-                    .collect(),
-                file,
+                guidance,
+                parts: pipeline::saved_parts_of(&built.path, &built.manifest),
+                file: built.file,
                 words: Vec::new(),
             },
+            wave: waves[at].clone(),
+            start: part_start,
+            end: part_end,
+            delta,
+            old_words: old_words.clone(),
         });
     }
-    let done = match transcribe_inpaints(rendered, &old_words, transcriber.as_ref(), &language, use_gpu, &say) {
+    let done = match builder.transcribe_all(rendered, &progress) {
         Ok(done) => done,
         Err(e) => return fail(e),
     };
-    let dir = projects_dir.join(&project.name);
-    if jeuvoice_core::project::save(&project, &dir).is_err() {
-        return fail(crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").into());
+    if let Err(e) = builder.finish(&project) {
+        return fail(e);
     }
-    let _ = std::fs::remove_dir_all(dir.join(TAKE_PREFIX).join(".parts"));
     say(VoiceEvent::TakesDone { takes: done, stretch: Some(word), full: true });
-}
-
-/// One rendered word fix that still needs its words.
-struct InpaintDraft {
-    para: usize,
-    take: Take,
-    /// The new part, at 24 kHz.
-    part_wave: Vec<f32>,
-    part_start: f64,
-    part_end: f64,
-    delta: f64,
-}
-
-/// Transcribe the new part of each word fix in one pass, then put its words in the take: the
-/// words before the part stay, and the words after it move by the length change.
-fn transcribe_inpaints(
-    rendered: Vec<InpaintDraft>,
-    old_words: &[Word],
-    transcriber: &dyn Transcriber,
-    language: &str,
-    use_gpu: bool,
-    say: &impl Fn(VoiceEvent),
-) -> Result<Vec<(usize, Take)>, String> {
-    let opts = TranscribeOptions { language: language.to_string(), use_gpu };
-    let mut done = Vec::with_capacity(rendered.len());
-    for draft in rendered {
-        let InpaintDraft { para, mut take, part_wave, part_start, part_end, delta } = draft;
-        let id = take.id;
-        say(VoiceEvent::Progress(crate::i18n::trf!("Checking take {id}…", "Çekim {id} kontrol ediliyor…")));
-        let data = audio::to_whisper(&Audio { samples: part_wave, rate: 24_000 });
-        let part_words = transcriber.transcribe(&data, &opts, &mut |_| {}).map_err(|e| e.to_string())?.words;
-        let shifted: Vec<Word> = part_words
-            .iter()
-            .map(|w| Word { start: w.start + part_start, end: w.end + part_start, ..w.clone() })
-            .collect();
-        take.words = take_parts::merge_words(old_words, part_start, part_end, delta, &shifted);
-        done.push((para, take));
-    }
-    Ok(done)
 }
 
 /// The samples of a part WAV the engine wrote, or `None` when the file does not read.
