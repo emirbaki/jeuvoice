@@ -1851,3 +1851,75 @@ fn stop_puts_the_playhead_back_at_the_start() {
     assert_eq!(rig.text("voice-time"), "0:00.0 / 0:12.8");
 }
 
+/// Press the pointer at `frac` of `key`'s width, as a click on a slider does.
+fn click_at(rig: &mut Rig, key: &str, frac: f32) {
+    let r = rect(rig, key);
+    let (x, y) = (r[0] + r[2] * frac, r[1] + r[3] * 0.5);
+    rig.rt.pointer_move(x, y);
+    rig.rt.pointer_down(x, y);
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.pointer_up(x, y);
+    rig.rt.frame(1.0 / 60.0);
+    rig.rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn the_volume_slider_sets_the_player_gain() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    assert_eq!(rig.rt.state.settings.volume, 100, "a fresh app is at full volume");
+    assert!((rig.rt.state.transcribe.player().gain() - 1.0).abs() < 1e-6);
+
+    click_at(&mut rig, "voice-volume", 0.5);
+    assert_eq!(rig.rt.state.settings.volume, 50, "the middle of the slider is 50 %");
+    assert!(
+        (rig.rt.state.transcribe.player().gain() - 0.25).abs() < 1e-6,
+        "a square curve: 50 % is a quarter of the level"
+    );
+
+    click_at(&mut rig, "voice-volume", 0.0);
+    assert_eq!(rig.rt.state.settings.volume, 0, "the start of the slider mutes");
+    assert!(rig.rt.state.transcribe.player().gain().abs() < 1e-6);
+}
+
+#[test]
+fn the_mute_icon_brings_back_the_last_volume() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    click_at(&mut rig, "voice-volume", 0.4);
+    assert_eq!(rig.rt.state.settings.volume, 40);
+
+    rig.tap("voice-volume-mute");
+    assert_eq!(rig.rt.state.settings.volume, 0, "the icon mutes");
+    assert!(rig.rt.state.transcribe.player().gain().abs() < 1e-6);
+
+    rig.tap("voice-volume-mute");
+    assert_eq!(rig.rt.state.settings.volume, 40, "a second press brings 40 % back");
+    assert!((rig.rt.state.transcribe.player().gain() - 0.16).abs() < 1e-6);
+}
+
+#[test]
+fn the_volume_survives_a_settings_reload() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    click_at(&mut rig, "voice-volume", 0.6);
+    assert_eq!(rig.rt.state.settings.volume, 60);
+
+    let path = rig.dir().join("config").join("settings.json");
+    let saved = crate::settings::Settings::load_from(&path);
+    assert_eq!(saved.volume, 60, "the drag end saved the volume");
+
+    // A fresh app on the same settings starts at the saved level.
+    let deps = Deps {
+        transcriber: Arc::new(FakeTranscriber(heard("Joel Ellie"))),
+        ensure_model: None,
+        cache_dir: Some(rig.dir().join("cache")),
+        sound: false,
+        model: None,
+        settings: saved,
+        settings_path: Some(path),
+        token_store: Arc::new(MemStore::default()),
+        setup_paths: None,
+    };
+    let app = App::new(deps);
+    assert_eq!(app.settings.volume, 60, "the saved volume loads at start");
+    assert!((app.transcribe.player().gain() - 0.36).abs() < 1e-6, "and reaches the shared player");
+}
+
