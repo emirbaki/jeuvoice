@@ -185,9 +185,9 @@ impl CallLog {
     }
 }
 
-/// The fake engine that records each render and inpaint call.
+/// The fake engine that records each render, inpaint and unload call.
 struct Ordered {
-    inner: FakeEngineApi,
+    inner: Arc<dyn EngineApi>,
     log: Arc<CallLog>,
 }
 
@@ -624,7 +624,7 @@ fn generate_builds_a_timeline_with_words() {
 #[test]
 fn generate_renders_every_paragraph_before_whisper_runs() {
     let log = Arc::new(CallLog::default());
-    let engine = Arc::new(Ordered { inner: FakeEngineApi::new(), log: log.clone() });
+    let engine = Arc::new(Ordered { inner: Arc::new(FakeEngineApi::new()), log: log.clone() });
     let mut rig = Rig::with_all(engine, Arc::new(OrderEar { log: log.clone() }));
     rig.paste_script("Birinci paragraf burada bitiyor.\n\nİkinci paragraf şimdi başlıyor.");
     rig.tap("voice-generate");
@@ -637,7 +637,7 @@ fn generate_renders_every_paragraph_before_whisper_runs() {
 #[test]
 fn retakes_render_every_take_before_whisper_runs() {
     let log = Arc::new(CallLog::default());
-    let engine = Arc::new(Ordered { inner: FakeEngineApi::new(), log: log.clone() });
+    let engine = Arc::new(Ordered { inner: Arc::new(FakeEngineApi::new()), log: log.clone() });
     let mut rig = Rig::with_all(engine, Arc::new(OrderEar { log: log.clone() }));
     rig.paste_script("Birinci paragraf burada bitiyor.");
     rig.tap("voice-generate");
@@ -658,7 +658,7 @@ fn retakes_render_every_take_before_whisper_runs() {
 #[test]
 fn word_fixes_render_every_candidate_before_whisper_runs() {
     let log = Arc::new(CallLog::default());
-    let engine = Arc::new(Ordered { inner: FakeEngineApi::new(), log: log.clone() });
+    let engine = Arc::new(Ordered { inner: Arc::new(FakeEngineApi::new()), log: log.clone() });
     let mut rig = Rig::with_all(engine, Arc::new(OrderEar { log: log.clone() }));
     rig.paste_script("Birinci paragraf burada bitiyor.");
     rig.tap("voice-generate");
@@ -1869,6 +1869,30 @@ fn fix_all_bursts_marks_the_word_fixes_it_and_reverts_it() {
     let project = rig.rt.state.voice.project.as_ref().expect("a project");
     assert_eq!(project.paragraphs[0].base_take, 0, "revert puts the old take back");
     assert!(rig.rt.state.voice.autofix_changes.is_empty());
+}
+
+#[test]
+fn autofix_renders_every_candidate_before_whisper_runs() {
+    let log = Arc::new(CallLog::default());
+    let engine = Arc::new(Ordered { inner: Arc::new(CleanInpaint::new()), log: log.clone() });
+    let mut rig = Rig::with_all(engine, Arc::new(OrderEar { log: log.clone() }));
+    rig.paste_script("bir iki");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| {
+        s.voice.bursts = vec![BurstFlag { index: 0, para: 0, local: 0, word: "Joel".into(), prob: 0.9 }];
+    });
+    log.clear();
+    rig.tap("voice-autofix-all");
+    rig.until("the picker shows the takes", |s| !s.voice.is_busy() && s.voice.burst_walk.is_some());
+    let calls = log.calls();
+    assert_eq!(calls.iter().filter(|c| **c == "inpaint").count(), 3, "{calls:?}");
+    assert_eq!(calls.iter().filter(|c| **c == "transcribe").count(), 3, "{calls:?}");
+    assert!(log.last("inpaint") < log.first("transcribe"), "every candidate renders before the first Whisper call: {calls:?}");
+    assert!(
+        log.first("unload") > log.last("inpaint") && log.first("unload") < log.first("transcribe"),
+        "phase 2 frees the voice before Whisper runs: {calls:?}"
+    );
 }
 
 #[test]

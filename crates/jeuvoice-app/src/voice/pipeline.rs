@@ -207,13 +207,13 @@ impl TakeBuilder {
         let samples = join_parts(&items, pause as f32, pause as f32, RATE);
         let file = format!("p{para:02}_t{take_id}.wav");
         let path = audio_dir.join(&file);
-        write_wav_16(&path, &Audio { samples, rate: RATE }).map_err(|_| {
+        write_wav_16(&path, &Audio { samples: samples.clone(), rate: RATE }).map_err(|_| {
             crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").to_string()
         })?;
         let manifest = take_parts::save_take(&path, parts, pause, RATE).map_err(|_| {
             crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").to_string()
         })?;
-        Ok(BuiltTake { path, file, manifest })
+        Ok(BuiltTake { path, file, manifest, samples })
     }
 
     /// Transcribe every rendered take in one pass, so Whisper takes the card once for all.
@@ -281,6 +281,8 @@ pub(crate) struct BuiltTake {
     pub path: PathBuf,
     pub file: String,
     pub manifest: TakeParts,
+    /// The joined audio at 24 kHz.
+    pub samples: Vec<f32>,
 }
 
 /// One rendered take that still needs its words.
