@@ -48,3 +48,7 @@ required-features = ["cuda-kernels"]
 [[example]]
 name = "no_prompt"
 required-features = ["cuda-kernels"]
+
+[[example]]
+name = "bench"
+required-features = ["cuda-kernels"]
