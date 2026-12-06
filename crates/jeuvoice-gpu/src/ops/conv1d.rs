@@ -56,7 +56,18 @@ pub fn conv1d(
             let cfg = LaunchConfig::for_num_elems(grid_elems(c_out * t_out));
             // SAFETY: one thread per output, shapes checked above, y is its own tensor.
             unsafe {
-                k.conv1d_k3_direct_f16(gpu.stream(), cfg, xs.as_ptr().cast(), ws.as_ptr().cast(), ys.as_mut_ptr().cast(), c_in, t_in, c_out, t_out, stride)
+                k.conv1d_k3_direct_f16(
+                    gpu.stream(),
+                    cfg,
+                    xs.as_ptr().cast(),
+                    ws.as_ptr().cast(),
+                    ys.as_mut_ptr().cast(),
+                    c_in,
+                    t_in,
+                    c_out,
+                    t_out,
+                    stride,
+                )
             }?;
         }
         ConvKind::Im2col => {
@@ -130,8 +141,12 @@ pub fn conv1d_with_layout(
     // SAFETY (both arms): one thread per scratch element, shapes checked above for the
     // layout of x, scratch is its own tensor.
     match x_layout {
-        Layout::ChannelsFirst => unsafe { k.im2col_k3_f16(gpu.stream(), cfg, xs.as_ptr().cast(), ss.as_mut_ptr().cast(), c_in, t_in, t_out, stride) }?,
-        Layout::TimeFirst => unsafe { k.im2col_k3_tc_f16(gpu.stream(), cfg, xs.as_ptr().cast(), ss.as_mut_ptr().cast(), c_in, t_in, t_out, stride) }?,
+        Layout::ChannelsFirst => {
+            unsafe { k.im2col_k3_f16(gpu.stream(), cfg, xs.as_ptr().cast(), ss.as_mut_ptr().cast(), c_in, t_in, t_out, stride) }?
+        }
+        Layout::TimeFirst => {
+            unsafe { k.im2col_k3_tc_f16(gpu.stream(), cfg, xs.as_ptr().cast(), ss.as_mut_ptr().cast(), c_in, t_in, t_out, stride) }?
+        }
     }
     let kk = c_in * 3;
     match y_layout {

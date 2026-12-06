@@ -6,13 +6,14 @@
 
 use jeuvoice_gpu::blas::{Blas, Op};
 use jeuvoice_gpu::ops::{
-    BidirScratch, add_into, attention_bidir_grouped, bias_add_cols, bias_add_rows, bias_gelu, copy_f16, from_heads, layernorm, posconv_depthwise, to_heads,
+    BidirScratch, add_into, attention_bidir_grouped, bias_add_cols, bias_add_rows, bias_gelu, copy_f16, from_heads, layernorm,
+    posconv_depthwise, to_heads,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, Tensor};
 
 use crate::Result;
-use crate::audio_encode_weights::EncoderWeights;
 use crate::TtsError;
+use crate::audio_encode_weights::EncoderWeights;
 
 const C: usize = 768;
 const HEADS: usize = 12;
@@ -88,21 +89,20 @@ fn local_f32(w: &EncoderWeights, gpu: &Gpu, arena: &Arena, name: &str, dst: &Ten
     Ok(())
 }
 
-fn linear(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, name: &str, x: &Tensor, arena: &Arena, out: &Tensor, t: usize, n_in: usize, n_out: usize) -> Result<()> {
-    blas.gemm_f16(
-        gpu,
-        &arena.slice(x),
-        Op::N,
-        &w.arena.slice(w.get(name)?),
-        Op::T,
-        &arena.slice(out),
-        t,
-        n_out,
-        n_in,
-        1.0,
-        0.0,
-    )
-    .map_err(|e| TtsError::Render(format!("HuBERT GEMM {name} failed: {e}")))
+fn linear(
+    gpu: &Gpu,
+    blas: &Blas,
+    w: &EncoderWeights,
+    name: &str,
+    x: &Tensor,
+    arena: &Arena,
+    out: &Tensor,
+    t: usize,
+    n_in: usize,
+    n_out: usize,
+) -> Result<()> {
+    blas.gemm_f16(gpu, &arena.slice(x), Op::N, &w.arena.slice(w.get(name)?), Op::T, &arena.slice(out), t, n_out, n_in, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("HuBERT GEMM {name} failed: {e}")))
 }
 
 use jeuvoice_gpu::ops::elu;
@@ -155,10 +155,14 @@ pub fn hubert_encoder_with_taps(
     arena.upload(gpu, &b.x, &x_t)?;
 
     // Position convolution: k=128, p=64 gives steps+1 outputs; the model drops the last one.
-    let wf = w.arena.download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.weight_folded")?)
+    let wf = w
+        .arena
+        .download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.weight_folded")?)
         .map_err(|e| TtsError::Render(format!("position weight download failed: {e}")))?;
     arena.upload(gpu, &b.pos_w, &wf)?;
-    let wb = w.arena.download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.bias")?)
+    let wb = w
+        .arena
+        .download::<half::f16>(gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.bias")?)
         .map_err(|e| TtsError::Render(format!("position bias download failed: {e}")))?;
     arena.upload(gpu, &b.pos_b, &wb)?;
     posconv_depthwise(gpu, &arena, &b.xc, &b.pos_w, &b.pos_b, &b.pos, C, steps, 48, 128, 64)?;
@@ -169,7 +173,8 @@ pub fn hubert_encoder_with_taps(
             pos_t[t * C + c] = pos[c * steps + t];
         }
     }
-    arena.upload(gpu, &b.pos_t, &pos_t)?;    add_into(gpu, &arena, &b.x, &b.pos_t)?;
+    arena.upload(gpu, &b.pos_t, &pos_t)?;
+    add_into(gpu, &arena, &b.x, &b.pos_t)?;
 
     local_f32(w, gpu, &arena, "semantic_model.encoder.layer_norm.weight", &b.gamma, &b.local)?;
     local_f32(w, gpu, &arena, "semantic_model.encoder.layer_norm.bias", &b.beta, &b.local)?;
@@ -196,10 +201,7 @@ pub fn hubert_encoder_with_taps(
         to_heads(gpu, &arena, &b.q, &b.qh, 1, steps, HEADS, HEAD_D)?;
         to_heads(gpu, &arena, &b.k, &b.kh, 1, steps, HEADS, HEAD_D)?;
         to_heads(gpu, &arena, &b.v, &b.vh, 1, steps, HEADS, HEAD_D)?;
-        attention_bidir_grouped(
-            gpu, &arena, &arena, blas, &b.qh, &b.kh, &b.vh, &b.oh,
-            BidirScratch { scores: Some(&b.scratch) }, None,
-        )?;
+        attention_bidir_grouped(gpu, &arena, &arena, blas, &b.qh, &b.kh, &b.vh, &b.oh, BidirScratch { scores: Some(&b.scratch) }, None)?;
         from_heads(gpu, &arena, &b.oh, &b.attn, 1, steps, HEADS, HEAD_D)?;
         linear(gpu, blas, w, &format!("{base}.attention.out_proj.weight"), &b.attn, &arena, &b.proj, steps, C, C)?;
         bias_add_cols(gpu, &arena, &b.proj, &w.arena, w.get(&format!("{base}.attention.out_proj.bias"))?)?;
@@ -277,7 +279,17 @@ fn conv3(
 }
 
 /// A k1 convolution through one GEMM.
-fn conv1x1(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, name: &str, x: &Tensor, arena: &Arena, out: &Tensor, t: usize, c: usize) -> Result<()> {
+fn conv1x1(
+    gpu: &Gpu,
+    blas: &Blas,
+    w: &EncoderWeights,
+    name: &str,
+    x: &Tensor,
+    arena: &Arena,
+    out: &Tensor,
+    t: usize,
+    c: usize,
+) -> Result<()> {
     blas.gemm_f16(gpu, &w.arena.slice(w.get(name)?), Op::N, &arena.slice(x), Op::N, &arena.slice(out), c, t, c, 1.0, 0.0)
         .map_err(|e| TtsError::Render(format!("semantic GEMM {name} failed: {e}")))
 }
@@ -360,8 +372,20 @@ pub fn hubert_features(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave16: &[f32
     let arena = Arena::new(gpu, &plan)?;
     arena.upload(gpu, &xin, &x)?;
     jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, &arena, &xin, &cols, t, tout0, 10, 5, 0, 1)?;
-    blas.gemm_f16(gpu, &w.arena.slice(w.get("semantic_model.feature_extractor.conv_layers.0.conv.weight")?), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), 512, tout0, 10, 1.0, 0.0)
-        .map_err(|e| TtsError::Render(format!("feature conv0 failed: {e}")))?;
+    blas.gemm_f16(
+        gpu,
+        &w.arena.slice(w.get("semantic_model.feature_extractor.conv_layers.0.conv.weight")?),
+        Op::N,
+        &arena.slice(&cols),
+        Op::N,
+        &arena.slice(&out),
+        512,
+        tout0,
+        10,
+        1.0,
+        0.0,
+    )
+    .map_err(|e| TtsError::Render(format!("feature conv0 failed: {e}")))?;
     let gwh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_extractor.conv_layers.0.layer_norm.weight")?)?;
     let gbh = w.arena.download::<f32>(gpu, w.get("semantic_model.feature_extractor.conv_layers.0.layer_norm.bias")?)?;
     arena.upload(gpu, &gw, &gwh)?;
@@ -382,8 +406,20 @@ pub fn hubert_features(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave16: &[f32
         let arena = Arena::new(gpu, &plan)?;
         arena.upload(gpu, &xin, &x)?;
         jeuvoice_gpu::ops::conv1d_im2col_gen(gpu, &arena, &xin, &cols, t, tout, k, stride, 0, 1)?;
-        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("semantic_model.feature_extractor.conv_layers.{l}.conv.weight"))?), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), c, tout, c * k, 1.0, 0.0)
-            .map_err(|e| TtsError::Render(format!("feature conv{l} failed: {e}")))?;
+        blas.gemm_f16(
+            gpu,
+            &w.arena.slice(w.get(&format!("semantic_model.feature_extractor.conv_layers.{l}.conv.weight"))?),
+            Op::N,
+            &arena.slice(&cols),
+            Op::N,
+            &arena.slice(&out),
+            c,
+            tout,
+            c * k,
+            1.0,
+            0.0,
+        )
+        .map_err(|e| TtsError::Render(format!("feature conv{l} failed: {e}")))?;
         jeuvoice_gpu::ops::gelu(gpu, &arena, &out)?;
         x = arena.download::<half::f16>(gpu, &out)?;
         t = tout;
@@ -414,8 +450,20 @@ pub fn hubert_features(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave16: &[f32
     let bh16: Vec<half::f16> = bh.into_iter().map(half::f16::from_f32).collect();
     arena.upload(gpu, &beta, &bh16)?;
     layernorm(gpu, &arena, &xin, &gamma, &beta, &normed, EPS)?;
-    blas.gemm_f16(gpu, &arena.slice(&normed), Op::N, &w.arena.slice(w.get("semantic_model.feature_projection.projection.weight")?), Op::T, &arena.slice(&out), t, C, c, 1.0, 0.0)
-        .map_err(|e| TtsError::Render(format!("feature projection failed: {e}")))?;
+    blas.gemm_f16(
+        gpu,
+        &arena.slice(&normed),
+        Op::N,
+        &w.arena.slice(w.get("semantic_model.feature_projection.projection.weight")?),
+        Op::T,
+        &arena.slice(&out),
+        t,
+        C,
+        c,
+        1.0,
+        0.0,
+    )
+    .map_err(|e| TtsError::Render(format!("feature projection failed: {e}")))?;
     bias_add_cols(gpu, &arena, &out, &w.arena, w.get("semantic_model.feature_projection.projection.bias")?)?;
     Ok(arena.download::<half::f16>(gpu, &out)?)
 }
@@ -435,8 +483,20 @@ pub fn fc(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, acoustic: &[half::f16], se
     let out = plan.add(DType::F16, &[ca + cs, steps]);
     let arena = Arena::new(gpu, &plan)?;
     arena.upload(gpu, &xin, &x)?;
-    blas.gemm_f16(gpu, &w.arena.slice(w.get("fc.weight")?), Op::N, &arena.slice(&xin), Op::N, &arena.slice(&out), ca + cs, steps, ca + cs, 1.0, 0.0)
-        .map_err(|e| TtsError::Render(format!("fc GEMM failed: {e}")))?;
+    blas.gemm_f16(
+        gpu,
+        &w.arena.slice(w.get("fc.weight")?),
+        Op::N,
+        &arena.slice(&xin),
+        Op::N,
+        &arena.slice(&out),
+        ca + cs,
+        steps,
+        ca + cs,
+        1.0,
+        0.0,
+    )
+    .map_err(|e| TtsError::Render(format!("fc GEMM failed: {e}")))?;
     bias_add_rows(gpu, &arena, &out, &w.arena, w.get("fc.bias")?)?;
     Ok(arena.download::<half::f16>(gpu, &out)?)
 }
@@ -455,7 +515,14 @@ pub fn rvq_encode(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, embeddings: &[half
     for q in 0..8 {
         let codes = w.arena.download::<half::f16>(gpu, w.get(&format!("quantizer.quantizers.{q}.codebook.embed"))?)?;
         let norms: Vec<f32> = (0..n_codes)
-            .map(|c| (0..dim).map(|d| { let v = codes[c * dim + d].to_f32(); v * v }).sum())
+            .map(|c| {
+                (0..dim)
+                    .map(|d| {
+                        let v = codes[c * dim + d].to_f32();
+                        v * v
+                    })
+                    .sum()
+            })
             .collect();
 
         let mut plan = ArenaPlan::new();
@@ -471,8 +538,20 @@ pub fn rvq_encode(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, embeddings: &[half
         arena.upload(gpu, &tn, &norms)?;
         arena.upload(gpu, &tc, &codes)?;
 
-        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_in.weight"))?), Op::N, &arena.slice(&r), Op::N, &arena.slice(&proj), dim, steps, n_codes, 1.0, 0.0)
-            .map_err(|e| TtsError::Render(format!("rvq project_in {q} failed: {e}")))?;
+        blas.gemm_f16(
+            gpu,
+            &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_in.weight"))?),
+            Op::N,
+            &arena.slice(&r),
+            Op::N,
+            &arena.slice(&proj),
+            dim,
+            steps,
+            n_codes,
+            1.0,
+            0.0,
+        )
+        .map_err(|e| TtsError::Render(format!("rvq project_in {q} failed: {e}")))?;
         bias_add_rows(gpu, &arena, &proj, &w.arena, w.get(&format!("quantizer.quantizers.{q}.project_in.bias"))?)?;
         jeuvoice_gpu::ops::nearest_code(gpu, &arena, &proj, &arena, &tc, &arena, &tn, &arena, &ids_t)?;
         let frame_ids = arena.download::<i32>(gpu, &ids_t)?;
@@ -485,8 +564,20 @@ pub fn rvq_encode(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, embeddings: &[half
             }
         }
         arena.upload(gpu, &dec_in, &di)?;
-        blas.gemm_f16(gpu, &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_out.weight"))?), Op::N, &arena.slice(&dec_in), Op::N, &arena.slice(&decoded), n_codes, steps, dim, 1.0, 0.0)
-            .map_err(|e| TtsError::Render(format!("rvq project_out {q} failed: {e}")))?;
+        blas.gemm_f16(
+            gpu,
+            &w.arena.slice(w.get(&format!("quantizer.quantizers.{q}.project_out.weight"))?),
+            Op::N,
+            &arena.slice(&dec_in),
+            Op::N,
+            &arena.slice(&decoded),
+            n_codes,
+            steps,
+            dim,
+            1.0,
+            0.0,
+        )
+        .map_err(|e| TtsError::Render(format!("rvq project_out {q} failed: {e}")))?;
         bias_add_rows(gpu, &arena, &decoded, &w.arena, w.get(&format!("quantizer.quantizers.{q}.project_out.bias"))?)?;
         let dec = arena.download::<half::f16>(gpu, &decoded)?;
         for (r, d) in residual.iter_mut().zip(&dec) {
@@ -523,8 +614,20 @@ fn conv_f32(
     let arena = Arena::new(gpu, &plan)?;
     arena.upload(gpu, &x, input)?;
     jeuvoice_gpu::ops::conv1d_im2col_gen_f32(gpu, &arena, &x, &cols, t, tout, kk, stride, pad, dilation)?;
-    blas.gemm_f32(gpu, &w.arena.slice(w.get(weight)?), Op::N, &arena.slice(&cols), Op::N, &arena.slice(&out), cout, tout, cin * kk, 1.0, 0.0)
-        .map_err(|e| TtsError::Render(format!("acoustic GEMM {weight} failed: {e}")))?;
+    blas.gemm_f32(
+        gpu,
+        &w.arena.slice(w.get(weight)?),
+        Op::N,
+        &arena.slice(&cols),
+        Op::N,
+        &arena.slice(&out),
+        cout,
+        tout,
+        cin * kk,
+        1.0,
+        0.0,
+    )
+    .map_err(|e| TtsError::Render(format!("acoustic GEMM {weight} failed: {e}")))?;
     if let Some(name) = bias {
         arena.upload(gpu, &b, &host_bias(w, gpu, name, cout)?)?;
         jeuvoice_gpu::ops::bias_add_rows_f32(gpu, &arena, &out, &arena, &b)?;
@@ -561,7 +664,21 @@ fn acoustic_residual_f32(
     dilation: usize,
 ) -> Result<Vec<f32>> {
     let s1 = snake_f32_host(gpu, w, &format!("{base}.snake1.alpha"), input, t, c)?;
-    let conv = conv_f32(gpu, blas, w, &format!("{base}.conv1.weight"), &Some(format!("{base}.conv1.bias")), &s1, t, c, c, 7, 1, 3 * dilation, dilation)?;
+    let conv = conv_f32(
+        gpu,
+        blas,
+        w,
+        &format!("{base}.conv1.weight"),
+        &Some(format!("{base}.conv1.bias")),
+        &s1,
+        t,
+        c,
+        c,
+        7,
+        1,
+        3 * dilation,
+        dilation,
+    )?;
     let s2 = snake_f32_host(gpu, w, &format!("{base}.snake2.alpha"), &conv, t, c)?;
     let out = conv_f32(gpu, blas, w, &format!("{base}.conv2.weight"), &Some(format!("{base}.conv2.bias")), &s2, t, c, c, 1, 1, 0, 1)?;
     let mut sum = out;
@@ -574,7 +691,21 @@ fn acoustic_residual_f32(
 /// The DAC acoustic encoder in F32: 24 kHz waveform in, `[256, 186]` features out.
 pub fn acoustic_encoder(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave: &[f32]) -> Result<Vec<f32>> {
     let mut t = wave.len();
-    let mut x = conv_f32(gpu, blas, w, "acoustic_encoder.conv1.weight", &Some("acoustic_encoder.conv1.bias".to_string()), wave, t, 1, 64, 7, 1, 3, 1)?;
+    let mut x = conv_f32(
+        gpu,
+        blas,
+        w,
+        "acoustic_encoder.conv1.weight",
+        &Some("acoustic_encoder.conv1.bias".to_string()),
+        wave,
+        t,
+        1,
+        64,
+        7,
+        1,
+        3,
+        1,
+    )?;
     let mut c = DAC_CHANNELS[0];
 
     for b in 0..DAC_STRIDES.len() {
@@ -586,7 +717,21 @@ pub fn acoustic_encoder(gpu: &Gpu, blas: &Blas, w: &EncoderWeights, wave: &[f32]
         cur = acoustic_residual_f32(gpu, blas, w, &format!("{base}.res_unit3"), &cur, t, c, 9)?;
         cur = snake_f32_host(gpu, w, &format!("{base}.snake1.alpha"), &cur, t, c)?;
         let pad = stride.div_ceil(2);
-        cur = conv_f32(gpu, blas, w, &format!("{base}.conv1.weight"), &Some(format!("{base}.conv1.bias")), &cur, t, c, co, 2 * stride, stride, pad, 1)?;
+        cur = conv_f32(
+            gpu,
+            blas,
+            w,
+            &format!("{base}.conv1.weight"),
+            &Some(format!("{base}.conv1.bias")),
+            &cur,
+            t,
+            c,
+            co,
+            2 * stride,
+            stride,
+            pad,
+            1,
+        )?;
         t /= stride;
         c = co;
         x = cur;
@@ -629,11 +774,7 @@ pub fn encode_reference(wave24: &[f32], wave16: &[f32]) -> Result<Vec<i32>> {
 pub fn release_encoder() -> Result<()> {
     let Some(sender) = ENCODER.get() else { return Ok(()) };
     let (reply, answer) = std::sync::mpsc::channel();
-    sender
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .send(Message::Release { reply })
-        .map_err(|_| TtsError::Render(STOPPED.into()))?;
+    sender.lock().unwrap_or_else(|e| e.into_inner()).send(Message::Release { reply }).map_err(|_| TtsError::Render(STOPPED.into()))?;
     wait_release(&answer, RELEASE_LIMIT)
 }
 
@@ -665,9 +806,15 @@ fn wait_release(answer: &std::sync::mpsc::Receiver<()>, limit: std::time::Durati
 }
 
 enum Message {
-    Encode { wave24: Vec<f32>, wave16: Vec<f32>, reply: std::sync::mpsc::Sender<std::result::Result<Vec<i32>, String>> },
+    Encode {
+        wave24: Vec<f32>,
+        wave16: Vec<f32>,
+        reply: std::sync::mpsc::Sender<std::result::Result<Vec<i32>, String>>,
+    },
     /// Drop the model, then answer.
-    Release { reply: std::sync::mpsc::Sender<()> },
+    Release {
+        reply: std::sync::mpsc::Sender<()>,
+    },
 }
 
 static ENCODER: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<Message>>> = std::sync::OnceLock::new();
@@ -676,10 +823,7 @@ static ENCODER: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<Mes
 fn encoder_sender() -> &'static std::sync::Mutex<std::sync::mpsc::Sender<Message>> {
     ENCODER.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::channel::<Message>();
-        std::thread::Builder::new()
-            .name("jeuvoice-encoder".into())
-            .spawn(move || encoder_worker(rx))
-            .expect("the encoder thread starts");
+        std::thread::Builder::new().name("jeuvoice-encoder".into()).spawn(move || encoder_worker(rx)).expect("the encoder thread starts");
         std::sync::Mutex::new(tx)
     })
 }
@@ -723,11 +867,7 @@ fn encoder_worker(rx: std::sync::mpsc::Receiver<Message>) {
                         // message. The next encode loads the encoder again from a clean state.
                         model = None;
                         HOLDS.store(false, std::sync::atomic::Ordering::SeqCst);
-                        reply
-                            .send(Err(
-                                "the voice encoder failed on the graphics card. The card is free; try again.".into()
-                            ))
-                            .ok();
+                        reply.send(Err("the voice encoder failed on the graphics card. The card is free; try again.".into())).ok();
                     }
                 }
             }
@@ -751,11 +891,7 @@ mod tests {
         });
         let started = Instant::now();
         wait_release(&answer, Duration::from_secs(5)).unwrap();
-        assert!(
-            started.elapsed() >= Duration::from_millis(55),
-            "the call returned before the thread answered: {:?}",
-            started.elapsed()
-        );
+        assert!(started.elapsed() >= Duration::from_millis(55), "the call returned before the thread answered: {:?}", started.elapsed());
     }
 
     #[test]

@@ -13,7 +13,7 @@ use crate::state::App;
 use crate::train::run::{elapsed_text, slug};
 use crate::train::state::{TrainData, TrainTarget};
 use crate::train::target_step::kaggle_estimate;
-use crate::transcribe_tab::{button};
+use crate::transcribe_tab::button;
 
 const CURVE_H: f32 = 120.0;
 
@@ -41,20 +41,18 @@ fn settings_card(s: &TrainData) -> El {
     ];
     for (label, field, key) in rows {
         card = card.child(
-            row().w_full().gap(space::S2).center_y()
-                .child(text(label).font(type_::LABEL).color(t.text_secondary).w(130.0))
-                .child(
-                    text_input(field, type_::BODY)
-                        .key(key)
-                        .single_line()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .padding(space::S2)
-                        .radius(10.0)
-                        .fill(crate::style::field_fill())
-                        .border(1.0, crate::style::field_border())
-                        .on_edit(field_editor(key)),
-                ),
+            row().w_full().gap(space::S2).center_y().child(text(label).font(type_::LABEL).color(t.text_secondary).w(130.0)).child(
+                text_input(field, type_::BODY)
+                    .key(key)
+                    .single_line()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .padding(space::S2)
+                    .radius(10.0)
+                    .fill(crate::style::field_fill())
+                    .border(1.0, crate::style::field_border())
+                    .on_edit(field_editor(key)),
+            ),
         );
     }
     let _ = settings;
@@ -74,15 +72,14 @@ fn field_editor(key: &str) -> impl Fn(&mut App) -> &mut rune::TextEdit + 'static
 
 fn script_card(s: &TrainData) -> El {
     let t = crate::style::theme();
-    let mut card = col()
-        .w_full()
-        .gap(space::S1)
-        .padding(space::S2)
-        .radius(10.0)
-        .fill(t.card)
-        .child(button("train-run-script", if s.show_script { tr!("Hide script", "Betiği gizle") } else { tr!("View full script", "Betiğin tamamını göster") }, true, |s, _| {
+    let mut card = col().w_full().gap(space::S1).padding(space::S2).radius(10.0).fill(t.card).child(button(
+        "train-run-script",
+        if s.show_script { tr!("Hide script", "Betiği gizle") } else { tr!("View full script", "Betiğin tamamını göster") },
+        true,
+        |s, _| {
             s.train.show_script = !s.train.show_script;
-        }));
+        },
+    ));
     if s.show_script {
         let script = preview_notebook(s);
         card = card.child(
@@ -109,24 +106,41 @@ fn start_card(s: &TrainData) -> El {
     let can_start = s.project.target == TrainTarget::Kaggle && !s.run_active() && !s.included_clips().is_empty();
     let mut card = col().w_full().gap(space::S1).padding(space::S2).radius(10.0).fill(t.card);
     card = card.child(
-        row().w_full().gap(space::S2)
-            .child(crate::style::button_kind("train-run-start", tr!("Start on Kaggle", "Kaggle'da başlat"), crate::style::ButtonKind::Main, can_start, |s, _| s.train.confirm_start = true))
-            .child(button("train-bundle-save", tr!("Download bundle only", "Yalnızca paketi indir"), !s.included_clips().is_empty(), |s, tx| {
-                s.train.export_bundle(tx)
-            })),
+        row()
+            .w_full()
+            .gap(space::S2)
+            .child(crate::style::button_kind(
+                "train-run-start",
+                tr!("Start on Kaggle", "Kaggle'da başlat"),
+                crate::style::ButtonKind::Main,
+                can_start,
+                |s, _| s.train.confirm_start = true,
+            ))
+            .child(button(
+                "train-bundle-save",
+                tr!("Download bundle only", "Yalnızca paketi indir"),
+                !s.included_clips().is_empty(),
+                |s, tx| s.train.export_bundle(tx),
+            )),
     );
     if s.confirm_start {
         let est = crate::train::run::upload_estimate(&s.included_clips());
         card = card.child(
-            text(trf!("Upload {est} of audio to a private Kaggle dataset and start a notebook on your Kaggle account?", "{est} ses özel bir Kaggle veri kümesine yüklensin ve Kaggle hesabınızda bir not defteri başlatılsın mı?")
-                .as_str())
+            text(
+                trf!(
+                    "Upload {est} of audio to a private Kaggle dataset and start a notebook on your Kaggle account?",
+                    "{est} ses özel bir Kaggle veri kümesine yüklensin ve Kaggle hesabınızda bir not defteri başlatılsın mı?"
+                )
+                .as_str(),
+            )
             .key("train-confirm-text")
             .font(type_::BODY)
             .color(t.text)
             .wrap(),
         );
         card = card.child(
-            row().gap(space::S2)
+            row()
+                .gap(space::S2)
                 .child(button("train-run-confirm", tr!("Start", "Başlat"), true, |s, _| s.train.start_run()))
                 .child(button("train-run-cancel", tr!("Cancel", "İptal"), true, |s, _| s.train.confirm_start = false)),
         );
@@ -149,18 +163,24 @@ fn status_card(s: &TrainData) -> El {
     card = card.child(text(line.as_str()).key("train-run-status").font(type_::BODY).color(t.text).wrap());
     if let Some((done, total)) = s.upload {
         card = card.child(
-            text(tr!("Uploading the dataset… {} of {} MB", "Veri kümesi yükleniyor… {} / {} MB", done / 1_000_000, total / 1_000_000).as_str())
-                .key("train-upload")
-                .font(type_::LABEL)
-                .color(t.text_secondary),
+            text(
+                tr!("Uploading the dataset… {} of {} MB", "Veri kümesi yükleniyor… {} / {} MB", done / 1_000_000, total / 1_000_000)
+                    .as_str(),
+            )
+            .key("train-upload")
+            .font(type_::LABEL)
+            .color(t.text_secondary),
         );
     }
     if let Some((done, total)) = s.download {
         card = card.child(
-            text(tr!("Downloading the outputs… {} of {} MB", "Çıktılar indiriliyor… {} / {} MB", done / 1_000_000, total / 1_000_000).as_str())
-                .key("train-download")
-                .font(type_::LABEL)
-                .color(t.text_secondary),
+            text(
+                tr!("Downloading the outputs… {} of {} MB", "Çıktılar indiriliyor… {} / {} MB", done / 1_000_000, total / 1_000_000)
+                    .as_str(),
+            )
+            .key("train-download")
+            .font(type_::LABEL)
+            .color(t.text_secondary),
         );
     }
     if run.state == crate::train::run::RunState::Error {
@@ -194,18 +214,19 @@ fn state_name(state: &crate::train::run::RunState) -> &'static str {
 
 fn estimate(s: &TrainData, now: u64) -> String {
     let steps = s.project.settings.steps;
-    if let (Some((step, _)), Some(run)) = (s.losses.last(), &s.run) {
-        if *step > 0 && *step < steps {
-            let elapsed = now.saturating_sub(run.started_at).max(1);
-            let left = elapsed as f32 / *step as f32 * (steps - *step) as f32;
-            let mins = (left / 60.0).round() as u64;
-            if mins < 1 {
-                return tr!("under a minute left", "bir dakikadan az kaldı").into();
-            } else if mins < 60 {
-                return trf!("about {mins} min left", "yaklaşık {mins} dk kaldı");
-            } else {
-                return tr!("about {} h {:02} min left", "yaklaşık {} sa {:02} dk kaldı", mins / 60, mins % 60);
-            }
+    if let (Some((step, _)), Some(run)) = (s.losses.last(), &s.run)
+        && *step > 0
+        && *step < steps
+    {
+        let elapsed = now.saturating_sub(run.started_at).max(1);
+        let left = elapsed as f32 / *step as f32 * (steps - *step) as f32;
+        let mins = (left / 60.0).round() as u64;
+        if mins < 1 {
+            return tr!("under a minute left", "bir dakikadan az kaldı").into();
+        } else if mins < 60 {
+            return trf!("about {mins} min left", "yaklaşık {mins} dk kaldı");
+        } else {
+            return tr!("about {} h {:02} min left", "yaklaşık {} sa {:02} dk kaldı", mins / 60, mins % 60);
         }
     }
     kaggle_estimate(steps)
@@ -232,11 +253,13 @@ fn loss_curve(losses: &[(u32, f32)]) -> El {
             [x, y]
         })
         .collect();
-    col()
-        .w_full()
-        .gap(space::S1)
-        .child(text(tr!("Loss", "Kayıp")).font(type_::LABEL).color(t.text_secondary))
-        .child(canvas(Shape::new().stroke(points, 2.0, crate::style::palette().accent)).key("train-loss-curve").w_full().h(CURVE_H).fill(t.control_track))
+    col().w_full().gap(space::S1).child(text(tr!("Loss", "Kayıp")).font(type_::LABEL).color(t.text_secondary)).child(
+        canvas(Shape::new().stroke(points, 2.0, crate::style::palette().accent))
+            .key("train-loss-curve")
+            .w_full()
+            .h(CURVE_H)
+            .fill(t.control_track),
+    )
 }
 
 fn checkpoints_card(s: &TrainData) -> El {
@@ -266,9 +289,10 @@ fn checkpoints_card(s: &TrainData) -> El {
             }));
         }
         let ck = ck.clone();
-        head = head.child(button(&format!("train-use-preset-{ck}"), tr!("Use as preset", "Hazır ayar yap"), true, move |s: &mut App, _| {
-            crate::train::checkpoints::use_as_preset(s, &ck)
-        }));
+        head =
+            head.child(button(&format!("train-use-preset-{ck}"), tr!("Use as preset", "Hazır ayar yap"), true, move |s: &mut App, _| {
+                crate::train::checkpoints::use_as_preset(s, &ck)
+            }));
         card = card.child(head);
     }
     card

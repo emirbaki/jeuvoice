@@ -6,9 +6,11 @@ use half::f16;
 use jeuvoice_gpu::bench::{Timing, pct_of_memory_limit, pct_of_tensor_limit, time_on_stream};
 use jeuvoice_gpu::blas::{Blas, Op};
 use jeuvoice_gpu::ops::{
-    AttnKind, ConvKind, DecodeAttnKind, ProbsOut, attention_decode_with, decode_split_scratch, GemmKind, LayerNormKind, SoftmaxKind, Width, attention, bias_gelu_with, conv1d, embed_one, embed_with, gemm_lesson, layernorm_with, rmsnorm, rmsnorm_naive,
-    BidirScratch, RopeKind, SwigluKind, attention_bidir_grouped, attention_flash128, embed_audio_sum, product_topk, rmsnorm_rows, rmsnorm_rows_naive, rmsnorm_rows_warp, rope_with, softmax_rows_with, swiglu_strided, swiglu_with,
-    bias_add_rows, conv1d_im2col, conv1d_im2col_gen, conv_transpose_scatter, copy_f16, fill_f16, groupnorm_gelu, posconv_depthwise, rvq_gather, snake,
+    AttnKind, BidirScratch, ConvKind, DecodeAttnKind, GemmKind, LayerNormKind, ProbsOut, RopeKind, SoftmaxKind, SwigluKind, Width,
+    attention, attention_bidir_grouped, attention_decode_with, attention_flash128, bias_add_rows, bias_gelu_with, conv_transpose_scatter,
+    conv1d, conv1d_im2col, conv1d_im2col_gen, copy_f16, decode_split_scratch, embed_audio_sum, embed_one, embed_with, fill_f16,
+    gemm_lesson, groupnorm_gelu, layernorm_with, posconv_depthwise, product_topk, rmsnorm, rmsnorm_naive, rmsnorm_rows, rmsnorm_rows_naive,
+    rmsnorm_rows_warp, rope_with, rvq_gather, snake, softmax_rows_with, swiglu_strided, swiglu_with,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, GpuError};
 
@@ -26,7 +28,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let filter = std::env::args().nth(1).unwrap_or_default();
     let gpu = Gpu::open(0)?;
     let info = gpu.info().clone();
-    println!("{} | cc {}.{} | {} SMs | {:.1} GB VRAM", info.name, info.cc.0, info.cc.1, info.sm_count, info.total_vram as f64 / (1u64 << 30) as f64);
+    println!(
+        "{} | cc {}.{} | {} SMs | {:.1} GB VRAM",
+        info.name,
+        info.cc.0,
+        info.cc.1,
+        info.sm_count,
+        info.total_vram as f64 / (1u64 << 30) as f64
+    );
     println!("limits: {:.0} GB/s memory, {:.1} TFLOP/s fp16 tensor (fp32 accumulate)\n", info.mem_bandwidth_gbs, info.fp16_tensor_tflops);
 
     let mut rows = Vec::new();
@@ -48,11 +57,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("gemm_head_f32out", 972, 8200, 1024),
     ] {
         if name.contains(&filter) {
-            rows.push(if name.ends_with("f32out") {
-                bench_gemm_f32out(&gpu, name, m, n, k)?
-            } else {
-                bench_gemm(&gpu, name, m, n, k)?
-            });
+            rows.push(if name.ends_with("f32out") { bench_gemm_f32out(&gpu, name, m, n, k)? } else { bench_gemm(&gpu, name, m, n, k)? });
         }
     }
 
@@ -65,11 +70,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // RMSNorm rows: [4096, 1024], about the token count of one OmniVoice pass.
-    for (name, dtype, naive) in [
-        ("rmsnorm_naive_f32", DType::F32, true),
-        ("rmsnorm_f32", DType::F32, false),
-        ("rmsnorm_f16", DType::F16, false),
-    ] {
+    for (name, dtype, naive) in
+        [("rmsnorm_naive_f32", DType::F32, true), ("rmsnorm_f32", DType::F32, false), ("rmsnorm_f16", DType::F16, false)]
+    {
         if name.contains(&filter) {
             rows.push(bench_rmsnorm(&gpu, name, dtype, naive, 4096, 1024)?);
         }
@@ -109,14 +112,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // GEMM lesson rows: the same shape as the cuBLAS row above, for lesson 4.
-    for (name, kind) in [("gemm_naive_f16", GemmKind::Naive), ("gemm_tiled_f16", GemmKind::Tiled), ("gemm_regtile_f16", GemmKind::RegTile), ("gemm_tc_f16", GemmKind::TensorCore), ("gemm_tc_vec_f16", GemmKind::TensorCoreVec), ("gemm_tc_pre_f16", GemmKind::TensorCorePrefetch)] {
+    for (name, kind) in [
+        ("gemm_naive_f16", GemmKind::Naive),
+        ("gemm_tiled_f16", GemmKind::Tiled),
+        ("gemm_regtile_f16", GemmKind::RegTile),
+        ("gemm_tc_f16", GemmKind::TensorCore),
+        ("gemm_tc_vec_f16", GemmKind::TensorCoreVec),
+        ("gemm_tc_pre_f16", GemmKind::TensorCorePrefetch),
+    ] {
         if name.contains(&filter) {
             rows.push(bench_gemm_lesson(&gpu, name, kind, 1500, 1280, 1280)?);
         }
     }
 
     // Attention rows: the encoder's attention, 20 heads of 1500 rows.
-    for (name, kind) in [("attention_naive_f16", AttnKind::Naive), ("attention_flash_f16", AttnKind::Flash), ("attention_flash_tc_f16", AttnKind::FlashTc)] {
+    for (name, kind) in
+        [("attention_naive_f16", AttnKind::Naive), ("attention_flash_f16", AttnKind::Flash), ("attention_flash_tc_f16", AttnKind::FlashTc)]
+    {
         if name.contains(&filter) {
             rows.push(bench_attention(&gpu, name, kind, 20, 1500)?);
         }
@@ -145,7 +157,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // DTW pass (224 rows of cross-attention with the softmax of 2 heads written out).
     for (name, kind) in [("attn_dec_naive", DecodeAttnKind::Naive), ("attn_dec_split", DecodeAttnKind::Split)] {
         if name.contains(&filter) {
-            for (nq, nk, causal, probs) in [(1, 448, false, false), (1, 1500, false, false), (224, 224, true, false), (224, 1500, false, true)] {
+            for (nq, nk, causal, probs) in
+                [(1, 448, false, false), (1, 1500, false, false), (224, 224, true, false), (224, 1500, false, true)]
+            {
                 rows.push(bench_attn_decode(&gpu, name, kind, nq, nk, causal, probs)?);
             }
         }
@@ -160,11 +174,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // RoPE and the per-head RMSNorm rows of the Qwen3 backbone (Phase 2, lesson 10).
     // 8 MB in and 8 MB out: big enough that the 4 MB L2 does not hold the tensor.
-    for (name, kind) in [
-        ("rope_f16", RopeKind::HalfSplitShared),
-        ("rope_f16_naive", RopeKind::HalfSplit),
-        ("rope_f16_interleaved", RopeKind::Interleaved),
-    ] {
+    for (name, kind) in
+        [("rope_f16", RopeKind::HalfSplitShared), ("rope_f16_naive", RopeKind::HalfSplit), ("rope_f16_interleaved", RopeKind::Interleaved)]
+    {
         if name.contains(&filter) {
             rows.push(bench_rope(&gpu, name, kind, 2000, 16, 128)?);
         }
@@ -180,10 +192,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         rows.push(bench_rope_rows(&gpu, "rope_half_f16_rows", 32_000, 128, 2000)?);
     }
     // The bidirectional GQA attention of one OmniVoice pass: 2 rows, 16 heads of 128, 486 positions.
-    for (name, valid) in [
-        ("attention_bidir_f16", None),
-        ("attention_bidir_padded_f16", Some([486i32, 214i32])),
-    ] {
+    for (name, valid) in [("attention_bidir_f16", None), ("attention_bidir_padded_f16", Some([486i32, 214i32]))] {
         if name.contains(&filter) {
             rows.push(bench_attention_bidir(&gpu, name, 16, 486, 128, valid)?);
         }
@@ -366,7 +375,15 @@ fn bench_embed_one(gpu: &Gpu) -> Result<Row, GpuError> {
     })
 }
 
-fn bench_attn_decode(gpu: &Gpu, name: &str, kind: DecodeAttnKind, nq: usize, nk: usize, causal: bool, with_probs: bool) -> Result<Row, GpuError> {
+fn bench_attn_decode(
+    gpu: &Gpu,
+    name: &str,
+    kind: DecodeAttnKind,
+    nq: usize,
+    nk: usize,
+    causal: bool,
+    with_probs: bool,
+) -> Result<Row, GpuError> {
     let (heads, w) = (20, 1280);
     let mut plan = ArenaPlan::new();
     let q = plan.add(DType::F16, &[nq, w]);
@@ -380,7 +397,8 @@ fn bench_attn_decode(gpu: &Gpu, name: &str, kind: DecodeAttnKind, nq: usize, nk:
     arena.upload(gpu, &k, &vec![f16::from_f32(0.1); nk * w])?;
     arena.upload(gpu, &v, &vec![f16::from_f32(0.1); nk * w])?;
     let probs = with_probs.then_some(ProbsOut { probs: &pt, heads_mask: (1 << 4) | (1 << 11), slot0: 0 });
-    let t = time_on_stream(gpu, 3, 50, || attention_decode_with(gpu, &arena, &q, &k, &v, &out, heads, causal, probs, Some(&scratch), kind))?;
+    let t =
+        time_on_stream(gpu, 3, 50, || attention_decode_with(gpu, &arena, &q, &k, &v, &out, heads, causal, probs, Some(&scratch), kind))?;
     // The least memory traffic: K and V once, q and out once, and the probs.
     let mut bytes = (2 * nk * w * 2 + 2 * nq * w * 2) as u64;
     if with_probs {
@@ -388,7 +406,16 @@ fn bench_attn_decode(gpu: &Gpu, name: &str, kind: DecodeAttnKind, nq: usize, nk:
     }
     Ok(Row {
         name: name.into(),
-        size: format!("{nq}x{nk}{}", if causal { " c" } else if with_probs { " p" } else { "" }),
+        size: format!(
+            "{nq}x{nk}{}",
+            if causal {
+                " c"
+            } else if with_probs {
+                " p"
+            } else {
+                ""
+            }
+        ),
         t,
         rate: (bytes as f64 / (t.us * 1e-6) / 1e9, "GB/s"),
         pct: pct_of_memory_limit(bytes, &t, gpu.info()),
@@ -428,11 +455,7 @@ fn bench_rmsnorm(gpu: &Gpu, name: &str, dtype: DType, naive: bool, rows: usize, 
         }
     }
     let t = time_on_stream(gpu, 3, 50, || {
-        if naive {
-            rmsnorm_naive(gpu, &arena, &x, &w, &y, 1e-6)
-        } else {
-            rmsnorm(gpu, &arena, &x, &w, &y, 1e-6)
-        }
+        if naive { rmsnorm_naive(gpu, &arena, &x, &w, &y, 1e-6) } else { rmsnorm(gpu, &arena, &x, &w, &y, 1e-6) }
     })?;
     // Bytes moved: read x once, write y once. w is small and stays in the cache.
     let bytes = (2 * rows * d * dtype.size()) as u64;
@@ -665,7 +688,9 @@ fn bench_attention_bidir(gpu: &Gpu, name: &str, heads: usize, t_len: usize, d: u
     if let (Some(v), Some(t)) = (valid, lens.as_ref()) {
         arena.upload(gpu, t, &v)?;
     }
-    let t = time_on_stream(gpu, 3, 10, || attention_bidir_grouped(gpu, &arena, &arena, &blas, &q, &k, &v, &out, BidirScratch { scores: Some(&scores) }, lens.as_ref()))?;
+    let t = time_on_stream(gpu, 3, 10, || {
+        attention_bidir_grouped(gpu, &arena, &arena, &blas, &q, &k, &v, &out, BidirScratch { scores: Some(&scores) }, lens.as_ref())
+    })?;
     // Two products of q·kᵀ and probs·v per batch and head.
     let flops = 4 * (2 * heads * t_len * t_len * d) as u64;
     Ok(Row {
@@ -792,9 +817,7 @@ fn bench_conv1d_im2col_gen(
     let cols = plan.add(DType::F16, &[cin * k, tout]);
     let arena = Arena::new(gpu, &plan)?;
     arena.upload(gpu, &x, &vec![f16::from_f32(0.01); cin * t])?;
-    let time = time_on_stream(gpu, 3, 20, || {
-        conv1d_im2col_gen(gpu, &arena, &x, &cols, t, tout, k, stride, pad, dilation)
-    })?;
+    let time = time_on_stream(gpu, 3, 20, || conv1d_im2col_gen(gpu, &arena, &x, &cols, t, tout, k, stride, pad, dilation))?;
     let bytes = (cin * k * tout * 2 * 2) as u64;
     Ok(Row {
         name: name.into(),
@@ -822,9 +845,7 @@ fn bench_conv1d_im2col_gen_f32(
     let cols = plan.add(DType::F32, &[cin * k, tout]);
     let arena = Arena::new(gpu, &plan)?;
     arena.upload(gpu, &x, &vec![0.01f32; cin * t])?;
-    let time = time_on_stream(gpu, 3, 20, || {
-        conv1d_im2col_gen_f32(gpu, &arena, &x, &cols, t, tout, k, stride, pad, dilation)
-    })?;
+    let time = time_on_stream(gpu, 3, 20, || conv1d_im2col_gen_f32(gpu, &arena, &x, &cols, t, tout, k, stride, pad, dilation))?;
     // Read `x` once (the L1 cache serves the k repeats) and write `cols`.
     let bytes = ((cin * t + cin * k * tout) * 4) as u64;
     Ok(Row {

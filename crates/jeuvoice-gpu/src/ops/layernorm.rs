@@ -95,7 +95,16 @@ pub fn layernorm_with(
         (DType::F16, LayerNormKind::Registers) => {
             let (xs, g, b, ys) = (arena.slice::<f16>(x), arena.slice::<f16>(gamma), arena.slice::<f16>(beta), arena.slice::<f16>(y));
             unsafe {
-                k.layernorm_regs_f16(gpu.stream(), cfg, xs.as_ptr().cast(), g.as_ptr().cast(), b.as_ptr().cast(), ys.as_mut_ptr().cast(), d, eps)
+                k.layernorm_regs_f16(
+                    gpu.stream(),
+                    cfg,
+                    xs.as_ptr().cast(),
+                    g.as_ptr().cast(),
+                    b.as_ptr().cast(),
+                    ys.as_mut_ptr().cast(),
+                    d,
+                    eps,
+                )
             }?;
         }
         (DType::I32, _) => panic!("layernorm takes F32 or F16"),
@@ -109,7 +118,10 @@ pub fn layernorm_with(
 pub fn layernorm_to_f16(gpu: &Gpu, arena: &Arena, x: &Tensor, gamma: &Tensor, beta: &Tensor, y: &Tensor, eps: f32) -> Result<(), GpuError> {
     assert_eq!(x.shape().len(), 2, "layernorm_to_f16: x must be [rows, d]");
     let (rows, d) = (x.shape()[0], x.shape()[1]);
-    assert!(x.dtype() == DType::F32 && gamma.dtype() == DType::F32 && beta.dtype() == DType::F32, "layernorm_to_f16: x, gamma and beta must be F32");
+    assert!(
+        x.dtype() == DType::F32 && gamma.dtype() == DType::F32 && beta.dtype() == DType::F32,
+        "layernorm_to_f16: x, gamma and beta must be F32"
+    );
     assert_eq!(gamma.shape(), &[d], "layernorm_to_f16: gamma must be [d]");
     assert_eq!(beta.shape(), &[d], "layernorm_to_f16: beta must be [d]");
     assert_eq!(y.shape(), x.shape(), "layernorm_to_f16: y must have the shape of x");
@@ -128,8 +140,7 @@ pub fn layernorm_to_f16(gpu: &Gpu, arena: &Arena, x: &Tensor, gamma: &Tensor, be
     // SAFETY: one block per row, ROW_BLOCK threads, the shapes are checked above and d is
     // inside the register limit.
     unsafe {
-        gpu.kernels()?
-            .layernorm_f32in_f16out(gpu.stream(), cfg, xs.as_ptr(), g.as_ptr(), b.as_ptr(), ys.as_mut_ptr().cast(), d, eps)
+        gpu.kernels()?.layernorm_f32in_f16out(gpu.stream(), cfg, xs.as_ptr(), g.as_ptr(), b.as_ptr(), ys.as_mut_ptr().cast(), d, eps)
     }?;
     Ok(())
 }

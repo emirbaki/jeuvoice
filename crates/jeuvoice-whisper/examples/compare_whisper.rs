@@ -44,7 +44,12 @@ fn flag(args: &[String], name: &str) -> Option<String> {
 fn run(args: &[String]) -> Result<(), String> {
     let backend = flag(args, "--backend").ok_or_else(usage)?;
     let out = PathBuf::from(flag(args, "--out").ok_or_else(usage)?);
-    let clips: Vec<&String> = args.iter().enumerate().filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !args[i - 1].starts_with("--"))).map(|(_, a)| a).collect();
+    let clips: Vec<&String> = args
+        .iter()
+        .enumerate()
+        .filter(|(i, a)| !a.starts_with("--") && (*i == 0 || !args[i - 1].starts_with("--")))
+        .map(|(_, a)| a)
+        .collect();
     if clips.is_empty() {
         return Err(usage());
     }
@@ -92,7 +97,10 @@ fn run(args: &[String]) -> Result<(), String> {
         after_first.sort_by(|a, b| a.total_cmp(b));
         let median = after_first[after_first.len() / 2];
         let fallbacks = cuda.map(|c| c.last_fallback_windows());
-        println!("{backend} {clip}: {:.1} s of audio, median {median:.3} s, runs {secs:.3?}, fallbacks {fallbacks:?}", samples.len() as f64 / 16_000.0);
+        println!(
+            "{backend} {clip}: {:.1} s of audio, median {median:.3} s, runs {secs:.3?}, fallbacks {fallbacks:?}",
+            samples.len() as f64 / 16_000.0
+        );
         rows.push(json!({
             "clip": clip,
             "audio_s": samples.len() as f64 / 16_000.0,
@@ -106,7 +114,8 @@ fn run(args: &[String]) -> Result<(), String> {
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&out, serde_json::to_string_pretty(&json!({"backend": backend, "load_s": load_s, "clips": rows})).unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(&out, serde_json::to_string_pretty(&json!({"backend": backend, "load_s": load_s, "clips": rows})).unwrap())
+        .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -124,12 +133,19 @@ fn words_of(v: &Value) -> Vec<Word> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|w| Word { text: w["text"].as_str().unwrap().into(), start: w["start"].as_f64().unwrap(), end: w["end"].as_f64().unwrap(), prob: 0.0 })
+        .map(|w| Word {
+            text: w["text"].as_str().unwrap().into(),
+            start: w["start"].as_f64().unwrap(),
+            end: w["end"].as_f64().unwrap(),
+            prob: 0.0,
+        })
         .collect()
 }
 
 fn report(args: &[String]) -> Result<(), String> {
-    let read = |p: &String| -> Result<Value, String> { serde_json::from_str(&std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?).map_err(|e| format!("{p}: {e}")) };
+    let read = |p: &String| -> Result<Value, String> {
+        serde_json::from_str(&std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?).map_err(|e| format!("{p}: {e}"))
+    };
     let (rs, cu) = (read(args.first().ok_or_else(usage)?)?, read(args.get(1).ok_or_else(usage)?)?);
     let vram_rs: Option<f64> = flag(args, "--vram-rs").and_then(|v| v.parse().ok());
     let vram_cu: Option<f64> = flag(args, "--vram-cuda").and_then(|v| v.parse().ok());

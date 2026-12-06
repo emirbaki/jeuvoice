@@ -33,7 +33,14 @@ fn speech_like(words: &[Word], total: f64, freq: f64) -> Audio {
 }
 
 fn take(id: u32, file: &str) -> Take {
-    Take { id, seed: 1, guidance: 2.5, parts: vec![TakePart { index: 1, file: file.into(), language: "tr".into(), text: "".into(), audio_s: 0.0 }], file: file.into(), words: vec![] }
+    Take {
+        id,
+        seed: 1,
+        guidance: 2.5,
+        parts: vec![TakePart { index: 1, file: file.into(), language: "tr".into(), text: "".into(), audio_s: 0.0 }],
+        file: file.into(),
+        words: vec![],
+    }
 }
 
 fn paragraph(text: &str, words: Vec<Word>, file: &str) -> Paragraph {

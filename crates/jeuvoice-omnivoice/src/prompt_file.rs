@@ -31,7 +31,7 @@ pub struct ClonePrompt {
 impl ClonePrompt {
     /// A prompt from the ids and the reference text. The ids must hold whole frames.
     pub fn new(ids: Vec<i32>, rms: f32, text: String) -> Result<Self, String> {
-        if ids.is_empty() || ids.len() % CODES != 0 {
+        if ids.is_empty() || !ids.len().is_multiple_of(CODES) {
             return Err(format!("the prompt needs a whole number of {CODES} id frames, got {}", ids.len()));
         }
         if !rms.is_finite() {
@@ -88,7 +88,7 @@ impl ClonePrompt {
             return Err(format!("the prompt file is too short: {need} bytes at least, got {}", bytes.len()));
         }
         let text = String::from_utf8(bytes[24..start].to_vec()).map_err(|_| "the prompt text is not UTF-8".to_string())?;
-        let ids = bytes[start..need].chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let ids = bytes[start..need].as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         ClonePrompt::new(ids, rms, text)
     }
 

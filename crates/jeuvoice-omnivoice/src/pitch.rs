@@ -13,8 +13,8 @@
 
 use std::f64::consts::PI;
 
-use realfft::num_complex::Complex;
 use realfft::RealFftPlanner;
+use realfft::num_complex::Complex;
 
 /// The STFT size of `librosa.stft` with the default arguments.
 pub const N_FFT: usize = 2048;
@@ -71,8 +71,7 @@ fn stft(wave: &[f32]) -> Vec<Complex<f64>> {
             let sample = if at >= 0 && (at as usize) < wave.len() { wave[at as usize] as f64 } else { 0.0 };
             input[i] = sample * w;
         }
-        r2c.process_with_scratch(&mut input, &mut output, &mut scratch)
-            .expect("the STFT buffers have the planned lengths");
+        r2c.process_with_scratch(&mut input, &mut output, &mut scratch).expect("the STFT buffers have the planned lengths");
         frames.extend_from_slice(&output);
     }
     frames
@@ -231,7 +230,7 @@ fn resample(wave: &[f32], num: usize) -> Vec<f32> {
     let m2 = m / 2 + 1;
     out_spec[..m2].copy_from_slice(&spectrum[..m2]);
     // scipy unites or splits the unpaired Nyquist bin when the lengths differ.
-    if m % 2 == 0 && num != n_x {
+    if m.is_multiple_of(2) && num != n_x {
         if num < n_x {
             out_spec[m / 2] *= 2.0;
         } else {
@@ -240,7 +239,7 @@ fn resample(wave: &[f32], num: usize) -> Vec<f32> {
     }
     // The DC and the Nyquist bins carry no imaginary part for a real input.
     out_spec[0].im = 0.0;
-    if num % 2 == 0 {
+    if num.is_multiple_of(2) {
         out_spec[num / 2].im = 0.0;
     }
     let scale = n_x as f64 / num as f64;

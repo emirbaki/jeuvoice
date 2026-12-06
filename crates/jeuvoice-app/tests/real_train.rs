@@ -60,12 +60,8 @@ fn real_tiny_kaggle_run() {
     std::fs::create_dir_all(&root).unwrap();
 
     // 1. Copy 20 clips (the source stays read-only) and hear them with Whisper.
-    let mut src: Vec<PathBuf> = std::fs::read_dir(CLIPS_SRC)
-        .unwrap()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == "wav"))
-        .collect();
+    let mut src: Vec<PathBuf> =
+        std::fs::read_dir(CLIPS_SRC).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "wav")).collect();
     src.sort();
     assert!(src.len() >= N_CLIPS, "need {N_CLIPS} clips, found {}", src.len());
     let clips = root.join("clips");
@@ -99,7 +95,11 @@ fn real_tiny_kaggle_run() {
         })
         .to_string()
             + "\n";
-        if k < N_CLIPS - 2 { train.push_str(&row); } else { dev.push_str(&row); }
+        if k < N_CLIPS - 2 {
+            train.push_str(&row);
+        } else {
+            dev.push_str(&row);
+        }
     }
     std::fs::write(manifests.join("train.jsonl"), &train).unwrap();
     std::fs::write(manifests.join("dev.jsonl"), &dev).unwrap();
@@ -116,8 +116,7 @@ fn real_tiny_kaggle_run() {
     assert_eq!(cfg["steps"], serde_json::json!(STEPS));
     let data = jeuvoice_core::kaggle_bundle::data_config("tokens");
     let run_id = "jeuvoice-real-check";
-    let bundle = jeuvoice_core::kaggle_bundle::build_bundle(&root, run_id, &clips, &manifests, &cfg, &data)
-        .expect("bundle builds");
+    let bundle = jeuvoice_core::kaggle_bundle::build_bundle(&root, run_id, &clips, &manifests, &cfg, &data).expect("bundle builds");
     let notebook = jeuvoice_core::kaggle_bundle::notebook(run_id, &format!("bundle_{run_id}.txt"));
     eprintln!("bundle_mb={:.1}", bundle.metadata().unwrap().len() as f64 / 1e6);
 

@@ -148,12 +148,7 @@ impl Kaggle {
     }
 
     /// Download every output file into `dest`. Reports `(bytes done, bytes total)`.
-    pub fn download_output(
-        &self,
-        k: &KernelRef,
-        dest: &Path,
-        progress: &mut dyn FnMut(u64, u64),
-    ) -> Result<Vec<PathBuf>, KaggleError> {
+    pub fn download_output(&self, k: &KernelRef, dest: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<Vec<PathBuf>, KaggleError> {
         kernels::download_output(self, k, dest, progress)
     }
 }
@@ -208,11 +203,7 @@ pub(crate) fn post_api(k: &Kaggle, service: &str, method: &str, body: &serde_jso
             .send_json(body)
             .map_err(|e| KaggleError::Network(pretty_ureq(&e)))?;
         let status = res.status().as_u16();
-        let retry_after = res
-            .headers()
-            .get("retry-after")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|s| s.trim().parse::<f64>().ok());
+        let retry_after = res.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(|s| s.trim().parse::<f64>().ok());
         let json: serde_json::Value = res.body_mut().read_json().unwrap_or(serde_json::Value::Null);
         match status {
             200..=299 => return Ok(json),
@@ -245,11 +236,7 @@ fn map_api_error(status: u16, json: &serde_json::Value) -> KaggleError {
         .filter(|m| !m.is_empty())
         .map(str::to_string)
         .unwrap_or_else(|| format!("Kaggle answered {status}. Try again."));
-    if message.to_lowercase().contains("quota") {
-        KaggleError::Quota(message)
-    } else {
-        KaggleError::Refused(message)
-    }
+    if message.to_lowercase().contains("quota") { KaggleError::Quota(message) } else { KaggleError::Refused(message) }
 }
 
 fn pretty_ureq(e: &ureq::Error) -> String {

@@ -16,7 +16,16 @@ fn check(name: &str, src: &Tensor, dst: &Tensor, rows: usize, heads: usize, d: u
 }
 
 /// `src [batches·t, heads·d]` to `dst [batches, heads, t, d]`.
-pub fn to_heads(gpu: &Gpu, arena: &Arena, src: &Tensor, dst: &Tensor, batches: usize, t: usize, heads: usize, d: usize) -> Result<(), GpuError> {
+pub fn to_heads(
+    gpu: &Gpu,
+    arena: &Arena,
+    src: &Tensor,
+    dst: &Tensor,
+    batches: usize,
+    t: usize,
+    heads: usize,
+    d: usize,
+) -> Result<(), GpuError> {
     check("to_heads", src, dst, batches * t, heads, d);
     assert_eq!(src.numel(), batches * t * heads * d, "to_heads: the tensors differ in size");
     to_heads_at(gpu, arena, src, 0, dst, batches, t, heads, d)
@@ -82,7 +91,16 @@ pub fn to_heads_at(
 }
 
 /// `src [batches, heads, t, d]` to `dst [batches·t, heads·d]`.
-pub fn from_heads(gpu: &Gpu, arena: &Arena, src: &Tensor, dst: &Tensor, batches: usize, t: usize, heads: usize, d: usize) -> Result<(), GpuError> {
+pub fn from_heads(
+    gpu: &Gpu,
+    arena: &Arena,
+    src: &Tensor,
+    dst: &Tensor,
+    batches: usize,
+    t: usize,
+    heads: usize,
+    d: usize,
+) -> Result<(), GpuError> {
     check("from_heads", src, dst, batches * t, heads, d);
     let (ss, ds) = (arena.slice::<f16>(src), arena.slice::<f16>(dst));
     let n = src.numel();

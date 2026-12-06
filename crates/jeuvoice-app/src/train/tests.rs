@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use jeuvoice_core::transcript::{Transcript, Word};
 use crate::services::engine_api::{FakeEngineApi, Health};
+use jeuvoice_core::transcript::{Transcript, Word};
 use jeuvoice_kaggle::{DatasetRef, KaggleError, KernelRef, KernelSpec, KernelState, KernelStatus, KeyStore, MemStore as KaggleMem};
 use jeuvoice_whisper::{FakeTranscriber, TranscribeOptions, Transcriber, WhisperError};
 use rune::{Env, Runtime};
@@ -83,14 +83,8 @@ impl Rig {
             setup_paths: None,
         };
         let mut app = App::new(deps);
-        app.train = TrainData::new(
-            "Test training",
-            tmp.path().join("training"),
-            whisper,
-            Arc::new(MemStore::default()),
-            kaggle.clone(),
-            false,
-        );
+        app.train =
+            TrainData::new("Test training", tmp.path().join("training"), whisper, Arc::new(MemStore::default()), kaggle.clone(), false);
         app.train.set_engine(Arc::new(FakeEngineApi::new()));
         App::setup(&mut app, Arc::new(|| {}));
         let mut rt = Runtime::new(app, view, (1100.0, 2400.0), Env { system_dark: true, scale: 2.0 });
@@ -165,9 +159,7 @@ impl Rig {
         std::fs::create_dir_all(&dir).unwrap();
         let paths = vec![wav(&dir, "a.wav"), wav(&dir, "b.wav"), wav(&dir, "c.wav")];
         self.drop(paths.clone());
-        self.until("the clips have text", |s| {
-            s.train.clips().len() == 3 && s.train.clips().iter().all(|c| !c.clip.text.is_empty())
-        });
+        self.until("the clips have text", |s| s.train.clips().len() == 3 && s.train.clips().iter().all(|c| !c.clip.text.is_empty()));
         self.until("the source is ready", |s| s.train.sources().iter().all(|_| s.train.ready()));
         paths
     }
@@ -193,9 +185,7 @@ fn an_hf_source_without_text_runs_whisper() {
     rig.tap("train-hf-repo");
     rig.rt.paste("someone/some-dataset");
     rig.tap("train-hf-add");
-    rig.until("the HF clips arrive with text", |s| {
-        !s.train.clips().is_empty() && s.train.clips().iter().all(|c| !c.clip.text.is_empty())
-    });
+    rig.until("the HF clips arrive with text", |s| !s.train.clips().is_empty() && s.train.clips().iter().all(|c| !c.clip.text.is_empty()));
     assert!(rig.counting.calls.load(Ordering::SeqCst) > 0, "Whisper made the missing text");
     assert!(rig.rt.state.train.clips().iter().all(|c| c.clip.text == "merhaba dünya"));
 }
@@ -235,17 +225,23 @@ fn reopening_the_project_restores_everything() {
     let path = dir.join("train_project.json");
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(5) {
-        let saved = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<crate::train::state::TrainProject>(&text).ok());
+        let saved =
+            std::fs::read_to_string(&path).ok().and_then(|text| serde_json::from_str::<crate::train::state::TrainProject>(&text).ok());
         if saved.is_some_and(|p| p.sources.first().is_some_and(|s| s.weight == 2)) {
             break;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    let reopened = TrainData::new("Test training", dir, crate::services::speech::WhisperService::for_tests(rig.counting.clone()), Arc::new(MemStore::default()), rig.kaggle.clone(), false);
+    let reopened = TrainData::new(
+        "Test training",
+        dir,
+        crate::services::speech::WhisperService::for_tests(rig.counting.clone()),
+        Arc::new(MemStore::default()),
+        rig.kaggle.clone(),
+        false,
+    );
     assert_eq!(reopened.sources().len(), 1);
-    assert_eq!(reopened.clips().len(), 1 * 3);
+    assert_eq!(reopened.clips().len(), 3);
     assert!(reopened.clips().iter().all(|c| !c.clip.text.is_empty()));
     assert_eq!(reopened.sources()[0].weight, 2, "the weight survived the round trip");
 }
@@ -283,10 +279,7 @@ fn a_broken_training_project_opens_the_backup() {
     );
     assert_eq!(reopened.sources().len(), 1, "the backup answered");
     assert_eq!(reopened.sources()[0].weight, 3);
-    assert_eq!(
-        reopened.notice.as_deref(),
-        Some("The training project file was damaged. JeuVoice opened the backup.")
-    );
+    assert_eq!(reopened.notice.as_deref(), Some("The training project file was damaged. JeuVoice opened the backup."));
 }
 
 /// A project with one ready source and one fetching source, review open.
@@ -465,10 +458,7 @@ fn a_small_gpu_turns_this_pc_off_with_the_reason() {
     rig.rt.state.transcribe.engine_mut().set_state_for_tests(small_cuda_engine());
     rig.train_tab();
     rig.open_tile("train-tile-setup");
-    assert_eq!(
-        rig.text("train-pc-status"),
-        "Your graphics card has 4 GB. Training needs at least 12 GB."
-    );
+    assert_eq!(rig.text("train-pc-status"), "Your graphics card has 4 GB. Training needs at least 12 GB.");
 }
 
 #[test]
@@ -574,7 +564,12 @@ impl crate::train::run::KaggleClient for FakeRun {
         Ok((1..=self.log_lines).map(|n| format!("step {n} loss {}", 5.0 - n as f32 * 0.1)).collect::<Vec<_>>().join("\n"))
     }
 
-    fn download_output(&self, _k: &KernelRef, dest: &std::path::Path, progress: &mut dyn FnMut(u64, u64)) -> Result<Vec<PathBuf>, KaggleError> {
+    fn download_output(
+        &self,
+        _k: &KernelRef,
+        dest: &std::path::Path,
+        progress: &mut dyn FnMut(u64, u64),
+    ) -> Result<Vec<PathBuf>, KaggleError> {
         let mut out = Vec::new();
         for ck in ["checkpoint-1000", "checkpoint-2000", "checkpoint-3000"] {
             let dir = dest.join(ck);
@@ -802,11 +797,7 @@ fn testing_a_checkpoint_loads_it_and_renders_the_fixed_text() {
         &("k2-fsa/OmniVoice".to_string(), Some(ck.to_string_lossy().into_owned()), "auto".to_string()),
         "load carries the checkpoint folder"
     );
-    assert_eq!(
-        spy.scripts.lock().unwrap().last().unwrap(),
-        crate::train::checkpoints::TEST_TEXT,
-        "render says the fixed sentence"
-    );
+    assert_eq!(spy.scripts.lock().unwrap().last().unwrap(), crate::train::checkpoints::TEST_TEXT, "render says the fixed sentence");
     assert!(rig.rt.find("train-replay-checkpoint-3000").is_some(), "replay button appears");
 }
 
@@ -853,9 +844,7 @@ fn train_like_tr2_fills_sources_settings_and_starts_hf() {
     rig.until("the five recipe sources", |s| s.train.sources().len() == 5);
     assert_eq!(rig.rt.state.train.project.settings.steps, 6000, "the recipe settings land");
     // The three HF sources download (the fake writes two clips each).
-    rig.until("the HF clips have text", |s| {
-        s.train.clips().len() == 6 && s.train.clips().iter().all(|c| !c.clip.text.is_empty())
-    });
+    rig.until("the HF clips have text", |s| s.train.clips().len() == 6 && s.train.clips().iter().all(|c| !c.clip.text.is_empty()));
     // The local sources wait for a folder.
     assert_eq!(rig.text("train-status-3"), crate::train::recipe_page::local_prompt());
     assert_eq!(rig.text("train-status-4"), crate::train::recipe_page::local_prompt());
@@ -898,7 +887,6 @@ fn the_active_profile_names_the_kaggle_user() {
     assert_eq!(rig.rt.state.train.kaggle_user.as_deref(), Some("home-user"));
 }
 
-
 // -- the tile board --
 
 use crate::train::board::{RunSummary, run_summary};
@@ -906,11 +894,7 @@ use crate::train::state::TrainTile;
 
 /// The `[x, y, w, h]` layout target of the live element keyed `key`.
 fn rect_of(rt: &Runtime<App>, key: &str) -> [f32; 4] {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key) && !e.exiting)
-        .unwrap_or_else(|| panic!("{key} is on screen"))
-        .target
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).unwrap_or_else(|| panic!("{key} is on screen")).target
 }
 
 fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
@@ -1015,8 +999,7 @@ fn twelve_sources_show_plus_more() {
 #[test]
 fn a_small_window_has_no_overlapping_tiles() {
     let rt = fixture_at(900.0, 600.0, |a| a.train.open_tile = None);
-    let tiles: Vec<[f32; 4]> =
-        ["train-tile-data", "train-tile-setup", "train-tile-run"].iter().map(|k| rect_of(&rt, k)).collect();
+    let tiles: Vec<[f32; 4]> = ["train-tile-data", "train-tile-setup", "train-tile-run"].iter().map(|k| rect_of(&rt, k)).collect();
     for i in 0..3 {
         for j in i + 1..3 {
             assert!(!overlap(tiles[i], tiles[j]), "tiles {i} and {j} overlap: {tiles:?}");

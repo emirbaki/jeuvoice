@@ -1,9 +1,9 @@
 //! The window: a custom titlebar, a tab bar and the page for the open tab.
 
 use crate::state::{App, Tab};
+use crate::style;
 use crate::{settings_tab, train, transcribe_tab, voice};
 use rune::tok::{space, type_};
-use crate::style;
 use rune::{Cx, El, col, el, row, text};
 
 /// The band the app draws in place of the native title bar. `main` gives the
@@ -47,11 +47,7 @@ fn titlebar(cx: &mut Cx<App>, p: &style::Palette) -> El {
         .child(mark(p.accent))
         .child(text("JeuVoice").font(type_::LABEL).color(p.text))
         .child(el().grow(1.0));
-    col()
-        .key("titlebar-frame")
-        .w_full()
-        .child(band)
-        .child(el().w_full().h(1.0).fill(p.glass_border))
+    col().key("titlebar-frame").w_full().child(band).child(el().w_full().h(1.0).fill(p.glass_border))
 }
 
 pub fn view(s: &App, cx: &mut Cx<App>) -> El {
@@ -90,9 +86,7 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
     let (page_key, body) = match s.tab {
         Tab::Transcribe => ("page-transcribe", transcribe_tab::view(&s.transcribe)),
         // First start: Voice shows the setup page; Train waits for the engine.
-        Tab::Voice if !s.setup.ready() => {
-            ("page-voice", crate::setup::view::view(s.setup.state(), |s: &mut App, _| s.setup.retry()))
-        }
+        Tab::Voice if !s.setup.ready() => ("page-voice", crate::setup::view::view(s.setup.state(), |s: &mut App, _| s.setup.retry())),
         Tab::Train if !s.setup.ready() => ("page-train", crate::setup::view::waiting_hint()),
         Tab::Voice => ("page-voice", voice::view::view(s)),
         Tab::Settings => ("page-settings", settings_tab::view(s)),
@@ -107,32 +101,37 @@ pub fn view(s: &App, cx: &mut Cx<App>) -> El {
         .transition(style::page_exit())
         .child(col().w_full().grow(1.0).min_h(0.0).transition(style::page_transition()).child(body));
     let top = row().key("tabs-row").w_full().padding(space::S2).child(tabs);
-    style::background(
-        col()
-            .w_full()
-            .h_full()
-            .child(titlebar(cx, &p))
-            .child(top)
-            .child(page),
-    )
+    style::background(col().w_full().h_full().child(titlebar(cx, &p)).child(top).child(page))
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::state::{App, Deps, Tab};
     use super::view;
+    use crate::state::{App, Deps, Tab};
     use jeuvoice_whisper::FakeTranscriber;
     use rune::{Env, Runtime};
     use std::sync::Arc;
 
     #[test]
     fn transcribe_is_the_first_tab_and_tabs_switch() {
-        let deps = Deps { whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
+        let deps = Deps {
+            whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))),
+            ensure_model: None,
+            cache_dir: None,
+            sound: false,
+            model: None,
+            settings: Default::default(),
+            settings_path: None,
+            token_store: Arc::new(crate::settings::MemStore::default()),
+            setup_paths: None,
+        };
         let mut rt = Runtime::new(App::new(deps), view, (1100.0, 720.0), Env { system_dark: true, scale: 2.0 });
         rt.frame(0.0);
         assert_eq!(rt.state.tab, Tab::Transcribe);
         let (x, y) = rt.find("tab-settings").unwrap();
-        rt.pointer_down(x, y); rt.pointer_up(x, y); rt.frame(1.0 / 60.0);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0 / 60.0);
         assert_eq!(rt.state.tab, Tab::Settings);
     }
 
@@ -151,7 +150,17 @@ mod tests {
 
     #[test]
     fn the_custom_titlebar_sits_above_the_tabs() {
-        let deps = Deps { whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
+        let deps = Deps {
+            whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))),
+            ensure_model: None,
+            cache_dir: None,
+            sound: false,
+            model: None,
+            settings: Default::default(),
+            settings_path: None,
+            token_store: Arc::new(crate::settings::MemStore::default()),
+            setup_paths: None,
+        };
         let mut rt = Runtime::new(App::new(deps), view, (1100.0, 720.0), Env { system_dark: true, scale: 2.0 });
         rt.frame(0.0);
         let bar = rect(&rt, "titlebar");
@@ -163,7 +172,17 @@ mod tests {
 
     #[test]
     fn the_tab_pill_follows_the_active_tab() {
-        let deps = Deps { whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
+        let deps = Deps {
+            whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))),
+            ensure_model: None,
+            cache_dir: None,
+            sound: false,
+            model: None,
+            settings: Default::default(),
+            settings_path: None,
+            token_store: Arc::new(crate::settings::MemStore::default()),
+            setup_paths: None,
+        };
         let mut rt = Runtime::new(App::new(deps), view, (1100.0, 720.0), Env { system_dark: true, scale: 2.0 });
         rt.frame(0.0);
         assert!(rt.find("glass-tabs").is_some(), "the tab bar is a blurred glass panel");
@@ -182,7 +201,17 @@ mod tests {
 
     #[test]
     fn a_tab_change_keeps_the_blur_budget() {
-        let deps = Deps { whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(crate::settings::MemStore::default()), setup_paths: None };
+        let deps = Deps {
+            whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))),
+            ensure_model: None,
+            cache_dir: None,
+            sound: false,
+            model: None,
+            settings: Default::default(),
+            settings_path: None,
+            token_store: Arc::new(crate::settings::MemStore::default()),
+            setup_paths: None,
+        };
         let mut rt = Runtime::new(App::new(deps), view, (1100.0, 720.0), Env { system_dark: true, scale: 2.0 });
         rt.frame(0.0);
         let (x, y) = rt.find("tab-voice").unwrap();
@@ -190,11 +219,8 @@ mod tests {
         rt.pointer_up(x, y);
         rt.frame(1.0 / 60.0);
         // An invisible element draws no blur: rune fades the blur with the opacity.
-        let blurred = rt
-            .elements()
-            .iter()
-            .filter(|e| e.opacity > 0.01 && e.key.as_deref().is_some_and(|k| k.starts_with("glass-")))
-            .count();
+        let blurred =
+            rt.elements().iter().filter(|e| e.opacity > 0.01 && e.key.as_deref().is_some_and(|k| k.starts_with("glass-"))).count();
         assert!(blurred <= 4, "{blurred} blurred panels during the page change, exiting ones included");
     }
 }

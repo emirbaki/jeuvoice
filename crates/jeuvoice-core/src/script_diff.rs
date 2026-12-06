@@ -46,11 +46,7 @@ fn find(parent: &mut [usize], x: usize) -> usize {
 fn token_events(a: &[(String, usize)], b: &[(String, usize)]) -> Vec<Event> {
     let at: Vec<&str> = a.iter().map(|(s, _)| s.as_str()).collect();
     let bt: Vec<&str> = b.iter().map(|(s, _)| s.as_str()).collect();
-    let ev = |equal: bool, i: Option<usize>, j: Option<usize>| Event {
-        equal,
-        script: i.map(|i| a[i].1),
-        heard: j.map(|j| b[j].1),
-    };
+    let ev = |equal: bool, i: Option<usize>, j: Option<usize>| Event { equal, script: i.map(|i| a[i].1), heard: j.map(|j| b[j].1) };
     let mut events = Vec::new();
     let mut dels: Vec<usize> = Vec::new();
     let flush = |events: &mut Vec<Event>, dels: &mut Vec<usize>, ins: &[usize]| {

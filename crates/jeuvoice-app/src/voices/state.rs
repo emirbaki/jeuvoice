@@ -5,14 +5,14 @@
 //! the Voice tab cannot generate, and the other way round.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
-use std::sync::Arc;
 use std::time::Duration;
 
+use crate::services::engine_api::{EngineApi, EngineError, Health, JobId, JobStatus, RenderRequest};
 use jeuvoice_core::audio;
 use jeuvoice_core::preset::{AdapterRef, BUILTIN_PRESET, ModelRef, Preset, PresetKind, default_preset, delete_preset, list_presets};
-use crate::services::engine_api::{EngineApi, EngineError, Health, JobId, JobStatus, RenderRequest};
 use jeuvoice_whisper::Transcriber;
 use rune::{TextEdit, Waker};
 
@@ -218,7 +218,10 @@ impl VoicesTab {
     /// Why Try and Listen are off now, in plain words, or `None` when they work.
     pub fn try_block_reason(&self, voice_busy: bool) -> Option<&'static str> {
         if voice_busy {
-            Some(tr!("The Voice tab is using the voice engine. Wait until it ends.", "Ses sekmesi ses motorunu kullanıyor. Bitmesini bekleyin."))
+            Some(tr!(
+                "The Voice tab is using the voice engine. Wait until it ends.",
+                "Ses sekmesi ses motorunu kullanıyor. Bitmesini bekleyin."
+            ))
         } else if self.is_busy() {
             Some(tr!("Wait until the current work ends.", "Şu anki iş bitene kadar bekleyin."))
         } else {
@@ -303,7 +306,9 @@ impl VoicesTab {
         let ref_audio = preset.ref_audio.as_ref().map(|r| self.presets_dir.join(&preset.name).join(r).to_string_lossy().into_owned());
         let ref_prompt = preset.ref_prompt.as_ref().map(|r| self.presets_dir.join(&preset.name).join(r).to_string_lossy().into_owned());
         let (out_dir, settings, say) = (self.tries_dir.join("listen"), settings.clone(), self.sender());
-        std::thread::spawn(move || say(VoicesEvent::Listened(run_listen(&api, &preset, ref_audio, ref_prompt, &out_dir, &settings, store.as_ref()))));
+        std::thread::spawn(move || {
+            say(VoicesEvent::Listened(run_listen(&api, &preset, ref_audio, ref_prompt, &out_dir, &settings, store.as_ref())))
+        });
     }
 
     /// Play a try with the shared player.
@@ -434,11 +439,7 @@ impl VoicesTab {
                 VoicesEvent::Listened(Ok(ListenOutcome::Stopped)) => {
                     self.status = VoicesStatus::Idle;
                     self.notice = Some(
-                        tr!(
-                            "The render stopped. The finished parts are kept.",
-                            "Seslendirme durdu. Tamamlanan bölümler korundu."
-                        )
-                        .into(),
+                        tr!("The render stopped. The finished parts are kept.", "Seslendirme durdu. Tamamlanan bölümler korundu.").into(),
                     );
                 }
                 VoicesEvent::Listened(Err(e)) => self.status = VoicesStatus::Failed(e),

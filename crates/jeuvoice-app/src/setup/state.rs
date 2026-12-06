@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::mpsc::{Receiver, Sender};
 
-use jeuvoice_core::train_prep::{Hub, HttpHub};
+use jeuvoice_core::train_prep::{HttpHub, Hub};
 use rune::Waker;
 
 use crate::runtime_paths::{RuntimeMode, RuntimePaths};
@@ -193,11 +193,7 @@ impl SetupDriver {
         let (tx1, wake1) = (self.tx.clone(), waker.clone());
         let (tx2, wake2) = (self.tx.clone(), waker);
         std::thread::spawn(move || {
-            let req = SetupRequest {
-                paths,
-                voice_available: crate::services::engine::voice_built(),
-                model: ModelSetup::http(),
-            };
+            let req = SetupRequest { paths, voice_available: crate::services::engine::voice_built(), model: ModelSetup::http() };
             crate::setup::steps::run(
                 req,
                 &OsRunner,

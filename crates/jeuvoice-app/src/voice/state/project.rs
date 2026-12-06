@@ -96,9 +96,12 @@ impl VoiceTab {
 
     /// Ask for a project folder and open the `project.json` inside.
     pub fn open_dialog(&mut self, tx: &mut Tx) {
-        let options =
-            FileDialogOptions { title: crate::i18n::tr!("Open project", "Proje aç").into(), directory: Some(self.deps.projects_dir.clone()), ..Default::default() }
-                .filter(crate::i18n::tr!("Project", "Proje"), &["json"]);
+        let options = FileDialogOptions {
+            title: crate::i18n::tr!("Open project", "Proje aç").into(),
+            directory: Some(self.deps.projects_dir.clone()),
+            ..Default::default()
+        }
+        .filter(crate::i18n::tr!("Project", "Proje"), &["json"]);
         tx.open_file(options, |s: &mut crate::state::App, result, _tx| match result {
             Ok(Some(file)) => {
                 if let Some(dir) = file.parent().map(Path::to_path_buf) {

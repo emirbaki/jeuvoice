@@ -57,18 +57,27 @@ impl Rig {
         let tmp = tempfile::tempdir().unwrap();
         before(tmp.path());
         let cache = tmp.path().join("cache");
-        let whisper = crate::services::speech::WhisperService::for_tests_with(
-            transcriber,
-            ensure_model.clone(),
-            Some(cache.clone()),
-        );
-        let deps = Deps { whisper, ensure_model, cache_dir: Some(cache), sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(MemStore::default()), setup_paths: None };
+        let whisper = crate::services::speech::WhisperService::for_tests_with(transcriber, ensure_model.clone(), Some(cache.clone()));
+        let deps = Deps {
+            whisper,
+            ensure_model,
+            cache_dir: Some(cache),
+            sound: false,
+            model: None,
+            settings: Default::default(),
+            settings_path: None,
+            token_store: Arc::new(MemStore::default()),
+            setup_paths: None,
+        };
         let mut app = App::new(deps);
         let wakes = Arc::new(AtomicUsize::new(0));
         let counter = wakes.clone();
-        App::setup(&mut app, Arc::new(move || {
-            counter.fetch_add(1, Ordering::SeqCst);
-        }));
+        App::setup(
+            &mut app,
+            Arc::new(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }),
+        );
         let mut rt = Runtime::new(app, view, (1100.0, 720.0), Env { system_dark: true, scale: 2.0 });
         rt.poll = Some(App::poll);
         rt.frame(0.0);
@@ -287,8 +296,7 @@ fn clicking_the_wave_moves_the_word_row_without_editing() {
     let pill = rig.rect("wave-active");
     let word = rig.rect("word-1");
     assert!(
-        pill[0] >= word[0] - 0.5 && pill[1] >= word[1] - 0.5
-            && pill[0] + pill[2] <= word[0] + word[2] + 0.5,
+        pill[0] >= word[0] - 0.5 && pill[1] >= word[1] - 0.5 && pill[0] + pill[2] <= word[0] + word[2] + 0.5,
         "the active pill {pill:?} slides onto word 1 {word:?}"
     );
 }
@@ -313,10 +321,7 @@ fn the_wave_pill_flies_after_a_click() {
     rig.rt.frame(1.0 / 120.0);
     let flying = rig.rt.presented("wave-active").expect("the pill is drawn").0;
     let word0 = rig.rect("word-0");
-    assert!(
-        flying[0] > word0[0] + 0.5,
-        "the pill is still between the old word and word 0: {flying:?} vs {word0:?}"
-    );
+    assert!(flying[0] > word0[0] + 0.5, "the pill is still between the old word and word 0: {flying:?} vs {word0:?}");
 }
 
 #[test]
@@ -337,8 +342,7 @@ fn the_transcript_pill_follows_the_playhead() {
     let pill = rig.rect("transcript-active");
     let word = rig.rect("transcript-word-1");
     assert!(
-        pill[0] >= word[0] - 0.5 && pill[1] >= word[1] - 0.5
-            && pill[0] + pill[2] <= word[0] + word[2] + 0.5,
+        pill[0] >= word[0] - 0.5 && pill[1] >= word[1] - 0.5 && pill[0] + pill[2] <= word[0] + word[2] + 0.5,
         "the active pill {pill:?} sits on word 1 {word:?}"
     );
 }
@@ -443,7 +447,17 @@ fn fixture() -> App {
     use crate::waveform::WaveView;
     use jeuvoice_core::peaks::{PEAKS_PER_SECOND, Peaks};
 
-    let deps = Deps { whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(joel_ellie()))), ensure_model: None, cache_dir: None, sound: false, model: None, settings: Default::default(), settings_path: None, token_store: Arc::new(MemStore::default()), setup_paths: None };
+    let deps = Deps {
+        whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(joel_ellie()))),
+        ensure_model: None,
+        cache_dir: None,
+        sound: false,
+        model: None,
+        settings: Default::default(),
+        settings_path: None,
+        token_store: Arc::new(MemStore::default()),
+        setup_paths: None,
+    };
     let mut app = App::new(deps);
     let heard = Transcript {
         language: "tr".into(),
@@ -465,14 +479,24 @@ fn fixture() -> App {
         let t = k as f32 / PEAKS_PER_SECOND as f32;
         ((t * 3.1).sin().abs() * (0.4 + 0.6 * (t * 0.7).sin().abs()) * (1.0 + 0.15 * (t * 53.0).sin())).min(1.0)
     };
-    let peaks = Peaks { per_second: PEAKS_PER_SECOND, min: (0..n).map(|k| -level(k)).collect(), max: (0..n).map(level).collect(), zcr: (0..n).map(|k| (k as f32 * 0.004).sin().abs() * 0.3).collect() };
+    let peaks = Peaks {
+        per_second: PEAKS_PER_SECOND,
+        min: (0..n).map(|k| -level(k)).collect(),
+        max: (0..n).map(level).collect(),
+        zcr: (0..n).map(|k| (k as f32 * 0.004).sin().abs() * 0.3).collect(),
+    };
     let script = "Joel ve Ellie şehirden çıkmak için eski bir tünele giriyor.";
     let s = &mut app.transcribe;
     s.queue.items = vec![
         ("C:/takes/last-of-us-part-8.wav".into(), ItemState::Done(heard.clone())),
         ("C:/takes/last-of-us-part-9.wav".into(), ItemState::Running(0.42)),
         ("C:/takes/last-of-us-part-10.mp4".into(), ItemState::Waiting),
-        ("C:/takes/notes.m4a".into(), ItemState::Failed("JeuVoice cannot read this file type: notes.m4a. Try a supported audio or video file and drop it again.".into())),
+        (
+            "C:/takes/notes.m4a".into(),
+            ItemState::Failed(
+                "JeuVoice cannot read this file type: notes.m4a. Try a supported audio or video file and drop it again.".into(),
+            ),
+        ),
     ];
     s.selected = Some(0);
     s.loaded = Some(Loaded { peaks, duration: 10.0, audio: jeuvoice_core::audio::Audio { samples: vec![], rate: 16_000 } });

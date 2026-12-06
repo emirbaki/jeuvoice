@@ -68,7 +68,8 @@ impl Activations {
     pub fn plan(plan: &mut jeuvoice_gpu::ArenaPlan, cfg: &OmniVoiceConfig) -> Activations {
         use jeuvoice_gpu::DType;
         let (d, q_w, kv_w, mlp) = (cfg.hidden_size, cfg.q_width(), cfg.kv_width(), cfg.intermediate_size);
-        let (t, b, hq, hkv, hd) = (crate::weights::T_MAX, crate::weights::BATCH, cfg.num_attention_heads, cfg.num_key_value_heads, cfg.head_dim);
+        let (t, b, hq, hkv, hd) =
+            (crate::weights::T_MAX, crate::weights::BATCH, cfg.num_attention_heads, cfg.num_key_value_heads, cfg.head_dim);
         let rows = b * t;
         Activations {
             x: plan.add(DType::F32, &[rows, d]),
@@ -163,8 +164,7 @@ pub fn weights_key(model_dir: &Path, adapter: Option<&Path>, strength: f32) -> R
         }
     }
     fn file(h: &mut u64, path: &Path) -> Result<()> {
-        let meta = std::fs::metadata(path)
-            .map_err(|e| TtsError::ModelLoad(format!("could not read {}: {e}", path.display())))?;
+        let meta = std::fs::metadata(path).map_err(|e| TtsError::ModelLoad(format!("could not read {}: {e}", path.display())))?;
         let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
         text(h, &meta.len().to_string());
         text(h, &mtime.unwrap_or(0).to_string());
@@ -273,7 +273,6 @@ impl CacheWriter {
         std::fs::rename(&self.tmp, &self.final_path).map_err(cache_error)?;
         Ok(self.final_path)
     }
-
 }
 
 fn dtype_byte(dtype: DType) -> u8 {
@@ -284,11 +283,7 @@ fn dtype_byte(dtype: DType) -> u8 {
 }
 
 fn byte_dtype(b: u8) -> DType {
-    if b == 1 {
-        DType::F16
-    } else {
-        DType::F32
-    }
+    if b == 1 { DType::F16 } else { DType::F32 }
 }
 
 fn f32_bytes(values: &[f32]) -> &[u8] {
@@ -439,7 +434,12 @@ impl OmniVoiceWeights {
                     w.entry(&name, t.dtype(), &t.shape(), f32_bytes(&values))?;
                 }
                 if let Some(entries) = host_entries.as_mut() {
-                    entries.push(HostTensor { name: name.clone(), dtype: t.dtype(), shape: t.shape().to_vec(), data: HostData::F32(values) });
+                    entries.push(HostTensor {
+                        name: name.clone(),
+                        dtype: t.dtype(),
+                        shape: t.shape().to_vec(),
+                        data: HostData::F32(values),
+                    });
                 }
             } else {
                 let half: Vec<half::f16> = values.iter().map(|&v| half::f16::from_f32(v)).collect();
@@ -568,18 +568,32 @@ impl OmniVoiceWeights {
             match m.dtype {
                 DType::F16 => {
                     let mut data = vec![half::f16::ZERO; count];
-                    reader.read_exact(unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), m.bytes as usize) }).map_err(cache_error)?;
+                    reader
+                        .read_exact(unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), m.bytes as usize) })
+                        .map_err(cache_error)?;
                     arena.upload(gpu, &t, &data)?;
                     if let Some(entries) = host_entries.as_mut() {
-                        entries.push(HostTensor { name: m.name.clone(), dtype: m.dtype, shape: m.shape.clone(), data: HostData::F16(data) });
+                        entries.push(HostTensor {
+                            name: m.name.clone(),
+                            dtype: m.dtype,
+                            shape: m.shape.clone(),
+                            data: HostData::F16(data),
+                        });
                     }
                 }
                 _ => {
                     let mut data = vec![0.0f32; count];
-                    reader.read_exact(unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), m.bytes as usize) }).map_err(cache_error)?;
+                    reader
+                        .read_exact(unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), m.bytes as usize) })
+                        .map_err(cache_error)?;
                     arena.upload(gpu, &t, &data)?;
                     if let Some(entries) = host_entries.as_mut() {
-                        entries.push(HostTensor { name: m.name.clone(), dtype: m.dtype, shape: m.shape.clone(), data: HostData::F32(data) });
+                        entries.push(HostTensor {
+                            name: m.name.clone(),
+                            dtype: m.dtype,
+                            shape: m.shape.clone(),
+                            data: HostData::F32(data),
+                        });
                     }
                 }
             }
@@ -658,9 +672,9 @@ fn fused_part(name: &str) -> bool {
 fn fused_shape(index: &TensorIndex, parts: &[String]) -> Result<(usize, usize)> {
     let (mut rows, mut cols) = (0usize, None);
     for part in parts {
-        let e = index.get(part).ok_or_else(|| {
-            TtsError::ModelLoad(format!("the checkpoint has no {part}, so the fused matrix cannot be built"))
-        })?;
+        let e = index
+            .get(part)
+            .ok_or_else(|| TtsError::ModelLoad(format!("the checkpoint has no {part}, so the fused matrix cannot be built")))?;
         if e.shape.len() != 2 {
             return Err(TtsError::ModelLoad(format!("{part} is {:?}, not a matrix", e.shape)));
         }
@@ -720,10 +734,7 @@ fn merge_pair(adapter: &TensorIndex, a_key: &str, name: &str, values: &mut [f32]
     }
     let out_dim = b_shape[0];
     if out_dim * in_dim != values.len() {
-        return Err(TtsError::ModelLoad(format!(
-            "{name}: the base is {} values, the LoRA pair is [{out_dim}, {in_dim}]",
-            values.len()
-        )));
+        return Err(TtsError::ModelLoad(format!("{name}: the base is {} values, the LoRA pair is [{out_dim}, {in_dim}]", values.len())));
     }
     merge_into(values, &a, &b, out_dim, in_dim, r, scale);
     Ok(())
@@ -757,7 +768,8 @@ mod cache_tests {
 fn adapter_scale(dir: &Path, strength: f32) -> Result<AdapterScale> {
     let path = dir.join("adapter_config.json");
     let text = std::fs::read_to_string(&path).map_err(|e| TtsError::ModelLoad(format!("could not read {}: {e}", path.display())))?;
-    let json: serde_json::Value = serde_json::from_str(&text).map_err(|e| TtsError::ModelLoad(format!("{} is not JSON: {e}", path.display())))?;
+    let json: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| TtsError::ModelLoad(format!("{} is not JSON: {e}", path.display())))?;
     let r = json.get("r").and_then(|v| v.as_u64()).ok_or_else(|| TtsError::ModelLoad(format!("{} has no r", path.display())))? as usize;
     let alpha = json
         .get("lora_alpha")

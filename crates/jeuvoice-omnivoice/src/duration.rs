@@ -25,8 +25,8 @@ fn char_weight(c: char) -> f64 {
     use GeneralCategory::*;
     match get_general_category(c) {
         NonspacingMark | SpacingMark | EnclosingMark => return weight_of("mark"),
-        ConnectorPunctuation | DashPunctuation | OpenPunctuation | ClosePunctuation | InitialPunctuation
-        | FinalPunctuation | OtherPunctuation | MathSymbol | CurrencySymbol | ModifierSymbol | OtherSymbol => {
+        ConnectorPunctuation | DashPunctuation | OpenPunctuation | ClosePunctuation | InitialPunctuation | FinalPunctuation
+        | OtherPunctuation | MathSymbol | CurrencySymbol | ModifierSymbol | OtherSymbol => {
             return weight_of("punctuation");
         }
         SpaceSeparator | LineSeparator | ParagraphSeparator => return weight_of("space"),
@@ -63,11 +63,7 @@ pub fn estimate_duration(text: &str, ref_text: &str, ref_frames: usize) -> f64 {
     }
     let speed_factor = ref_weight / ref_frames as f64;
     let estimate = total_weight(text) / speed_factor;
-    if estimate < 50.0 {
-        50.0 * (estimate / 50.0).powf(1.0 / 3.0)
-    } else {
-        estimate
-    }
+    if estimate < 50.0 { 50.0 * (estimate / 50.0).powf(1.0 / 3.0) } else { estimate }
 }
 
 /// The frame count of `text`, as `_estimate_target_tokens` (`omnivoice.py:1198`).
@@ -117,12 +113,11 @@ fn pause_counts(text: &str) -> (usize, usize) {
     for (i, &c) in chars.iter().enumerate() {
         match c {
             ',' | ';' | ':' => commas += 1,
-            '.' | '!' | '?' | '…' => {
+            '.' | '!' | '?' | '…'
                 // One run of end marks is one sentence end.
-                if chars.get(i + 1).is_none_or(|next| next.is_whitespace()) {
+                if chars.get(i + 1).is_none_or(|next| next.is_whitespace()) => {
                     ends += 1;
                 }
-            }
             _ => {}
         }
     }

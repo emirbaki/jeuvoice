@@ -32,8 +32,13 @@ pub fn view(s: &TrainData) -> El {
         .gap(space::S2)
         .child(text(s.chips().as_str()).key("train-chips").font(type_::BODY).color(t.text_secondary).wrap())
         .child(drop_zone());
-    if s.show_hf { page = page.child(hf_form(s)); } else {
-        page = page.child(button("train-hf-open", tr!("Add Hugging Face dataset…", "Hugging Face veri kümesi ekle…"), true, |s, _| s.train.show_hf = true));
+    if s.show_hf {
+        page = page.child(hf_form(s));
+    } else {
+        page =
+            page.child(button("train-hf-open", tr!("Add Hugging Face dataset…", "Hugging Face veri kümesi ekle…"), true, |s, _| {
+                s.train.show_hf = true
+            }));
     }
     page = page.child(sources_list(s));
     if let Some(name) = &s.review {
@@ -54,7 +59,11 @@ fn drop_zone() -> El {
         .radius(10.0)
         .fill(t.card)
         .child(text(tr!("Drop clips or a folder here", "Klipleri veya bir klasörü buraya bırakın")).font(type_::TITLE).color(t.text))
-        .child(text(tr!("WAV, MP3 or video — many at once", "WAV, MP3 veya video — birden çok dosya")).font(type_::LABEL).color(t.text_secondary))
+        .child(
+            text(tr!("WAV, MP3 or video — many at once", "WAV, MP3 veya video — birden çok dosya"))
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
         .on_drop_files(|s: &mut App, files, _| s.train.add_files(files))
         .accepts_extensions(&MEDIA)
 }
@@ -67,7 +76,12 @@ fn hf_form(s: &TrainData) -> El {
         .radius(10.0)
         .fill(crate::style::theme().card)
         .child(section(tr!("Hugging Face dataset", "Hugging Face veri kümesi")))
-        .child(field("train-hf-repo", tr!("Dataset (link or user/name)", "Veri kümesi (bağlantı veya kullanıcı/ad)"), &s.repo_field, |s| &mut s.train.repo_field))
+        .child(field(
+            "train-hf-repo",
+            tr!("Dataset (link or user/name)", "Veri kümesi (bağlantı veya kullanıcı/ad)"),
+            &s.repo_field,
+            |s| &mut s.train.repo_field,
+        ))
         .child(field("train-hf-split", tr!("Split", "Bölüm"), &s.split_field, |s| &mut s.train.split_field))
         .child(field("train-hf-audio", tr!("Audio column", "Ses sütunu"), &s.audio_field, |s| &mut s.train.audio_field))
         .child(field(
@@ -76,7 +90,12 @@ fn hf_form(s: &TrainData) -> El {
             &s.text_field,
             |s| &mut s.train.text_field,
         ))
-        .child(field("train-hf-limit", tr!("Use at most N clips (empty: all)", "En fazla N klip kullan (boş: hepsi)"), &s.limit_field, |s| &mut s.train.limit_field));
+        .child(field(
+            "train-hf-limit",
+            tr!("Use at most N clips (empty: all)", "En fazla N klip kullan (boş: hepsi)"),
+            &s.limit_field,
+            |s| &mut s.train.limit_field,
+        ));
     form = form.child(
         row()
             .gap(space::S2)
@@ -108,7 +127,12 @@ fn source_row(s: &TrainData, i: usize, source: &Source) -> El {
     } else {
         match s.status_of(&source.name) {
             SourceStatus::Working(m) => m,
-            SourceStatus::Ready => tr!("{} clips · {min_text} min · ×{} = {w_text} min", "{} klip · {min_text} dk · ×{} = {w_text} dk", kept.len(), source.weight),
+            SourceStatus::Ready => tr!(
+                "{} clips · {min_text} min · ×{} = {w_text} min",
+                "{} klip · {min_text} dk · ×{} = {w_text} dk",
+                kept.len(),
+                source.weight
+            ),
             SourceStatus::Failed(e) => e,
         }
     };
@@ -118,14 +142,9 @@ fn source_row(s: &TrainData, i: usize, source: &Source) -> El {
         .padding(space::S2)
         .radius(10.0)
         .fill(t.card)
-        .child(
-            col()
-                .gap(space::S1)
-                .grow(1.0)
-                .min_w(0.0)
-                .child(text(source.name.as_str()).font(type_::BODY).color(t.text))
-                .child(text(crate::core_text::message(&status)).key(format!("train-status-{i}")).font(type_::LABEL).color(t.text_secondary).wrap()),
-        )
+        .child(col().gap(space::S1).grow(1.0).min_w(0.0).child(text(source.name.as_str()).font(type_::BODY).color(t.text)).child(
+            text(crate::core_text::message(&status)).key(format!("train-status-{i}")).font(type_::LABEL).color(t.text_secondary).wrap(),
+        ))
         .child(button(&format!("train-wminus-{i}"), "−", source.weight > 1, {
             let name = source.name.clone();
             move |s: &mut App, _| {
@@ -170,14 +189,7 @@ fn review_panel(s: &TrainData, name: &str) -> El {
             let id = id.clone();
             move |s: &mut App, _| s.train.toggle_play(&id)
         }));
-        head = head.child(
-            text(c.clip.id.as_str())
-                .font(type_::LABEL)
-                .color(t.text_secondary)
-                .grow(1.0)
-                .min_w(0.0)
-                .truncate(),
-        );
+        head = head.child(text(c.clip.id.as_str()).font(type_::LABEL).color(t.text_secondary).grow(1.0).min_w(0.0).truncate());
         head = head.child(text(format!("{:.0} kHz", c.band_khz).as_str()).font(type_::LABEL).color(t.text_secondary));
         let (label, exclude) = match &c.clip.excluded {
             Some(_) => (tr!("Include", "Dahil et"), false),
@@ -202,10 +214,13 @@ fn review_panel(s: &TrainData, name: &str) -> El {
             );
             card = card.child(button("train-edit-done", tr!("Done", "Bitti"), true, |s, _| s.train.editing = None));
         } else {
-            let shown = if c.clip.text.is_empty() { tr!("(no text yet — type it in)", "(henüz metin yok — yazın)") } else { c.clip.text.as_str() };
+            let shown = if c.clip.text.is_empty() {
+                tr!("(no text yet — type it in)", "(henüz metin yok — yazın)")
+            } else {
+                c.clip.text.as_str()
+            };
             card = card.child(
-                el()
-                    .key(format!("train-text-{id}"))
+                el().key(format!("train-text-{id}"))
                     .role("button")
                     .label(tr!("Edit the text", "Metni düzenle"))
                     .focusable(true)

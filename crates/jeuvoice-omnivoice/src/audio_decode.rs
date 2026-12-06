@@ -5,9 +5,7 @@
 //! Every GEMM uses F16 input, F32 accumulation and F16 output.
 
 use jeuvoice_gpu::blas::{Blas, Op};
-use jeuvoice_gpu::ops::{
-    add_into, bias_add_rows, conv1d_im2col, conv_transpose_scatter, fill_f16, rvq_gather, snake,
-};
+use jeuvoice_gpu::ops::{add_into, bias_add_rows, conv_transpose_scatter, conv1d_im2col, fill_f16, rvq_gather, snake};
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, Tensor};
 
 use crate::audio_weights::AudioWeights;
@@ -49,19 +47,7 @@ pub fn rvq_and_fc2(
 ) -> Result<()> {
     check_tokens(tokens, t)?;
     arena.upload(gpu, &buf.tokens, tokens)?;
-    rvq_gather(
-        gpu,
-        arena,
-        &buf.tokens,
-        &weights.arena,
-        weights.get("rvq_embed")?,
-        arena,
-        &buf.gathered,
-        t,
-        8,
-        1024,
-        64,
-    )?;
+    rvq_gather(gpu, arena, &buf.tokens, &weights.arena, weights.get("rvq_embed")?, arena, &buf.gathered, t, 8, 1024, 64)?;
     gemm(gpu, blas, weights, "rvq_weight", &buf.gathered, arena, &buf.rvq, 1024, t, 512)?;
     bias_add_rows(gpu, arena, &buf.rvq, &weights.arena, weights.get("rvq_bias")?)?;
     gemm(gpu, blas, weights, "fc2.weight", &buf.rvq, arena, &buf.fc2, 256, t, 1024)?;
@@ -137,20 +123,8 @@ fn gemm(
     k: usize,
 ) -> Result<()> {
     let weight = w.get(name)?.reshaped(&[rows, k]);
-    blas.gemm_f16(
-        gpu,
-        &w.arena.slice(&weight),
-        Op::N,
-        &arena.slice(x),
-        Op::N,
-        &arena.slice(out),
-        rows,
-        t,
-        k,
-        1.0,
-        0.0,
-    )
-    .map_err(|e| TtsError::Render(format!("decoder GEMM {name} failed: {e}")))
+    blas.gemm_f16(gpu, &w.arena.slice(&weight), Op::N, &arena.slice(x), Op::N, &arena.slice(out), rows, t, k, 1.0, 0.0)
+        .map_err(|e| TtsError::Render(format!("decoder GEMM {name} failed: {e}")))
 }
 
 fn alpha(w: &AudioWeights, name: &str, channels: usize) -> Result<Tensor> {
@@ -203,14 +177,12 @@ pub fn decode_wave(gpu: &Gpu, blas: &Blas, w: &AudioWeights, tokens: &[i32], t: 
         arena.upload(gpu, &x, &h)?;
 
         snake(gpu, &arena, &x, &w.arena, &alpha(w, &format!("{base}.snake1.alpha"), cin)?)?;
-        if b == 0 {
-        }
+        if b == 0 {}
         fill_f16(gpu, &arena, &up, 0.0)?;
         conv_transpose_scatter(gpu, &arena, &x, &up, tin, cin, stride, pad, lout)?;
         gemm(gpu, blas, w, &format!("{base}.conv_t1.weight_t"), &up, &arena, &cur, co, lout, cin * 2 * stride)?;
         bias_add_rows(gpu, &arena, &cur, &w.arena, w.get(&format!("{base}.conv_t1.bias"))?)?;
-        if b == 0 {
-        }
+        if b == 0 {}
 
         let mut active = cur;
         let mut other = save;

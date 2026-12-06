@@ -19,16 +19,38 @@ use crate::train::{StartFrom, TrainSettings};
 #[derive(Debug, Clone, PartialEq)]
 pub enum BundleError {
     /// A manifest row is not JSON. `split` is "train" or "dev" when known.
-    BrokenRow { split: Option<String>, detail: String },
-    ManifestRead { split: String, detail: String },
-    ManifestPack { split: String, detail: String },
+    BrokenRow {
+        split: Option<String>,
+        detail: String,
+    },
+    ManifestRead {
+        split: String,
+        detail: String,
+    },
+    ManifestPack {
+        split: String,
+        detail: String,
+    },
     /// No audio file for the clip `id`.
-    ClipMissing { id: String },
-    ClipPack { id: String, detail: String },
-    AudioPack { detail: String },
-    Folder { detail: String },
-    Save { detail: String },
-    Pack { detail: String },
+    ClipMissing {
+        id: String,
+    },
+    ClipPack {
+        id: String,
+        detail: String,
+    },
+    AudioPack {
+        detail: String,
+    },
+    Folder {
+        detail: String,
+    },
+    Save {
+        detail: String,
+    },
+    Pack {
+        detail: String,
+    },
 }
 
 impl std::fmt::Display for BundleError {
@@ -93,8 +115,7 @@ pub fn bundle_manifests(jsonl: &str) -> Result<Vec<Value>, BundleError> {
         .lines()
         .filter(|l| !l.trim().is_empty())
         .map(|line| {
-            let mut row: Value =
-                serde_json::from_str(line).map_err(|e| BundleError::BrokenRow { split: None, detail: e.to_string() })?;
+            let mut row: Value = serde_json::from_str(line).map_err(|e| BundleError::BrokenRow { split: None, detail: e.to_string() })?;
             let id = row.get("id").and_then(|v| v.as_str()).unwrap_or("clip").to_string();
             let ext = row
                 .get("audio_path")
@@ -184,7 +205,12 @@ pub fn notebook(name: &str, bundle_marker: &str) -> String {
          print('JEUVOICE_RUN_DONE')\n"
     );
     let cells: Vec<(&str, String)> = vec![
-        ("markdown", format!("# {name}: OmniVoice Turkish LoRA\n\nSettings: GPU **T4 x2**, Internet **on**. Then **Save Version → Save & Run All**.")),
+        (
+            "markdown",
+            format!(
+                "# {name}: OmniVoice Turkish LoRA\n\nSettings: GPU **T4 x2**, Internet **on**. Then **Save Version → Save & Run All**."
+            ),
+        ),
         ("code", setup),
         ("code", find),
         ("code", tokens.to_string()),
@@ -216,6 +242,9 @@ fn lines(source: &str) -> Vec<String> {
     source.split_inclusive('\n').map(str::to_string).collect()
 }
 
+/// One split: its name, the (path, manifest row) pairs and its text.
+type BundleSplit<'a> = (&'a str, Vec<(PathBuf, Value)>, String);
+
 /// Build `<dir>/<name>.zip`: the marker, both configs, both manifests (with
 /// relative audio paths) and `audio.pack` — a tar of the WAVs under another
 /// suffix, because Kaggle unpacks every `.tar` in an upload.
@@ -223,15 +252,8 @@ fn lines(source: &str) -> Vec<String> {
 /// `clips_dir` holds the cleaned WAVs; `manifests` holds `train.jsonl` and
 /// `dev.jsonl` from `/prep/manifest`. Each row takes its audio from
 /// `clips_dir/<id>.<ext>` first, then from its own absolute `audio_path`.
-pub fn build_bundle(
-    dir: &Path,
-    name: &str,
-    clips_dir: &Path,
-    manifests: &Path,
-    cfg: &Value,
-    data: &Value,
-) -> Result<PathBuf, BundleError> {
-    let mut splits: Vec<(&str, Vec<(PathBuf, Value)>, String)> = Vec::new();
+pub fn build_bundle(dir: &Path, name: &str, clips_dir: &Path, manifests: &Path, cfg: &Value, data: &Value) -> Result<PathBuf, BundleError> {
+    let mut splits: Vec<BundleSplit> = Vec::new();
     for split in ["train", "dev"] {
         let text = std::fs::read_to_string(manifests.join(format!("{split}.jsonl")))
             .map_err(|e| BundleError::ManifestRead { split: split.into(), detail: e.to_string() })?;
@@ -245,7 +267,9 @@ pub fn build_bundle(
         let mut out = String::new();
         let mut pairs = Vec::with_capacity(rewritten.len());
         for (orig, new) in originals.into_iter().zip(rewritten) {
-            out.push_str(&serde_json::to_string(&new).map_err(|e| BundleError::ManifestPack { split: split.into(), detail: e.to_string() })?);
+            out.push_str(
+                &serde_json::to_string(&new).map_err(|e| BundleError::ManifestPack { split: split.into(), detail: e.to_string() })?,
+            );
             out.push('\n');
             let from = orig.get("audio_path").and_then(|v| v.as_str()).map(PathBuf::from).unwrap_or_default();
             pairs.push((from, new));

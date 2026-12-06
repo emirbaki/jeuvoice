@@ -102,7 +102,10 @@ impl Decoder {
             return Err(WhisperError::ModelLoad(format!("the decoder width {d} is not {heads} heads of 64")));
         }
         if w.blocks.len() <= ALIGNMENT_HEADS.iter().map(|&(l, _)| l).max().unwrap_or(0) {
-            return Err(WhisperError::ModelLoad(format!("the decoder has {} blocks, too few for the large-v3-turbo alignment heads", w.blocks.len())));
+            return Err(WhisperError::ModelLoad(format!(
+                "the decoder has {} blocks, too few for the large-v3-turbo alignment heads",
+                w.blocks.len()
+            )));
         }
         // The residual stream is f32: the LayerNorm reads it and the residual adds write f32.
         // whisper.cpp keeps its activations f32 too. Rounding the whole residual stream to
@@ -227,7 +230,8 @@ impl Decoder {
         let linear = |x: &Tensor, wt: &Tensor, y: &Tensor, n_in: usize, n_out: usize| {
             blas.gemm_f16(gpu, &ar.slice(x), Op::N, &ar.slice(wt), Op::T, &ar.slice(y), n, n_out, n_in, 1.0, 0.0)
         };
-        let (x, h, q, att, proj, mlp) = (a.x.rows(0, n), a.h.rows(0, n), a.q.rows(0, n), a.att.rows(0, n), a.proj.rows(0, n), a.mlp.rows(0, n));
+        let (x, h, q, att, proj, mlp) =
+            (a.x.rows(0, n), a.h.rows(0, n), a.q.rows(0, n), a.att.rows(0, n), a.proj.rows(0, n), a.mlp.rows(0, n));
         let last_align_layer = ALIGNMENT_HEADS.iter().map(|&(l, _)| l).max().unwrap_or(0);
 
         for (li, b) in w.blocks.iter().enumerate() {
@@ -248,7 +252,8 @@ impl Decoder {
             layernorm_to_f16(gpu, ar, &x, &b.cross_ln_w, &b.cross_ln_b, &h, LN_EPS)?;
             linear(&h, &b.cq_w, &q, d, d)?;
             bias_add(gpu, ar, &q, &b.cq_b)?;
-            let heads_here: Vec<(usize, usize)> = ALIGNMENT_HEADS.iter().enumerate().filter(|(_, ah)| ah.0 == li).map(|(slot, ah)| (slot, ah.1)).collect();
+            let heads_here: Vec<(usize, usize)> =
+                ALIGNMENT_HEADS.iter().enumerate().filter(|(_, ah)| ah.0 == li).map(|(slot, ah)| (slot, ah.1)).collect();
             let probs = match &mut mode {
                 Mode::Align { n_audio, out } if !heads_here.is_empty() => Some((heads_here.as_slice(), *n_audio, &mut **out)),
                 _ => None,

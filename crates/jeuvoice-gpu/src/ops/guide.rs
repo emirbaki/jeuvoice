@@ -2,9 +2,9 @@
 //! `decode::guided_peak`; this one reads the logits in place, so a step moves 13.4 KiB to the
 //! host instead of 13.4 MiB.
 
-use cuda_core::LaunchConfig;
 use crate::kernels::ROW_BLOCK;
 use crate::{Arena, DType, Gpu, GpuError, Tensor};
+use cuda_core::LaunchConfig;
 
 /// `c` and `u` are the conditioned and the unconditioned logits, `[positions, audio_head_rows]`
 /// f32. `conf` and `pick` are `[pairs]` f32 and i32, where `pair = position * codebooks + codebook`.
@@ -44,12 +44,8 @@ pub fn guide_peak(
     }
     // The two logit planes are row blocks of a larger tensor, so their offset may fall off
     // the 256-byte alignment; the kernel reads them value by value.
-    let (cs, us, fs, ps) = (
-        arena.slice_unaligned::<f32>(c),
-        arena.slice_unaligned::<f32>(u),
-        arena.slice::<f32>(conf),
-        arena.slice::<i32>(pick),
-    );
+    let (cs, us, fs, ps) =
+        (arena.slice_unaligned::<f32>(c), arena.slice_unaligned::<f32>(u), arena.slice::<f32>(conf), arena.slice::<i32>(pick));
     let cfg = LaunchConfig { grid_dim: (pairs as u32, 1, 1), block_dim: (256, 1, 1), shared_mem_bytes: 0 };
     // SAFETY: one block per pair, 256 threads, and the kernel checks the block index; the
     // logits of a pair are inside the two planes and the outputs have one value per pair.

@@ -100,7 +100,19 @@ fn graph_replay_reduces_launch_cost() {
             add_into_f32_f32(&gpu, arena, &acc, &x)?;
         }
         for _ in 0..10 {
-            blas.gemm_f16(&gpu, &arena.slice::<f16>(&a), Op::N, &arena.slice::<f16>(&b), Op::N, &arena.slice::<f16>(&c), 16, 16, 32, 1.0, 0.0)?;
+            blas.gemm_f16(
+                &gpu,
+                &arena.slice::<f16>(&a),
+                Op::N,
+                &arena.slice::<f16>(&b),
+                Op::N,
+                &arena.slice::<f16>(&c),
+                16,
+                16,
+                32,
+                1.0,
+                0.0,
+            )?;
         }
         Ok(())
     };

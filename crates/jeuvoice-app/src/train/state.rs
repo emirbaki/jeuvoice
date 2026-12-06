@@ -15,11 +15,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
-use jeuvoice_core::audio::{self, to_whisper};
-use jeuvoice_core::queue::Update;
-use jeuvoice_core::project::SaveWorker;
-use jeuvoice_core::train::{Clip, Source, SourceKind, TrainSettings, minutes_by_source};
 use crate::services::engine_api::{EngineApi, HfPrep, PrepClip, parse_prep_clips};
+use jeuvoice_core::audio::{self, to_whisper};
+use jeuvoice_core::project::SaveWorker;
+use jeuvoice_core::queue::Update;
+use jeuvoice_core::train::{Clip, Source, SourceKind, TrainSettings, minutes_by_source};
 use jeuvoice_kaggle::{KaggleAuth, KeyStore};
 use rune::{TextEdit, Waker};
 
@@ -207,7 +207,13 @@ impl TrainData {
         let (events_tx, events) = mpsc::channel();
         let (run_events_tx, run_events) = mpsc::channel();
         let mut s = Self {
-            project: TrainProject { name: name.into(), sources: Vec::new(), clips: Vec::new(), settings: default_settings(), target: TrainTarget::default() },
+            project: TrainProject {
+                name: name.into(),
+                sources: Vec::new(),
+                clips: Vec::new(),
+                settings: default_settings(),
+                target: TrainTarget::default(),
+            },
             show_hf: false,
             repo_field: TextEdit::new(""),
             split_field: TextEdit::new("train"),
@@ -264,18 +270,19 @@ impl TrainData {
             waker: Arc::new(|| {}),
         };
         // Reopening the project folder restores everything. A damaged file opens the backup.
-        if let Ok((saved, restored)) =
-            jeuvoice_core::project::load_json_backup::<TrainProject>(&s.dir, "train_project.json")
-        {
+        if let Ok((saved, restored)) = jeuvoice_core::project::load_json_backup::<TrainProject>(&s.dir, "train_project.json") {
             s.project = saved;
             for src in &s.project.sources {
                 s.statuses.insert(src.name.clone(), SourceStatus::Ready);
             }
             if restored {
-                s.notice = Some(crate::i18n::tr!(
-                    "The training project file was damaged. JeuVoice opened the backup.",
-                    "Eğitim projesi dosyası bozuktu. JeuVoice yedeği açtı."
-                ).into());
+                s.notice = Some(
+                    crate::i18n::tr!(
+                        "The training project file was damaged. JeuVoice opened the backup.",
+                        "Eğitim projesi dosyası bozuktu. JeuVoice yedeği açtı."
+                    )
+                    .into(),
+                );
             }
         }
         s.refresh_kaggle_user();
@@ -337,9 +344,7 @@ impl TrainData {
     /// The later Train steps poll this before they build the bundle.
     #[allow(dead_code)]
     pub fn ready(&self) -> bool {
-        self.pending.is_empty()
-            && self.cleaning.is_empty()
-            && self.statuses.values().all(|s| matches!(s, SourceStatus::Ready))
+        self.pending.is_empty() && self.cleaning.is_empty() && self.statuses.values().all(|s| matches!(s, SourceStatus::Ready))
     }
 
     pub fn excluded_count(&self) -> usize {
@@ -391,7 +396,7 @@ impl TrainData {
         for p in paths {
             if p.is_dir() {
                 let mut found: Vec<PathBuf> = Vec::new();
-                if let Ok(entries) = std::fs::read_dir(&p) {
+                if let Ok(entries) = std::fs::read_dir(p) {
                     for e in entries.flatten() {
                         let path = e.path();
                         if path.is_file() && has_media_ext(&path) {
@@ -406,7 +411,13 @@ impl TrainData {
             }
         }
         if files.is_empty() {
-            self.notice = Some(crate::i18n::tr!("No audio files in the drop. Drop WAV, MP3 or video files.", "Bırakılanlarda ses dosyası yok. WAV, MP3 veya video dosyaları bırakın.").into());
+            self.notice = Some(
+                crate::i18n::tr!(
+                    "No audio files in the drop. Drop WAV, MP3 or video files.",
+                    "Bırakılanlarda ses dosyası yok. WAV, MP3 veya video dosyaları bırakın."
+                )
+                .into(),
+            );
             return;
         }
         let base = if files.iter().all(|f| f.parent() == files[0].parent()) {
@@ -456,7 +467,13 @@ impl TrainData {
     pub fn add_hf(&mut self) {
         let repo = self.repo_field.text.trim().to_string();
         if repo.is_empty() {
-            self.notice = Some(crate::i18n::tr!("Name the dataset first: a link or user/name.", "Önce veri kümesini girin: bir bağlantı veya kullanıcı/ad.").into());
+            self.notice = Some(
+                crate::i18n::tr!(
+                    "Name the dataset first: a link or user/name.",
+                    "Önce veri kümesini girin: bir bağlantı veya kullanıcı/ad."
+                )
+                .into(),
+            );
             return;
         }
         let split = nonempty(&self.split_field.text, "train");
@@ -466,7 +483,13 @@ impl TrainData {
         let limit = self.limit_field.text.trim().to_string();
         let limit = if limit.is_empty() { None } else { limit.parse::<u32>().ok() };
         if !self.limit_field.text.trim().is_empty() && limit.is_none() {
-            self.notice = Some(crate::i18n::tr!("“Use at most N clips” takes a whole number, or stays empty.", "“En fazla N klip kullan” bir tam sayı alır ya da boş kalır.").into());
+            self.notice = Some(
+                crate::i18n::tr!(
+                    "“Use at most N clips” takes a whole number, or stays empty.",
+                    "“En fazla N klip kullan” bir tam sayı alır ya da boş kalır."
+                )
+                .into(),
+            );
             return;
         }
         let short = repo.rsplit('/').next().unwrap_or(&repo).to_string();
@@ -492,7 +515,13 @@ impl TrainData {
     ) {
         let name = unique_name(&self.project.sources, &name);
         let Some(api) = self.engine_api.clone() else {
-            self.notice = Some(crate::i18n::tr!("The voice engine is off. Open the Voice tab once to start it, then try again.", "Ses motoru kapalı. Başlatmak için Ses sekmesini bir kez açın, sonra tekrar deneyin.").into());
+            self.notice = Some(
+                crate::i18n::tr!(
+                    "The voice engine is off. Open the Voice tab once to start it, then try again.",
+                    "Ses motoru kapalı. Başlatmak için Ses sekmesini bir kez açın, sonra tekrar deneyin."
+                )
+                .into(),
+            );
             return;
         };
         self.project.sources.push(Source {
@@ -508,22 +537,14 @@ impl TrainData {
             license,
             note: note.or_else(|| Some(crate::i18n::trf!("Hugging Face dataset {repo}.", "Hugging Face veri kümesi {repo}."))),
         });
-        self.statuses.insert(name.clone(), SourceStatus::Working(crate::i18n::tr!("Fetching the dataset…", "Veri kümesi alınıyor…").into()));
+        self.statuses
+            .insert(name.clone(), SourceStatus::Working(crate::i18n::tr!("Fetching the dataset…", "Veri kümesi alınıyor…").into()));
         self.notice = None;
         let (events, wake) = (self.events_tx.clone(), self.waker.clone());
         let out_dir = self.dir.join("hf").join(&name);
         let token = self.token_store.get(HF_TOKEN_KEY);
         std::thread::spawn(move || {
-            let event = match api.prep_hf(&HfPrep {
-                repo,
-                config,
-                split,
-                audio_col,
-                text_col,
-                limit,
-                token,
-                out_dir,
-            }) {
+            let event = match api.prep_hf(&HfPrep { repo, config, split, audio_col, text_col, limit, token, out_dir }) {
                 Ok(job) => match crate::services::jobs::wait_status_with(
                     &api,
                     &job,
@@ -532,7 +553,10 @@ impl TrainData {
                 ) {
                     Ok(status) => match parse_prep_clips(&status) {
                         Some(clips) => TrainEvent::HfDone { source: name, clips },
-                        None => TrainEvent::HfFailed { source: name, reason: crate::i18n::tr!("The dataset gave no clips.", "Veri kümesinden klip çıkmadı.").into() },
+                        None => TrainEvent::HfFailed {
+                            source: name,
+                            reason: crate::i18n::tr!("The dataset gave no clips.", "Veri kümesinden klip çıkmadı.").into(),
+                        },
                     },
                     Err(e) => TrainEvent::HfFailed { source: name, reason: e },
                 },
@@ -588,7 +612,10 @@ impl TrainData {
 
     /// Ask for the folder behind an unpointed local source.
     pub fn pick_local_folder(&mut self, source: &str, tx: &mut rune::Tx) {
-        let options = rune::FileDialogOptions { title: crate::i18n::tr!("Pick the clip folder", "Klip klasörünü seçin").into(), ..Default::default() };
+        let options = rune::FileDialogOptions {
+            title: crate::i18n::tr!("Pick the clip folder", "Klip klasörünü seçin").into(),
+            ..Default::default()
+        };
         let source = source.to_string();
         tx.open_folder(options, move |s: &mut crate::state::App, result, _tx| match result {
             Ok(Some(dir)) => s.train.point_local_source(&source, &dir),
@@ -668,7 +695,9 @@ impl TrainData {
         let username = self.kaggle_user_field.text.trim().to_string();
         let key = self.kaggle_key_field.text.trim().to_string();
         if username.is_empty() || key.is_empty() {
-            self.notice = Some(crate::i18n::tr!("Name the Kaggle user and paste the key.", "Kaggle kullanıcısını girin ve anahtarı yapıştırın.").into());
+            self.notice = Some(
+                crate::i18n::tr!("Name the Kaggle user and paste the key.", "Kaggle kullanıcısını girin ve anahtarı yapıştırın.").into(),
+            );
             return;
         }
         let auth = KaggleAuth { username, key };
@@ -732,17 +761,22 @@ impl TrainData {
     /// Copy the settings into the edit fields.
     pub(crate) fn sync_settings_fields(&mut self) {
         let s = &self.project.settings;
-        self.steps_field = TextEdit::new(&s.steps.to_string());
-        self.lora_r_field = TextEdit::new(&s.lora_r.to_string());
-        self.lora_alpha_field = TextEdit::new(&s.lora_alpha.to_string());
-        self.batch_field = TextEdit::new(&s.batch_tokens.to_string());
-        self.save_steps_field = TextEdit::new(&s.save_steps.to_string());
+        self.steps_field = TextEdit::new(s.steps.to_string());
+        self.lora_r_field = TextEdit::new(s.lora_r.to_string());
+        self.lora_alpha_field = TextEdit::new(s.lora_alpha.to_string());
+        self.batch_field = TextEdit::new(s.batch_tokens.to_string());
+        self.save_steps_field = TextEdit::new(s.save_steps.to_string());
     }
 
     /// Parse the edit fields back into the settings.
     pub fn apply_settings(&mut self) {
         let parse = |t: &TextEdit, name: &str| {
-            t.text.trim().parse::<u32>().ok().filter(|&v| v > 0).ok_or_else(|| crate::i18n::trf!("{name} takes a whole number above 0.", "{name} 0'dan büyük bir tam sayı alır."))
+            t.text
+                .trim()
+                .parse::<u32>()
+                .ok()
+                .filter(|&v| v > 0)
+                .ok_or_else(|| crate::i18n::trf!("{name} takes a whole number above 0.", "{name} 0'dan büyük bir tam sayı alır."))
         };
         let settings = (|| {
             let steps = parse(&self.steps_field, crate::i18n::tr!("Steps", "Adım"))?;
@@ -810,7 +844,8 @@ impl TrainData {
             return;
         }
         if self.project.target != TrainTarget::Kaggle {
-            self.notice = Some(crate::i18n::tr!("Pick Kaggle under “Where to train” first.", "Önce “Eğitim yeri” altında Kaggle'ı seçin.").into());
+            self.notice =
+                Some(crate::i18n::tr!("Pick Kaggle under “Where to train” first.", "Önce “Eğitim yeri” altında Kaggle'ı seçin.").into());
             return;
         }
         let Some(kaggle) = self.kaggle_client() else {
@@ -819,12 +854,20 @@ impl TrainData {
             return;
         };
         let Some(engine) = self.engine_api.clone() else {
-            self.notice = Some(crate::i18n::tr!("The voice engine is off. Open the Voice tab once to start it.", "Ses motoru kapalı. Başlatmak için Ses sekmesini bir kez açın.").into());
+            self.notice = Some(
+                crate::i18n::tr!(
+                    "The voice engine is off. Open the Voice tab once to start it.",
+                    "Ses motoru kapalı. Başlatmak için Ses sekmesini bir kez açın."
+                )
+                .into(),
+            );
             return;
         };
         let clips = self.included_clips();
         if clips.is_empty() {
-            self.notice = Some(crate::i18n::tr!("Add clips first: there is nothing to train on.", "Önce klip ekleyin: eğitilecek bir şey yok.").into());
+            self.notice = Some(
+                crate::i18n::tr!("Add clips first: there is nothing to train on.", "Önce klip ekleyin: eğitilecek bir şey yok.").into(),
+            );
             return;
         }
         let run_name = self.next_run_name();
@@ -867,9 +910,7 @@ impl TrainData {
         // Rebuild what the last session already found.
         self.bundle_path = std::fs::read_dir(&run_dir)
             .ok()
-            .and_then(|entries| {
-                entries.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "zip"))
-            });
+            .and_then(|entries| entries.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "zip")));
         self.checkpoints = crate::train::run::find_checkpoints(&run_dir);
         self.losses = crate::train::run::find_file(&run_dir, "train.log")
             .and_then(|p| std::fs::read_to_string(p).ok())
@@ -892,11 +933,19 @@ impl TrainData {
             return;
         }
         if self.run_active() || self.included_clips().is_empty() {
-            self.notice = Some(crate::i18n::tr!("There is no bundle yet. Start the run first.", "Henüz paket yok. Önce çalıştırmayı başlatın.").into());
+            self.notice = Some(
+                crate::i18n::tr!("There is no bundle yet. Start the run first.", "Henüz paket yok. Önce çalıştırmayı başlatın.").into(),
+            );
             return;
         }
         let Some(engine) = self.engine_api.clone() else {
-            self.notice = Some(crate::i18n::tr!("The voice engine is off. Open the Voice tab once to start it.", "Ses motoru kapalı. Başlatmak için Ses sekmesini bir kez açın.").into());
+            self.notice = Some(
+                crate::i18n::tr!(
+                    "The voice engine is off. Open the Voice tab once to start it.",
+                    "Ses motoru kapalı. Başlatmak için Ses sekmesini bir kez açın."
+                )
+                .into(),
+            );
             return;
         };
         self.export_pending = true;
@@ -956,7 +1005,8 @@ impl TrainData {
             let nb_to = to.with_extension("ipynb");
             let nb_from = from.parent().map(|d| d.join("notebook.ipynb"));
             if let Some(nb_from) = nb_from.filter(|p| p.is_file()) {
-                std::fs::copy(&nb_from, &nb_to).map_err(|e| crate::i18n::trf!("The notebook could not be saved: {e}", "Not defteri kaydedilemedi: {e}"))?;
+                std::fs::copy(&nb_from, &nb_to)
+                    .map_err(|e| crate::i18n::trf!("The notebook could not be saved: {e}", "Not defteri kaydedilemedi: {e}"))?;
             }
             Ok::<_, String>(nb_to)
         })();
@@ -1199,8 +1249,7 @@ impl TrainData {
     fn take_event(&mut self, e: TrainEvent, settings: &Settings) {
         match e {
             TrainEvent::Decoded { source, id, samples } => {
-                let opts =
-                    jeuvoice_whisper::TranscribeOptions { language: settings.whisper_language.clone(), use_gpu: settings.use_gpu };
+                let opts = jeuvoice_whisper::TranscribeOptions { language: settings.whisper_language.clone(), use_gpu: settings.use_gpu };
                 let handle = self.speech.submit_samples(samples, opts);
                 self.tickets.insert(handle.ticket(), (source, id, handle));
                 self.set_status_quiet();
@@ -1288,7 +1337,8 @@ impl TrainData {
             return;
         }
         let Some(api) = self.engine_api.clone() else {
-            self.statuses.insert(source.into(), SourceStatus::Failed(crate::i18n::tr!("The voice engine is off.", "Ses motoru kapalı.").into()));
+            self.statuses
+                .insert(source.into(), SourceStatus::Failed(crate::i18n::tr!("The voice engine is off.", "Ses motoru kapalı.").into()));
             return;
         };
         let pairs: Vec<(String, String)> = self
@@ -1313,7 +1363,10 @@ impl TrainData {
                 ) {
                     Ok(status) => match parse_prep_clips(&status) {
                         Some(clips) => TrainEvent::Cleaned { source, clips },
-                        None => TrainEvent::CleanFailed { source, reason: crate::i18n::tr!("The cleaning gave no clips.", "Temizlikten klip çıkmadı.").into() },
+                        None => TrainEvent::CleanFailed {
+                            source,
+                            reason: crate::i18n::tr!("The cleaning gave no clips.", "Temizlikten klip çıkmadı.").into(),
+                        },
                     },
                     Err(e) => TrainEvent::CleanFailed { source, reason: e },
                 },

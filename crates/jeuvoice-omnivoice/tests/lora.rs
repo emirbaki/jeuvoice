@@ -1,8 +1,6 @@
 //! The LoRA merge and the adapter names (plan Phase 2, Task 6). No GPU needed.
 
-use jeuvoice_omnivoice::lora::{
-    AdapterScale, base_name, check_adapter, interpolate_into, merge_into, other_half, replaced_name, scale_of,
-};
+use jeuvoice_omnivoice::lora::{AdapterScale, base_name, check_adapter, interpolate_into, merge_into, other_half, replaced_name, scale_of};
 
 /// A 2x2 merge that a reader can check by hand.
 #[test]
@@ -67,7 +65,9 @@ fn the_two_modules_to_save_tables_replace_the_base_ones() {
 }
 
 /// A two-layer toy model: the two replaced tables and the seven LoRA pairs of each layer.
-fn toy() -> (Vec<(String, Vec<usize>)>, Vec<(String, Vec<usize>)>) {
+type ToyTensors = Vec<(String, Vec<usize>)>;
+
+fn toy() -> (ToyTensors, ToyTensors) {
     let mut base = vec![
         ("llm.embed_tokens.weight".to_string(), vec![100, 8]),
         ("llm.norm.weight".to_string(), vec![8]),
@@ -78,7 +78,8 @@ fn toy() -> (Vec<(String, Vec<usize>)>, Vec<(String, Vec<usize>)>) {
         ("base_model.model.audio_embeddings.weight".to_string(), vec![20, 8]),
         ("base_model.model.audio_heads.weight".to_string(), vec![20, 8]),
     ];
-    let modules = ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.o_proj", "mlp.gate_proj", "mlp.up_proj", "mlp.down_proj"];
+    let modules =
+        ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj", "self_attn.o_proj", "mlp.gate_proj", "mlp.up_proj", "mlp.down_proj"];
     for layer in 0..2 {
         for module in modules {
             base.push((format!("llm.layers.{layer}.{module}.weight"), vec![16, 8]));

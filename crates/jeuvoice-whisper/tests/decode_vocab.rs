@@ -104,27 +104,12 @@ fn texts_match_whisper_rs() {
     // my_voice2 has a token with a character split over two tokens (U+FFFD in whisper-rs).
     let mut n = 0;
     for clip in ["my_voice", "my_voice2", "ses_001_0007"] {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join(format!("../../target/reference/whisper/{clip}.rs.json"));
-        let json =
-            std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../target/reference/whisper/{clip}.rs.json"));
+        let json = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         // A small reader for the fixture lines: `{"id": N, ... "text": "..."}`.
         for line in json.lines().filter(|l| l.contains("\"id\": ")) {
-            let id: u32 = line
-                .split("\"id\": ")
-                .nth(1)
-                .unwrap()
-                .split(',')
-                .next()
-                .unwrap()
-                .parse()
-                .unwrap();
-            let text = line
-                .rsplit("\"text\": ")
-                .next()
-                .unwrap()
-                .trim_end_matches(',')
-                .trim_end_matches('}');
+            let id: u32 = line.split("\"id\": ").nth(1).unwrap().split(',').next().unwrap().parse().unwrap();
+            let text = line.rsplit("\"text\": ").next().unwrap().trim_end_matches(',').trim_end_matches('}');
             let want: String = serde_like_unquote(text);
             assert_eq!(v.token_text_lossy(id), want, "{clip}: token {id}");
             n += 1;
@@ -135,12 +120,7 @@ fn texts_match_whisper_rs() {
 
 /// Unquotes the JSON strings that `dump_whisper_rs` writes (only `\"`, `\\` and `\uXXXX`).
 fn serde_like_unquote(s: &str) -> String {
-    let s = s
-        .trim()
-        .strip_prefix('"')
-        .unwrap()
-        .strip_suffix('"')
-        .unwrap();
+    let s = s.trim().strip_prefix('"').unwrap().strip_suffix('"').unwrap();
     let mut out = String::new();
     let mut it = s.chars();
     while let Some(c) = it.next() {

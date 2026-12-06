@@ -7,11 +7,11 @@
 //!
 //! Times are in centiseconds ("frames" of 10 ms). One timestamp step is 2 frames (20 ms).
 
-use super::dtw::{cost_matrix, dtw_path, dtw_tokens, place_dtw_times, ALIGNMENT_HEADS, MEDFILT_WIDTH};
-use super::rules::{log_softmax, process_logits, RuleInput};
-use super::sample::{sample_token, sequence_score, Rng, TokenData};
-use super::token_times::{signal_energy, token_level_times, TokenTimeState};
-use super::vocab::{lang_code, lang_id, Vocab, N_LANGUAGES};
+use super::dtw::{ALIGNMENT_HEADS, MEDFILT_WIDTH, cost_matrix, dtw_path, dtw_tokens, place_dtw_times};
+use super::rules::{RuleInput, log_softmax, process_logits};
+use super::sample::{Rng, TokenData, sample_token, sequence_score};
+use super::token_times::{TokenTimeState, signal_energy, token_level_times};
+use super::vocab::{N_LANGUAGES, Vocab, lang_code, lang_id};
 use crate::WhisperError;
 
 /// The numeric part of Whisper, as the window loop sees it.
@@ -236,12 +236,7 @@ pub fn transcribe_tokens(
                     processed = process_logits(
                         vocab,
                         &logits,
-                        &RuleInput {
-                            sampled: &dec.tokens,
-                            temperature: t_cur,
-                            has_ts: dec.has_ts,
-                            seek_delta: dec.seek_delta as i32,
-                        },
+                        &RuleInput { sampled: &dec.tokens, temperature: t_cur, has_ts: dec.has_ts, seek_delta: dec.seek_delta as i32 },
                     );
                     row0 = Some(logits);
                 }
@@ -373,7 +368,15 @@ impl TokenTimes {
 }
 
 /// Splits the tokens of a window into segments at the timestamp tokens (line 7605).
-fn make_segments(out: &mut Vec<Segment>, vocab: &Vocab, tokens: &[TokenData], seek: i64, seek_delta: i64, nsp: f32, times: &mut TokenTimes) {
+fn make_segments(
+    out: &mut Vec<Segment>,
+    vocab: &Vocab,
+    tokens: &[TokenData],
+    seek: i64,
+    seek_delta: i64,
+    nsp: f32,
+    times: &mut TokenTimes,
+) {
     let beg = vocab.beg;
     let time = |tid: u32| seek + 2 * (tid as i64 - beg as i64);
     let mut i0 = 0;

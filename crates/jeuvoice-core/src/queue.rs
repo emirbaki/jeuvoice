@@ -1,7 +1,7 @@
 //! Batch queue for transcription. One worker thread runs one job at a time,
 //! because the GPU has little memory.
 use crate::transcript::Transcript;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::thread::{self, JoinHandle};
@@ -43,9 +43,7 @@ impl Queue {
     }
 
     pub fn next_waiting(&self) -> Option<usize> {
-        self.items
-            .iter()
-            .position(|(_, s)| matches!(s, ItemState::Waiting))
+        self.items.iter().position(|(_, s)| matches!(s, ItemState::Waiting))
     }
 
     /// Finds the next waiting item, marks it as running and returns its index.
@@ -69,11 +67,7 @@ impl Queue {
 
 /// Starts the worker. It runs one job at a time and exits when `jobs` closes.
 /// `wake` is called after each update is sent.
-pub fn spawn_worker(
-    jobs: Receiver<(usize, Job)>,
-    updates: Sender<(usize, Update)>,
-    wake: impl Fn() + Send + 'static,
-) -> JoinHandle<()> {
+pub fn spawn_worker(jobs: Receiver<(usize, Job)>, updates: Sender<(usize, Update)>, wake: impl Fn() + Send + 'static) -> JoinHandle<()> {
     thread::spawn(move || {
         while let Ok((i, job)) = jobs.recv() {
             let outcome = catch_unwind(AssertUnwindSafe(|| {

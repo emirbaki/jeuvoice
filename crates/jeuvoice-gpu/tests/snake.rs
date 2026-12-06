@@ -14,9 +14,7 @@ fn reference(x: f64, alpha: f64) -> f64 {
 fn snake_matches_the_cpu_reference() {
     let gpu = Gpu::open(0).unwrap();
     for (rows, cols) in [(1usize, 8usize), (33, 64), (214, 1024)] {
-        let x: Vec<f16> = (0..rows * cols)
-            .map(|i| f16::from_f32((i as f32 * 0.013).sin() * 3.0))
-            .collect();
+        let x: Vec<f16> = (0..rows * cols).map(|i| f16::from_f32((i as f32 * 0.013).sin() * 3.0)).collect();
         let alpha: Vec<f32> = (0..rows).map(|i| 0.25 + (i % 7) as f32 * 0.5).collect();
         let mut plan = ArenaPlan::new();
         let tx = plan.add(DType::F16, &[rows, cols]);

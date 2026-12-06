@@ -25,9 +25,7 @@ fn build_cues(t: &Transcript) -> Vec<Cue> {
     for w in &t.words {
         let mut close = false;
         if let Some(c) = &cur {
-            close = ends_sentence(prev_text)
-                || w.start - prev_end >= GAP_SECS
-                || w.end - c.start > MAX_CUE_SECS;
+            close = ends_sentence(prev_text) || w.start - prev_end >= GAP_SECS || w.end - c.start > MAX_CUE_SECS;
         }
         if close {
             cues.extend(cur.take());
@@ -58,26 +56,13 @@ fn build_cues(t: &Transcript) -> Vec<Cue> {
 
 fn timestamp(secs: f64, sep: char) -> String {
     let ms = (secs.max(0.0) * 1000.0).round() as u64;
-    format!(
-        "{:02}:{:02}:{:02}{}{:03}",
-        ms / 3_600_000,
-        ms / 60_000 % 60,
-        ms / 1000 % 60,
-        sep,
-        ms % 1000
-    )
+    format!("{:02}:{:02}:{:02}{}{:03}", ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, sep, ms % 1000)
 }
 
 pub fn to_srt(t: &Transcript) -> String {
     let mut out = String::new();
     for (i, c) in build_cues(t).iter().enumerate() {
-        out.push_str(&format!(
-            "{}\n{} --> {}\n{}\n\n",
-            i + 1,
-            timestamp(c.start, ','),
-            timestamp(c.end, ','),
-            c.lines.join("\n")
-        ));
+        out.push_str(&format!("{}\n{} --> {}\n{}\n\n", i + 1, timestamp(c.start, ','), timestamp(c.end, ','), c.lines.join("\n")));
     }
     out
 }
@@ -85,12 +70,7 @@ pub fn to_srt(t: &Transcript) -> String {
 pub fn to_vtt(t: &Transcript) -> String {
     let mut out = String::from("WEBVTT\n\n");
     for c in build_cues(t) {
-        out.push_str(&format!(
-            "{} --> {}\n{}\n\n",
-            timestamp(c.start, '.'),
-            timestamp(c.end, '.'),
-            c.lines.join("\n")
-        ));
+        out.push_str(&format!("{} --> {}\n{}\n\n", timestamp(c.start, '.'), timestamp(c.end, '.'), c.lines.join("\n")));
     }
     out
 }

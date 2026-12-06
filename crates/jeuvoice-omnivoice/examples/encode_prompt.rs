@@ -15,8 +15,8 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use jeuvoice_core::audio;
-use jeuvoice_gpu::blas::Blas;
 use jeuvoice_gpu::Gpu;
+use jeuvoice_gpu::blas::Blas;
 use jeuvoice_omnivoice::audio_encode::encode_wav;
 use jeuvoice_omnivoice::audio_encode_weights::EncoderWeights;
 use jeuvoice_omnivoice::audio_prep::{HOP, prepare_wave, rms};
@@ -55,8 +55,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}: {} frames, {:.2} s of audio", out.display(), frames, frames as f64 / 25.0);
 
     if let Some(path) = prompt_out {
-        let prompt = jeuvoice_omnivoice::prompt_file::ClonePrompt::new(ids, rms(&wav24.samples), String::new())
-            .map_err(std::io::Error::other)?;
+        let prompt =
+            jeuvoice_omnivoice::prompt_file::ClonePrompt::new(ids, rms(&wav24.samples), String::new()).map_err(std::io::Error::other)?;
         prompt.write(&path)?;
         println!("{}: {} frames", path.display(), prompt.frames());
     }

@@ -45,8 +45,7 @@ impl KeyStore for KeyringStore {
     }
 
     fn delete(&self) -> Result<(), KaggleError> {
-        let entry = keyring::Entry::new(SERVICE, ACCOUNT)
-            .map_err(|_| KaggleError::Keychain("The keychain is not available.".into()))?;
+        let entry = keyring::Entry::new(SERVICE, ACCOUNT).map_err(|_| KaggleError::Keychain("The keychain is not available.".into()))?;
         match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err(KaggleError::Keychain("The Kaggle key could not be removed.".into())),
@@ -59,15 +58,15 @@ impl KeyStore for KeyringStore {
     }
 
     fn save_profile(&self, name: &str, auth: &KaggleAuth) -> Result<(), KaggleError> {
-        let entry = keyring::Entry::new(PROFILES_SERVICE, name)
-            .map_err(|_| KaggleError::Keychain("The keychain is not available.".into()))?;
+        let entry =
+            keyring::Entry::new(PROFILES_SERVICE, name).map_err(|_| KaggleError::Keychain("The keychain is not available.".into()))?;
         let raw = serde_json::to_string(auth).map_err(|e| KaggleError::Keychain(format!("The credentials could not be saved: {e}")))?;
         entry.set_password(&raw).map_err(|_| KaggleError::Keychain("The Kaggle key could not be saved in the keychain.".into()))
     }
 
     fn delete_profile(&self, name: &str) -> Result<(), KaggleError> {
-        let entry = keyring::Entry::new(PROFILES_SERVICE, name)
-            .map_err(|_| KaggleError::Keychain("The keychain is not available.".into()))?;
+        let entry =
+            keyring::Entry::new(PROFILES_SERVICE, name).map_err(|_| KaggleError::Keychain("The keychain is not available.".into()))?;
         match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(_) => Err(KaggleError::Keychain("The Kaggle key could not be removed.".into())),
@@ -138,8 +137,7 @@ pub fn save_auth(auth: &KaggleAuth) -> Result<(), KaggleError> {
 /// Save under another service (tests use their own).
 #[allow(dead_code)]
 pub(crate) fn save_auth_to(service: &str, auth: &KaggleAuth) -> Result<(), KaggleError> {
-    let entry =
-        keyring::Entry::new(service, ACCOUNT).map_err(|_| KaggleError::Keychain("The keychain is not available.".into()))?;
+    let entry = keyring::Entry::new(service, ACCOUNT).map_err(|_| KaggleError::Keychain("The keychain is not available.".into()))?;
     let raw = serde_json::to_string(auth).map_err(|e| KaggleError::Keychain(format!("The credentials could not be saved: {e}")))?;
     entry.set_password(&raw).map_err(|_| KaggleError::Keychain("The Kaggle key could not be saved in the keychain.".into()))
 }
@@ -149,9 +147,8 @@ pub(crate) fn save_auth_to(service: &str, auth: &KaggleAuth) -> Result<(), Kaggl
 pub fn import_kaggle_json(path: &Path) -> Result<KaggleAuth, KaggleError> {
     let raw = std::fs::read_to_string(path)
         .map_err(|e| KaggleError::Io(format!("The Kaggle key file {} could not be read: {e}", path.display())))?;
-    serde_json::from_str::<KaggleAuth>(&raw).map_err(|_| {
-        KaggleError::Io(format!("The file {} is not a Kaggle key: it needs \"username\" and \"key\".", path.display()))
-    })
+    serde_json::from_str::<KaggleAuth>(&raw)
+        .map_err(|_| KaggleError::Io(format!("The file {} is not a Kaggle key: it needs \"username\" and \"key\".", path.display())))
 }
 
 #[cfg(test)]
@@ -160,7 +157,11 @@ mod tests {
 
     /// A service name nobody else uses (the keychain is shared).
     fn temp_service() -> String {
-        format!("JeuVoice-Kaggle-Test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0))
+        format!(
+            "JeuVoice-Kaggle-Test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)
+        )
     }
 
     fn scrub(service: &str) {
@@ -198,10 +199,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("kaggle.json");
         std::fs::write(&path, r#"{"username":"someone","key":"abc123"}"#).unwrap();
-        assert_eq!(
-            import_kaggle_json(&path).unwrap(),
-            KaggleAuth { username: "someone".into(), key: "abc123".into() }
-        );
+        assert_eq!(import_kaggle_json(&path).unwrap(), KaggleAuth { username: "someone".into(), key: "abc123".into() });
     }
 
     #[test]

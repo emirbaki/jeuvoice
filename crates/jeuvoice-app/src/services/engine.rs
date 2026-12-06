@@ -17,20 +17,16 @@ use crate::services::engine_api::{EngineApi, EngineError, Health, JobId, JobStat
 use crate::services::prep_jobs::{PrepJobs, WithPrep};
 
 /// What the voice engine is doing now.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub enum EngineState {
+    #[default]
     Off,
     Ready(Health),
     Failed(String),
 }
 
-impl Default for EngineState {
-    fn default() -> Self {
-        Self::Off
-    }
-}
-
 /// The sentence for a build without the GPU kernels.
+#[cfg(any(test, not(feature = "cuda-kernels")))]
 pub fn no_voice_engine() -> &'static str {
     crate::i18n::tr!(
         "This build has no voice engine, so it cannot read text aloud. Install the release build.",
@@ -85,9 +81,7 @@ impl EngineApi for NoVoice {
 
 /// The app data folder, where the downloaded adapters go.
 fn app_data_dir() -> PathBuf {
-    directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
-        .map(|d| d.data_dir().to_path_buf())
-        .unwrap_or_else(std::env::temp_dir)
+    directories::ProjectDirs::from("com", "Jeu", "JeuVoice").map(|d| d.data_dir().to_path_buf()).unwrap_or_else(std::env::temp_dir)
 }
 
 /// The voice engine of this process, made on the first call that needs it.

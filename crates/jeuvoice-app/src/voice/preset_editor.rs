@@ -11,9 +11,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::services::engine_api::{EngineApi, JobState, Preset as WirePreset, RenderRequest};
 use jeuvoice_core::audio;
 use jeuvoice_core::preset::{ModelRef, Preset, PresetKind, list_presets};
-use crate::services::engine_api::{EngineApi, JobState, Preset as WirePreset, RenderRequest};
 use jeuvoice_whisper::{TranscribeOptions, Transcriber};
 
 use crate::services::clone_prompt::PromptMaker;
@@ -131,7 +131,8 @@ impl PresetEditor {
         };
         let secs = audio.samples.len() as f64 / f64::from(audio.rate.max(1));
         if !(3.0..=10.0).contains(&secs) {
-            self.clip_error = Some(crate::i18n::tr!("Use a clip between 3 and 10 seconds.", "3 ile 10 saniye arasında bir klip kullanın.").into());
+            self.clip_error =
+                Some(crate::i18n::tr!("Use a clip between 3 and 10 seconds.", "3 ile 10 saniye arasında bir klip kullanın.").into());
             return;
         }
         let opts = TranscribeOptions { language: language.into(), use_gpu: false };
@@ -231,15 +232,20 @@ impl PresetEditor {
                 && stem.as_bytes()[3].is_ascii_digit()
                 && stem.as_bytes()[3] != b'0');
         if bad_char || bad_end || reserved {
-            return Some(crate::i18n::tr!(
-                r#"Use letters, digits and spaces in the name. Do not use < > : " / \ | ? * and do not end it with a dot."#,
-                r#"Adda harf, rakam ve boşluk kullanın. < > : " / \ | ? * kullanmayın ve adı nokta ile bitirmeyin."#
-            )
-            .into());
+            return Some(
+                crate::i18n::tr!(
+                    r#"Use letters, digits and spaces in the name. Do not use < > : " / \ | ? * and do not end it with a dot."#,
+                    r#"Adda harf, rakam ve boşluk kullanın. < > : " / \ | ? * kullanmayın ve adı nokta ile bitirmeyin."#
+                )
+                .into(),
+            );
         }
         let wanted = jeuvoice_core::preset::canonical_preset_name(trimmed).to_lowercase();
         if list_presets(presets_dir).iter().any(|p| p.name.to_lowercase() == wanted) {
-            return Some(crate::i18n::trf!("A voice named {trimmed} exists. Pick another name.", "{trimmed} adında bir ses var. Başka bir ad seçin."));
+            return Some(crate::i18n::trf!(
+                "A voice named {trimmed} exists. Pick another name.",
+                "{trimmed} adında bir ses var. Başka bir ad seçin."
+            ));
         }
         None
     }
@@ -270,11 +276,13 @@ impl PresetEditor {
                 t.read_errors += 1;
                 if t.read_errors >= MAX_READ_ERRORS {
                     t.done = true;
-                    self.status = Some(crate::i18n::tr!(
-                        "The voice engine stopped answering. Restart it in Settings.",
-                        "Ses motoru cevap vermiyor. Ayarlar'dan yeniden başlatın."
-                    )
-                    .into());
+                    self.status = Some(
+                        crate::i18n::tr!(
+                            "The voice engine stopped answering. Restart it in Settings.",
+                            "Ses motoru cevap vermiyor. Ayarlar'dan yeniden başlatın."
+                        )
+                        .into(),
+                    );
                 }
                 continue;
             };
@@ -286,7 +294,9 @@ impl PresetEditor {
                 }
                 JobState::Failed => {
                     t.done = true;
-                    self.status = Some(status.error.unwrap_or_else(|| crate::i18n::tr!("The try failed. Try again.", "Deneme başarısız oldu. Tekrar deneyin.").into()));
+                    self.status = Some(status.error.unwrap_or_else(|| {
+                        crate::i18n::tr!("The try failed. Try again.", "Deneme başarısız oldu. Tekrar deneyin.").into()
+                    }));
                 }
                 _ => {}
             }
@@ -302,7 +312,9 @@ impl PresetEditor {
         let seed = self.picked.and_then(|i| self.tries.get(i)).map(|t| t.seed).unwrap_or(self.base_seed);
         let (ref_audio, ref_wav) = match self.kind {
             PresetKind::Clone => {
-                let Some(clip) = self.clip.clone() else { return Err(crate::i18n::tr!("Drop a voice clip first.", "Önce bir ses klibi bırakın.").into()) };
+                let Some(clip) = self.clip.clone() else {
+                    return Err(crate::i18n::tr!("Drop a voice clip first.", "Önce bir ses klibi bırakın.").into());
+                };
                 if self.clip_text.trim().is_empty() {
                     return Err(crate::i18n::tr!("Check the clip text first.", "Önce klip metnini denetleyin.").into());
                 }
@@ -375,8 +387,8 @@ mod tests {
     use jeuvoice_core::preset::AdapterRef;
     use std::sync::Mutex;
 
-    use jeuvoice_core::transcript::Word;
     use crate::services::engine_api::{FakeEngineApi, JobId, JobStatus};
+    use jeuvoice_core::transcript::Word;
     use jeuvoice_whisper::FakeTranscriber;
 
     fn wav(dir: &Path, name: &str, secs: u64) -> PathBuf {
@@ -402,10 +414,13 @@ mod tests {
         }
     }
 
+    /// One recorded render: seed, clip path and prompt path.
+    type SeenRender = (u64, Option<String>, Option<String>);
+
     /// Records the seeds, clip paths and prompt paths of the renders it sees.
     struct Spy {
         inner: FakeEngineApi,
-        seen: Mutex<Vec<(u64, Option<String>, Option<String>)>>,
+        seen: Mutex<Vec<SeenRender>>,
     }
 
     impl EngineApi for Spy {
@@ -611,10 +626,13 @@ mod tests {
         assert!(PresetEditor::name_problem("Ece", &presets).is_none());
     }
 
+    /// One recorded load: model, adapter, strength and device.
+    type SeenLoad = (String, Option<String>, f32, String);
+
     /// Records the load calls.
     struct LoadSpy {
         inner: FakeEngineApi,
-        loads: Mutex<Vec<(String, Option<String>, f32, String)>>,
+        loads: Mutex<Vec<SeenLoad>>,
     }
 
     impl EngineApi for LoadSpy {

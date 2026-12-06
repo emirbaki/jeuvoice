@@ -140,7 +140,7 @@ impl GgmlModel {
         let n_mel = r.len(1 << 12)?;
         let n_fft = r.len(1 << 16)?;
         let raw = r.bytes(n_mel * n_fft * 4)?;
-        let filters = raw.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().expect("4 bytes"))).collect();
+        let filters = raw.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
 
         r.what = "vocab";
         let n_vocab = r.len(1 << 20)?;
@@ -191,10 +191,14 @@ impl GgmlModel {
 
     /// Checks that the GPU encoder can run this model: the large-v3-turbo encoder shapes
     /// (128 mel bands with 201 filter bins, 1500 positions, heads of 64, at least one layer).
-    pub fn check_gpu_encoder(&self) -> Result<(), WhisperError> {        let h = &self.hparams;
+    pub fn check_gpu_encoder(&self) -> Result<(), WhisperError> {
+        let h = &self.hparams;
         let fail = |what: String| Err(bad(format!("the GPU path supports Whisper large-v3 models only: {what}")));
         if h.n_mels != 128 || self.mel_filters.0 != 128 || self.mel_filters.1 != 201 {
-            return fail(format!("{} mel bands with {}x{} filters, not 128 with 128x201", h.n_mels, self.mel_filters.0, self.mel_filters.1));
+            return fail(format!(
+                "{} mel bands with {}x{} filters, not 128 with 128x201",
+                h.n_mels, self.mel_filters.0, self.mel_filters.1
+            ));
         }
         if h.n_audio_ctx != 1500 {
             return fail(format!("{} audio positions, not 1500", h.n_audio_ctx));
@@ -241,8 +245,8 @@ impl GgmlModel {
     pub fn read_f32(&self, t: &GgmlTensor) -> Result<Vec<f32>, WhisperError> {
         let b = self.raw(t)?;
         Ok(match t.dtype {
-            GgmlType::F32 => b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().expect("4 bytes"))).collect(),
-            GgmlType::F16 => b.chunks_exact(2).map(|c| f16::from_le_bytes(c.try_into().expect("2 bytes")).to_f32()).collect(),
+            GgmlType::F32 => b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect(),
+            GgmlType::F16 => b.as_chunks::<2>().0.iter().map(|c| f16::from_le_bytes(*c).to_f32()).collect(),
         })
     }
 
@@ -250,8 +254,8 @@ impl GgmlModel {
     pub fn read_f16(&self, t: &GgmlTensor) -> Result<Vec<f16>, WhisperError> {
         let b = self.raw(t)?;
         Ok(match t.dtype {
-            GgmlType::F16 => b.chunks_exact(2).map(|c| f16::from_le_bytes(c.try_into().expect("2 bytes"))).collect(),
-            GgmlType::F32 => b.chunks_exact(4).map(|c| f16::from_f32(f32::from_le_bytes(c.try_into().expect("4 bytes")))).collect(),
+            GgmlType::F16 => b.as_chunks::<2>().0.iter().map(|c| f16::from_le_bytes(*c)).collect(),
+            GgmlType::F32 => b.as_chunks::<4>().0.iter().map(|c| f16::from_f32(f32::from_le_bytes(*c))).collect(),
         })
     }
 }

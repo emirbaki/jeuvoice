@@ -1,0 +1,5 @@
+# The code was written with long lines (wide match arms, long calls on one line).
+# 140 with the "Max" small-item heuristics is the setting that reflows the fewest
+# lines of the existing tree; anything narrower breaks far more calls apart.
+max_width = 140
+use_small_heuristics = "Max"

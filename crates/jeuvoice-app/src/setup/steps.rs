@@ -46,20 +46,36 @@ where
     let paths = &req.paths;
     let _ = std::fs::create_dir_all(&paths.data);
 
-    on_progress(SetupState::Running { step: SetupStep::CheckDisk, progress: 0.05, detail: crate::i18n::tr!("Checking free space…", "Boş alan denetleniyor…").into() });
+    on_progress(SetupState::Running {
+        step: SetupStep::CheckDisk,
+        progress: 0.05,
+        detail: crate::i18n::tr!("Checking free space…", "Boş alan denetleniyor…").into(),
+    });
     check_disk(paths)?;
 
-    on_progress(SetupState::Running { step: SetupStep::CheckGpu, progress: 0.1, detail: crate::i18n::tr!("Checking the graphics card…", "Ekran kartı denetleniyor…").into() });
+    on_progress(SetupState::Running {
+        step: SetupStep::CheckGpu,
+        progress: 0.1,
+        detail: crate::i18n::tr!("Checking the graphics card…", "Ekran kartı denetleniyor…").into(),
+    });
     check_gpu(runner)?;
 
     download_models(req, on_progress)?;
 
     // The marker says this version checked this machine. A repair removes it.
     let marker = paths.setup_marker();
-    std::fs::create_dir_all(&paths.data)
-        .map_err(|e| crate::i18n::trf!("The check could not be finished: {e}. Close other programs and click Try again.", "Denetim tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
-    std::fs::write(&marker, crate::setup::state::setup_marker())
-        .map_err(|e| crate::i18n::trf!("The check could not be finished: {e}. Close other programs and click Try again.", "Denetim tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."))?;
+    std::fs::create_dir_all(&paths.data).map_err(|e| {
+        crate::i18n::trf!(
+            "The check could not be finished: {e}. Close other programs and click Try again.",
+            "Denetim tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."
+        )
+    })?;
+    std::fs::write(&marker, crate::setup::state::setup_marker()).map_err(|e| {
+        crate::i18n::trf!(
+            "The check could not be finished: {e}. Close other programs and click Try again.",
+            "Denetim tamamlanamadı: {e}. Diğer programları kapatıp Tekrar dene'ye tıklayın."
+        )
+    })?;
     Ok(())
 }
 
@@ -129,17 +145,17 @@ fn disk_message(data: &Path) -> String {
         .find(|p| p.exists())
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| crate::i18n::tr!("this drive", "bu sürücü").into());
-    crate::i18n::trf!("JeuVoice needs 8 GB of free space on {drive}. Free some space and click Try again.", "JeuVoice için {drive} üzerinde 8 GB boş alan gerekli. Yer açıp Tekrar dene'ye tıklayın.")
+    crate::i18n::trf!(
+        "JeuVoice needs 8 GB of free space on {drive}. Free some space and click Try again.",
+        "JeuVoice için {drive} üzerinde 8 GB boş alan gerekli. Yer açıp Tekrar dene'ye tıklayın."
+    )
 }
 
 /// No NVIDIA card is not a failure: Transcribe runs on the CPU, and Settings shows the
 /// voice state in plain words. The voice needs a card, so the check only warns.
 fn check_gpu(runner: &dyn CommandRunner) -> Result<(), String> {
     if cfg!(windows) {
-        let args = vec![
-            "--query-gpu=name,memory.total,driver_version".into(),
-            "--format=csv".into(),
-        ];
+        let args = vec!["--query-gpu=name,memory.total,driver_version".into(), "--format=csv".into()];
         let _ = runner.run("nvidia-smi", &args, &[]);
     }
     Ok(())
@@ -256,11 +272,7 @@ mod tests {
         };
         let started = std::time::Instant::now();
         let wave = voice.render(&part, &mut |_, _| {}, None).expect("the part renders");
-        eprintln!(
-            "render: {:.2} s, {:.2} s of audio",
-            started.elapsed().as_secs_f64(),
-            wave.len() as f64 / 24_000.0
-        );
+        eprintln!("render: {:.2} s, {:.2} s of audio", started.elapsed().as_secs_f64(), wave.len() as f64 / 24_000.0);
         assert!(wave.len() > 4_800, "the part has sound");
     }
 

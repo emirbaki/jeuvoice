@@ -182,7 +182,8 @@ fn split_causal_probs_and_partial_chunks() {
     let (c, p) = case(heads, nq, nk, 448, 1.0, Some(&[2, nq, nk]));
     let p = p.unwrap();
     let po = ProbsOut { probs: &p, heads_mask: 0b11, slot0: 0 };
-    attention_decode_with(&c.gpu, &c.arena, &c.q, &c.k, &c.v, &c.out, heads, true, Some(po), Some(&c.scratch), DecodeAttnKind::Split).unwrap();
+    attention_decode_with(&c.gpu, &c.arena, &c.q, &c.k, &c.v, &c.out, heads, true, Some(po), Some(&c.scratch), DecodeAttnKind::Split)
+        .unwrap();
     let got_p = c.arena.download::<f32>(&c.gpu, &p).unwrap();
     let got: Vec<f32> = c.arena.download::<f16>(&c.gpu, &c.out).unwrap().iter().map(|x| x.to_f32()).collect();
     let (want, want_p) = cpu(&c.hq, &c.hk, &c.hv, heads, nq, nk, true);

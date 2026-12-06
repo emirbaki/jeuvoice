@@ -59,9 +59,7 @@ fn real_batch_with_one_bad_file() {
                     let a = audio::decode(&path).map_err(|e| e.to_string())?;
                     let audio_secs = a.samples.len() as f64 / a.rate as f64;
                     let opts = TranscribeOptions { language: "tr".into(), use_gpu: true };
-                    let t = w
-                        .transcribe(&audio::to_whisper(&a), &opts, progress)
-                        .map_err(|e| e.to_string())?;
+                    let t = w.transcribe(&audio::to_whisper(&a), &opts, progress).map_err(|e| e.to_string())?;
                     let wall = started.elapsed().as_secs_f64();
                     timings.lock().unwrap().insert(path, (audio_secs, wall));
                     Ok(t)
@@ -110,10 +108,7 @@ fn real_batch_with_one_bad_file() {
                 failed += 1;
                 eprintln!("FAILED {} | {e}", path.file_name().unwrap().to_string_lossy());
                 assert_eq!(path, &bad);
-                assert_eq!(
-                    e,
-                    "JeuVoice cannot read this file type: bozuk.mp4. Try a supported audio or video file and drop it again."
-                );
+                assert_eq!(e, "JeuVoice cannot read this file type: bozuk.mp4. Try a supported audio or video file and drop it again.");
             }
             other => panic!("unexpected state for {}: {other:?}", path.display()),
         }

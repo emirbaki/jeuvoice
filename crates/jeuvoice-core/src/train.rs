@@ -11,13 +11,7 @@ use serde::{Deserialize, Serialize};
 pub enum SourceKind {
     LocalFiles { paths: Vec<String> },
     LocalFolder { dir: String },
-    HfDataset {
-        repo: String,
-        config: Option<String>,
-        split: String,
-        audio_col: String,
-        text_col: Option<String>,
-    },
+    HfDataset { repo: String, config: Option<String>, split: String, audio_col: String, text_col: Option<String> },
 }
 
 /// One training source. `weight` is the `*N` repeat of the data prep.

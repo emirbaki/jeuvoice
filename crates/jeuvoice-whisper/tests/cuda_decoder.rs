@@ -27,7 +27,8 @@ struct Reference {
 }
 
 fn reference(clip: &str) -> Reference {
-    let p: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", "..", "target", "reference", "whisper", &format!("{clip}.decoder.safetensors")].iter().collect();
+    let p: PathBuf =
+        [env!("CARGO_MANIFEST_DIR"), "..", "..", "target", "reference", "whisper", &format!("{clip}.decoder.safetensors")].iter().collect();
     let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}. Make it with tools/reference/README.md", p.display()));
     let st = SafeTensors::deserialize(&bytes).unwrap();
     let f = |k: &str| {
@@ -236,7 +237,12 @@ fn whole_model_smoke_on_one_clip() {
     let ours: Vec<u32> = t.segments.iter().flat_map(|s| s.tokens.iter().map(|t| t.id)).collect();
     let p: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", "..", "target", "reference", "whisper", "ses_001_0007.rs.json"].iter().collect();
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap();
-    let theirs: Vec<u32> = v["segments"].as_array().unwrap().iter().flat_map(|s| s["tokens"].as_array().unwrap().iter().map(|t| t["id"].as_u64().unwrap() as u32)).collect::<Vec<_>>();
+    let theirs: Vec<u32> = v["segments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["tokens"].as_array().unwrap().iter().map(|t| t["id"].as_u64().unwrap() as u32))
+        .collect::<Vec<_>>();
     let same = ours.iter().zip(&theirs).filter(|(a, b)| a == b).count();
     eprintln!("tokens: ours {}, whisper-rs {}, same position and id {same}", ours.len(), theirs.len());
     let text: String = t.segments.iter().map(|s| String::from_utf8_lossy(&s.text).into_owned()).collect();

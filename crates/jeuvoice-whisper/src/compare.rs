@@ -37,8 +37,8 @@ pub fn align(reference: &[String], hypothesis: &[String]) -> Vec<Op> {
     for (i, row) in d.iter_mut().enumerate() {
         row[0] = i;
     }
-    for j in 0..=m {
-        d[0][j] = j;
+    for (j, cell) in d[0].iter_mut().enumerate() {
+        *cell = j;
     }
     for i in 1..=n {
         for j in 1..=m {
@@ -90,7 +90,8 @@ pub struct Comparison {
 /// Compares `hypothesis` with `reference` after `normalize`. Words that normalize to
 /// nothing (only punctuation) are left out.
 pub fn compare_words(reference: &[Word], hypothesis: &[Word]) -> Comparison {
-    let keep = |ws: &[Word]| -> Vec<(String, f64)> { ws.iter().map(|w| (normalize(&w.text), w.start)).filter(|(t, _)| !t.is_empty()).collect() };
+    let keep =
+        |ws: &[Word]| -> Vec<(String, f64)> { ws.iter().map(|w| (normalize(&w.text), w.start)).filter(|(t, _)| !t.is_empty()).collect() };
     let (r, h) = (keep(reference), keep(hypothesis));
     let rt: Vec<String> = r.iter().map(|(t, _)| t.clone()).collect();
     let ht: Vec<String> = h.iter().map(|(t, _)| t.clone()).collect();

@@ -2,9 +2,7 @@
 
 use std::fs;
 
-use jeuvoice_core::preset::{
-    AdapterRef, ModelRef, Preset, PresetKind, default_preset, install_default_presets, list_presets, save_preset,
-};
+use jeuvoice_core::preset::{AdapterRef, ModelRef, Preset, PresetKind, default_preset, install_default_presets, list_presets, save_preset};
 
 fn clone_preset() -> Preset {
     Preset {
@@ -59,13 +57,7 @@ fn default_preset_matches_the_chosen_sound() {
     let p = default_preset();
     assert_eq!(p.name, "Sami");
     assert_eq!(p.kind, PresetKind::Clone);
-    assert_eq!(
-        p.model.adapter,
-        AdapterRef::HfRepo {
-            repo: jeuvoice_core::preset::BURST1_ADAPTER_REPO.into(),
-            subfolder: String::new()
-        }
-    );
+    assert_eq!(p.model.adapter, AdapterRef::HfRepo { repo: jeuvoice_core::preset::BURST1_ADAPTER_REPO.into(), subfolder: String::new() });
     assert_eq!(jeuvoice_core::preset::BURST1_ADAPTER_REPO, "emirbakid/jeuvoice-omnivoice-tr3-burst1");
     assert_eq!(p.adapter_scale, Some(1.0), "the combined adapter renders as trained");
     assert_eq!(p.adapter_strength(), 1.0);
@@ -101,13 +93,7 @@ fn an_old_preset_reads_the_adapter_at_full_strength() {
 fn the_shipped_sami_preset_names_the_combined_adapter() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets/Sami/preset.json");
     let p: Preset = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-    assert_eq!(
-        p.model.adapter,
-        AdapterRef::HfRepo {
-            repo: jeuvoice_core::preset::BURST1_ADAPTER_REPO.into(),
-            subfolder: String::new()
-        }
-    );
+    assert_eq!(p.model.adapter, AdapterRef::HfRepo { repo: jeuvoice_core::preset::BURST1_ADAPTER_REPO.into(), subfolder: String::new() });
     assert_eq!(p.adapter_scale, Some(1.0));
     assert_eq!(p.adapter_strength(), 1.0);
     assert_eq!(p.name, default_preset().name);
@@ -118,10 +104,7 @@ fn the_shipped_sami_preset_names_the_combined_adapter() {
 fn the_shipped_tr3_preset_stays_selectable_at_1_15() {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/presets/tr3/preset.json");
     let p: Preset = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-    assert_eq!(
-        p.model.adapter,
-        AdapterRef::HfRepo { repo: "emirbakid/jeuvoice-omnivoice-tr3".into(), subfolder: String::new() }
-    );
+    assert_eq!(p.model.adapter, AdapterRef::HfRepo { repo: "emirbakid/jeuvoice-omnivoice-tr3".into(), subfolder: String::new() });
     assert_eq!(p.adapter_scale, Some(1.15));
     assert_eq!(p.adapter_strength(), 1.15);
     assert_eq!(p.name, "tr3");

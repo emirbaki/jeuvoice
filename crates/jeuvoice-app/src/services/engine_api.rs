@@ -243,9 +243,7 @@ pub trait EngineApi: Send + Sync {
     /// transcribes it as it does a retake. An engine without the inpaint path says so in plain
     /// words, and the app falls back to the paragraph retake.
     fn inpaint(&self, _req: &RenderRequest, _spec: &InpaintSpec) -> Result<JobId, EngineError> {
-        Err(EngineError::Failed(
-            crate::i18n::tr!("This engine cannot redo one word.", "Bu motor tek sözcüğü yeniden üretemez.").into(),
-        ))
+        Err(EngineError::Failed(crate::i18n::tr!("This engine cannot redo one word.", "Bu motor tek sözcüğü yeniden üretemez.").into()))
     }
     fn job(&self, id: &JobId) -> Result<JobStatus, EngineError>;
     /// Stop a job. No tab has a cancel button yet, so only the tests call it.
@@ -331,8 +329,7 @@ impl EngineApi for FakeEngineApi {
     }
 
     fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError> {
-        let paragraphs: Vec<&str> =
-            req.script.split("\n\n").map(str::trim).filter(|p| !p.is_empty()).collect();
+        let paragraphs: Vec<&str> = req.script.split("\n\n").map(str::trim).filter(|p| !p.is_empty()).collect();
         let wanted = req.paragraphs.clone();
         let mut parts = Vec::new();
         let mut index = 0;
@@ -417,14 +414,7 @@ impl EngineApi for FakeEngineApi {
                 Ok(r) => {
                     let spec = r.spec();
                     let secs = r.duration() as f32 / spec.sample_rate as f32;
-                    PrepClip {
-                        id: id.clone(),
-                        audio: audio.clone(),
-                        duration_s: secs,
-                        band_khz: 18.0,
-                        text: String::new(),
-                        excluded: None,
-                    }
+                    PrepClip { id: id.clone(), audio: audio.clone(), duration_s: secs, band_khz: 18.0, text: String::new(), excluded: None }
                 }
                 Err(_) => PrepClip {
                     id: id.clone(),
@@ -497,12 +487,7 @@ fn write_tone(path: &std::path::Path, secs: f32) -> std::io::Result<()> {
 
 #[cfg(test)]
 fn write_wav(path: &std::path::Path, samples: &[f32]) -> std::io::Result<()> {
-    let spec = hound::WavSpec {
-        channels: 1,
-        sample_rate: 24_000,
-        bits_per_sample: 16,
-        sample_format: hound::SampleFormat::Int,
-    };
+    let spec = hound::WavSpec { channels: 1, sample_rate: 24_000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
     let mut w = hound::WavWriter::create(path, spec).map_err(std::io::Error::other)?;
     for s in samples {
         w.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).map_err(std::io::Error::other)?;

@@ -91,7 +91,13 @@ mod tests {
 
     #[test]
     fn missing_after_the_last_heard_word_marks_the_end() {
-        let diff = [Same { script: 0, heard: 0 }, Same { script: 1, heard: 1 }, Same { script: 2, heard: 2 }, Missing { script: 3 }, Missing { script: 4 }];
+        let diff = [
+            Same { script: 0, heard: 0 },
+            Same { script: 1, heard: 1 },
+            Same { script: 2, heard: 2 },
+            Missing { script: 3 },
+            Missing { script: 4 },
+        ];
         assert_eq!(target(&diff, 3, 3), Some(3));
         assert_eq!(target(&diff, 4, 3), Some(3));
         assert_eq!(seek_time(&diff, 3, &words()), Some(1.7));

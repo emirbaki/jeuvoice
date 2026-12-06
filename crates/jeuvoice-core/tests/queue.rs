@@ -1,13 +1,11 @@
-use jeuvoice_core::queue::{spawn_worker, ItemState, Job, Queue, Update};
+use jeuvoice_core::queue::{ItemState, Job, Queue, Update, spawn_worker};
 use jeuvoice_core::transcript::Transcript;
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 fn recv(updates: &Receiver<(usize, Update)>) -> (usize, Update) {
-    updates
-        .recv_timeout(Duration::from_secs(5))
-        .expect("no update arrived in time")
+    updates.recv_timeout(Duration::from_secs(5)).expect("no update arrived in time")
 }
 
 fn paths(names: &[&str]) -> Vec<PathBuf> {
@@ -41,10 +39,7 @@ fn items_run_in_order_and_a_failure_does_not_stop_the_batch() {
     }
     assert_eq!(finished, vec![0, 1, 2]);
     assert_eq!(q.items[0].1, ItemState::Done(Transcript::default()));
-    assert_eq!(
-        q.items[1].1,
-        ItemState::Failed("The file b.mp4 has no sound track.".to_string())
-    );
+    assert_eq!(q.items[1].1, ItemState::Failed("The file b.mp4 has no sound track.".to_string()));
     assert_eq!(q.items[2].1, ItemState::Done(Transcript::default()));
     assert_eq!(q.next_waiting(), None);
     drop(job_tx);
@@ -97,16 +92,8 @@ fn a_panicking_job_fails_and_the_worker_continues() {
     let (up_tx, up_rx) = channel();
     let worker = spawn_worker(job_rx, up_tx, || {});
     job_tx.send((0, Box::new(|_| panic!("boom")))).unwrap();
-    job_tx
-        .send((1, Box::new(|_| Ok(Transcript::default()))))
-        .unwrap();
-    assert_eq!(
-        recv(&up_rx),
-        (
-            0,
-            Update::Failed("Transcription stopped because of an internal error.".to_string())
-        )
-    );
+    job_tx.send((1, Box::new(|_| Ok(Transcript::default())))).unwrap();
+    assert_eq!(recv(&up_rx), (0, Update::Failed("Transcription stopped because of an internal error.".to_string())));
     assert_eq!(recv(&up_rx), (1, Update::Done(Transcript::default())));
     drop(job_tx);
     worker.join().unwrap();

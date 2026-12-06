@@ -2,11 +2,7 @@ use jeuvoice_whisper::tokens_to_words;
 
 #[test]
 fn tokens_join_into_words() {
-    let tokens = vec![
-        (" Mer".to_string(), 0.0, 0.2, 0.9),
-        ("haba".to_string(), 0.2, 0.5, 0.8),
-        (" dünya".to_string(), 0.6, 1.0, 0.95),
-    ];
+    let tokens = vec![(" Mer".to_string(), 0.0, 0.2, 0.9), ("haba".to_string(), 0.2, 0.5, 0.8), (" dünya".to_string(), 0.6, 1.0, 0.95)];
     let words = tokens_to_words(&tokens);
     assert_eq!(words.len(), 2);
     assert_eq!(words[0].text, "Merhaba");
@@ -21,11 +17,7 @@ fn tokens_join_into_words() {
 
 #[test]
 fn zero_length_words_get_a_positive_length() {
-    let tokens = vec![
-        (" O".to_string(), 4.6, 4.6, 0.9),
-        (" bilgisayar".to_string(), 4.61, 5.2, 0.9),
-        (" daha".to_string(), 7.7, 7.7, 0.9),
-    ];
+    let tokens = vec![(" O".to_string(), 4.6, 4.6, 0.9), (" bilgisayar".to_string(), 4.61, 5.2, 0.9), (" daha".to_string(), 7.7, 7.7, 0.9)];
     let words = tokens_to_words(&tokens);
     for w in &words {
         assert!(w.end > w.start, "{w:?}");

@@ -19,12 +19,7 @@ fn the_decoder_weights_load_and_match_the_file() {
     let gpu = Gpu::open(0).unwrap();
     let dir = model();
     let w = AudioWeights::load(&gpu, &dir).unwrap();
-    eprintln!(
-        "decoder: {} tensors, {:.1} MB, loaded in {:.2} s",
-        w.tensors_len(),
-        w.weight_bytes as f64 / 1e6,
-        w.load_seconds
-    );
+    eprintln!("decoder: {} tensors, {:.1} MB, loaded in {:.2} s", w.tensors_len(), w.weight_bytes as f64 / 1e6, w.load_seconds);
     assert_eq!(w.tensors_len(), 144, "the decoder tensor count changed");
     assert!(w.weight_bytes < 100_000_000, "the decoder took {} bytes", w.weight_bytes);
 

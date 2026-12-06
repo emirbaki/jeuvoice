@@ -61,7 +61,18 @@ fn cpu_attention(q: &[f32], k: &[f32], v: &[f32], b: usize, hq: usize, h_kv: usi
 }
 
 /// Runs the attention and gives (result, f64 reference of the f16-rounded inputs).
-fn run(gpu: &Gpu, q: &[f32], k: &[f32], v: &[f32], b: usize, hq: usize, h_kv: usize, t: usize, d: usize, valid: Option<&[i32]>) -> (Vec<f32>, Vec<f32>) {
+fn run(
+    gpu: &Gpu,
+    q: &[f32],
+    k: &[f32],
+    v: &[f32],
+    b: usize,
+    hq: usize,
+    h_kv: usize,
+    t: usize,
+    d: usize,
+    valid: Option<&[i32]>,
+) -> (Vec<f32>, Vec<f32>) {
     let blas = Blas::load(gpu).unwrap();
     let mut plan = ArenaPlan::new();
     let tq = plan.add(DType::F16, &[b, hq, t, d]);

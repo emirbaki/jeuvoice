@@ -65,11 +65,10 @@ pub(crate) fn harmonize_suffix(stem: &str, suffix: &str) -> String {
     if !stem_ends_vowel && s.len() >= 2 && starts_with(&s, "ysnm") {
         let c0 = s[0];
         let c1 = s[1];
-        if c0 == 'y' && VOWELS.contains(c1) {
-            s.remove(0);
-        } else if c0 == 's' && "ıiuü".contains(c1) {
-            s.remove(0);
-        } else if c0 == 'n' && "ıiuü".contains(c1) && s.get(2) == Some(&'n') {
+        if (c0 == 'y' && VOWELS.contains(c1))
+            || (c0 == 's' && "ıiuü".contains(c1))
+            || (c0 == 'n' && "ıiuü".contains(c1) && s.get(2) == Some(&'n'))
+        {
             s.remove(0);
         } else if (c0 == 'm' || c0 == 'n') && !VOWELS.contains(c1) && !(s[0] == 'n' && c1 == 'c')
             || (c0 == 'm' || c0 == 'n') && "ıiuü".contains(c1) && s.get(2) == Some(&'z')
@@ -79,9 +78,7 @@ pub(crate) fn harmonize_suffix(stem: &str, suffix: &str) -> String {
     } else if !stem_ends_vowel && s.len() == 1 && (s[0] == 'm' || s[0] == 'n') {
         s.insert(0, 'ı');
     } else if stem_ends_vowel && s.first().is_some_and(|c| VOWELS.contains(*c)) {
-        let genitive = "ıiuü".contains(s[0])
-            && s.get(1) == Some(&'n')
-            && !s.get(2).is_some_and(|c| VOWELS.contains(*c));
+        let genitive = "ıiuü".contains(s[0]) && s.get(1) == Some(&'n') && !s.get(2).is_some_and(|c| VOWELS.contains(*c));
         if genitive {
             s.insert(0, 'n');
         } else {
@@ -91,9 +88,7 @@ pub(crate) fn harmonize_suffix(stem: &str, suffix: &str) -> String {
 
     // -ki after a locative never harmonizes and sets the harmony of what follows.
     let fixed_i: Vec<usize> = (2..s.len().saturating_sub(1))
-        .filter(|&i| {
-            s[i] == 'k' && "ıi".contains(s[i + 1]) && "dt".contains(s[i - 2]) && "ae".contains(s[i - 1])
-        })
+        .filter(|&i| s[i] == 'k' && "ıi".contains(s[i + 1]) && "dt".contains(s[i - 2]) && "ae".contains(s[i - 1]))
         .collect();
 
     let (mut back, mut rounded) = harmony_state(&stem_l);
@@ -163,12 +158,7 @@ pub(crate) fn attach_suffix(stem: &str, suffix: &str) -> String {
 
 /// Read a digit string one digit at a time: "054" -> "sıfır beş dört".
 pub(crate) fn digits_to_words(digits: &str) -> String {
-    digits
-        .chars()
-        .filter(|c| c.is_ascii_digit())
-        .map(|c| ONES[c as usize - '0' as usize])
-        .collect::<Vec<_>>()
-        .join(" ")
+    digits.chars().filter(|c| c.is_ascii_digit()).map(|c| ONES[c as usize - '0' as usize]).collect::<Vec<_>>().join(" ")
 }
 
 /// Read the part after the decimal comma: "05" -> "sıfır beş", "25" -> "yirmi beş".
@@ -269,12 +259,7 @@ pub(crate) fn read_number(s: &str, dot_word: &str) -> String {
         } else if dot_word == "virgül" && fp == "5" && int_of(ip) > 0 {
             format!("{} buçuk", number_to_words(int_of(ip)))
         } else {
-            format!(
-                "{} {} {}",
-                number_to_words(int_of(ip)),
-                dot_word,
-                read_decimal_fraction(&fp.replace('.', ""))
-            )
+            format!("{} {} {}", number_to_words(int_of(ip)), dot_word, read_decimal_fraction(&fp.replace('.', "")))
         }
     } else if s.len() <= 21 {
         number_to_words(s.parse().unwrap_or(0))

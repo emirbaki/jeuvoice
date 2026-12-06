@@ -33,13 +33,9 @@ struct FixtureWord {
 fn rust_matches_python_on_real_words() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/burst_fixture");
     let bytes = std::fs::read(dir.join("audio.i16")).expect("the fixture audio");
-    let manifest: Fixture =
-        serde_json::from_slice(&std::fs::read(dir.join("fixture.json")).expect("the fixture manifest"))
-            .expect("the fixture manifest reads");
-    let all: Vec<f32> = bytes
-        .chunks_exact(2)
-        .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0)
-        .collect();
+    let manifest: Fixture = serde_json::from_slice(&std::fs::read(dir.join("fixture.json")).expect("the fixture manifest"))
+        .expect("the fixture manifest reads");
+    let all: Vec<f32> = bytes.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
     let detector = BurstDetector::embedded();
     assert!((manifest.threshold - detector.threshold()).abs() < 1e-6);
 
@@ -49,13 +45,7 @@ fn rust_matches_python_on_real_words() {
         let samples = &all[take.offset..take.offset + take.samples];
         let features = detector.prepare(samples);
         for (i, w) in take.words.iter().enumerate() {
-            let word = WordScore {
-                text: w.text.clone(),
-                start: w.start,
-                end: w.end,
-                index: i,
-                total: take.words.len(),
-            };
+            let word = WordScore { text: w.text.clone(), start: w.start, end: w.end, index: i, total: take.words.len() };
             let p = detector.probability(&features, &word);
             let diff = (p - w.p).abs();
             worst = worst.max(diff);

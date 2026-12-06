@@ -7,12 +7,23 @@
 //! `scripts\cargo.cmd test` tests them with no GPU. Everything that calls `jeuvoice-gpu` sits
 //! behind the `cuda-kernels` feature.
 
+#[cfg(feature = "cuda-kernels")]
+pub mod audio_decode;
+#[cfg(feature = "cuda-kernels")]
+pub mod audio_encode;
+#[cfg(feature = "cuda-kernels")]
+pub mod audio_encode_weights;
 pub mod audio_prep;
+#[cfg(feature = "cuda-kernels")]
+pub mod audio_weights;
 pub mod chunk;
 pub mod compare;
 pub mod config;
 pub mod decode;
-pub mod duration;mod duration_table;
+pub mod duration;
+mod duration_table;
+#[cfg(feature = "cuda-kernels")]
+pub mod forward;
 pub mod index;
 pub mod inpaint;
 pub mod inputs;
@@ -21,27 +32,17 @@ pub mod join;
 mod lang;
 pub mod lora;
 pub mod parts;
+pub mod paths;
 pub mod pitch;
 pub mod prompt_file;
+#[cfg(feature = "cuda-kernels")]
+pub mod service;
 pub mod silence;
 pub mod text;
 pub mod token_file;
 pub mod trnorm;
 #[cfg(feature = "cuda-kernels")]
-pub mod audio_decode;
-#[cfg(feature = "cuda-kernels")]
-pub mod audio_encode;
-#[cfg(feature = "cuda-kernels")]
-pub mod audio_encode_weights;
-#[cfg(feature = "cuda-kernels")]
-pub mod audio_weights;
-#[cfg(feature = "cuda-kernels")]
-pub mod forward;
-#[cfg(feature = "cuda-kernels")]
-pub mod service;
-#[cfg(feature = "cuda-kernels")]
 pub mod weights;
-pub mod paths;
 
 use std::fmt;
 

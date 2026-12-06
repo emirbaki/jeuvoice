@@ -19,7 +19,7 @@ use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 use jeuvoice_omnivoice::decode::{Mode, Params};
 use jeuvoice_omnivoice::duration::{TrLength, estimate_frames};
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
-use jeuvoice_omnivoice::service::{write_wav, PartRequest, Voice, RATE};
+use jeuvoice_omnivoice::service::{PartRequest, RATE, Voice, write_wav};
 
 fn vectors() -> serde_json::Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/text_vectors.json");
@@ -201,11 +201,7 @@ fn the_long_script_renders_in_chunks_and_matches_the_engine() {
     let reference_json = out.join("chunk_long.json");
     let reference_wav = out.join("chunk_long.wav");
     if !reference_json.is_file() || !reference_wav.is_file() {
-        panic!(
-            "{} or {} is missing: run tools\\reference\\chunk_reference.py first",
-            reference_json.display(),
-            reference_wav.display()
-        );
+        panic!("{} or {} is missing: run tools\\reference\\chunk_reference.py first", reference_json.display(), reference_wav.display());
     }
     let reference: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&reference_json).expect("the reference json reads")).expect("the reference json parses");
@@ -260,14 +256,8 @@ fn the_long_script_renders_in_chunks_and_matches_the_engine() {
     let engine = stats(&reference_wave);
     let c = compare(&wave, &reference_wave);
     let mine = stats(&wave);
-    eprintln!(
-        "rust: {:.2} s, RMS {:.2} dBFS, crest {:.2}, render {render_s:.2} s",
-        mine.seconds, mine.rms_db, mine.crest
-    );
-    eprintln!(
-        "engine: {:.2} s, RMS {:.2} dBFS, crest {:.2}",
-        engine.seconds, engine.rms_db, engine.crest
-    );
+    eprintln!("rust: {:.2} s, RMS {:.2} dBFS, crest {:.2}, render {render_s:.2} s", mine.seconds, mine.rms_db, mine.crest);
+    eprintln!("engine: {:.2} s, RMS {:.2} dBFS, crest {:.2}", engine.seconds, engine.rms_db, engine.crest);
     eprintln!("A2: duration {:+.2} percent, RMS {:+.2} dB", c.duration_pct, c.rms_db);
     assert!(c.duration_pct.abs() <= 5.0, "the duration is within 5 percent: {:.2}", c.duration_pct);
     assert!(c.rms_db.abs() <= 1.0, "the RMS is within 1 dB: {:.2}", c.rms_db);

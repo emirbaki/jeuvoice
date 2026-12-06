@@ -65,7 +65,6 @@ fn run(gpu: &Gpu, dtype: DType, x: &[f32], g: &[f32], b: &[f32], rows: usize, d:
     run_kind(gpu, dtype, LayerNormKind::RegistersPairs, x, g, b, rows, d)
 }
 
-
 #[test]
 fn layernorm_shapes() {
     let gpu = Gpu::open(0).unwrap();
@@ -103,10 +102,7 @@ fn layernorm_kinds_agree() {
         let x = rnd(rows * d, 31, 3.0);
         let g: Vec<f32> = rnd(d, 32, 0.2).iter().map(|v| 1.0 + v).collect();
         let b = rnd(d, 33, 0.5);
-        for (dtype, tol) in [
-            (DType::F32, Tol { abs: 1e-5, rel: 1e-4 }),
-            (DType::F16, Tol { abs: 2e-3, rel: 1e-2 }),
-        ] {
+        for (dtype, tol) in [(DType::F32, Tol { abs: 1e-5, rel: 1e-4 }), (DType::F16, Tol { abs: 2e-3, rel: 1e-2 })] {
             for kind in [LayerNormKind::ThreePass, LayerNormKind::Registers, LayerNormKind::RegistersPairs] {
                 let (got, want) = run_kind(&gpu, dtype, kind, &x, &g, &b, rows, d);
                 assert_close(&format!("layernorm {dtype:?} {kind:?} {rows}x{d}"), &got, &want, tol);

@@ -43,9 +43,7 @@ pub(crate) fn upload_dataset(
 ) -> Result<DatasetRef, KaggleError> {
     let slug = crate::kernels::slugify(title);
     if title.trim().len() < 6 || slug.len() < 6 || slug.len() > 50 {
-        return Err(KaggleError::Refused(
-            "Give the dataset a longer title: its address needs 6 to 50 characters.".into(),
-        ));
+        return Err(KaggleError::Refused("Give the dataset a longer title: its address needs 6 to 50 characters.".into()));
     }
     if files.is_empty() {
         return Err(KaggleError::Refused("There is nothing to upload.".into()));
@@ -53,9 +51,7 @@ pub(crate) fn upload_dataset(
     let mut total = 0u64;
     let mut sizes = Vec::with_capacity(files.len());
     for f in files {
-        let size = std::fs::metadata(f)
-            .map_err(|e| KaggleError::Io(format!("The file {} could not be read: {e}", f.display())))?
-            .len();
+        let size = std::fs::metadata(f).map_err(|e| KaggleError::Io(format!("The file {} could not be read: {e}", f.display())))?.len();
         sizes.push(size);
         total += size;
     }
@@ -138,22 +134,21 @@ fn wait_dataset_ready(k: &Kaggle, owner_slug: &str, slug: &str) -> Result<(), Ka
     let start = std::time::Instant::now();
     let timeout = std::time::Duration::from_secs(10 * 60);
     loop {
-        match post_api(
+        if let Ok(v) = post_api(
             k,
             "datasets.DatasetApiService",
             "GetDatasetStatus",
             &serde_json::json!({"ownerSlug": owner_slug, "datasetSlug": slug}),
         ) {
-            Ok(v) => match v.get("status").and_then(|s| s.as_str()) {
+            match v.get("status").and_then(|s| s.as_str()) {
                 Some("READY") => return Ok(()),
                 Some("FAILED") | Some("DELETED") => {
                     return Err(KaggleError::Refused("Kaggle could not prepare the dataset. Try again.".into()));
                 }
                 _ => {}
-            },
-            // Transient trouble: the version may simply not exist yet.
-            Err(_) => {}
+            }
         }
+        // A failed call is usually a version that does not exist yet: look again.
         if start.elapsed() > timeout {
             return Err(KaggleError::Refused("Kaggle is still preparing the dataset. Wait a minute and start again.".into()));
         }
@@ -168,8 +163,7 @@ fn upload_blob(k: &Kaggle, path: &PathBuf, progress: &mut dyn FnMut(u64)) -> Res
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|n| !n.is_empty())
         .ok_or_else(|| KaggleError::Io(format!("The file {} has no name.", path.display())))?;
-    let meta = std::fs::metadata(path)
-        .map_err(|e| KaggleError::Io(format!("The file {} could not be read: {e}", path.display())))?;
+    let meta = std::fs::metadata(path).map_err(|e| KaggleError::Io(format!("The file {} could not be read: {e}", path.display())))?;
     let size = meta.len();
     let mtime = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0);
     let reply = post_api(
@@ -183,10 +177,17 @@ fn upload_blob(k: &Kaggle, path: &PathBuf, progress: &mut dyn FnMut(u64)) -> Res
             "lastModifiedEpochSeconds": mtime,
         }),
     )?;
-    let token = reply.get("token").and_then(|t| t.as_str()).filter(|t| !t.is_empty()).ok_or_else(|| KaggleError::Refused("Kaggle gave a bad answer.".into()))?;
-    let url = reply.get("createUrl").and_then(|u| u.as_str()).filter(|u| !u.is_empty()).ok_or_else(|| KaggleError::Refused("Kaggle gave a bad answer.".into()))?;
-    put_file(&url, path, size, progress)
-        .map_err(|e| KaggleError::Refused(format!("The upload of {name} failed: {e}. Try again.")))?;
+    let token = reply
+        .get("token")
+        .and_then(|t| t.as_str())
+        .filter(|t| !t.is_empty())
+        .ok_or_else(|| KaggleError::Refused("Kaggle gave a bad answer.".into()))?;
+    let url = reply
+        .get("createUrl")
+        .and_then(|u| u.as_str())
+        .filter(|u| !u.is_empty())
+        .ok_or_else(|| KaggleError::Refused("Kaggle gave a bad answer.".into()))?;
+    put_file(url, path, size, progress).map_err(|e| KaggleError::Refused(format!("The upload of {name} failed: {e}. Try again.")))?;
     Ok(token.into())
 }
 

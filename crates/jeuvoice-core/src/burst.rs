@@ -144,12 +144,9 @@ impl BurstDetector {
     /// A file that does not read is a log line, not a crash: v1 stays the default until the
     /// trained model and its feature port are both here.
     pub fn load_default() -> Self {
-        let path = std::env::var_os("JEUVOICE_BURST_MODEL_V2")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
-                    .map(|d| d.data_dir().join("models").join("burst_detector_mel_v2.json"))
-            });
+        let path = std::env::var_os("JEUVOICE_BURST_MODEL_V2").map(std::path::PathBuf::from).or_else(|| {
+            directories::ProjectDirs::from("com", "Jeu", "JeuVoice").map(|d| d.data_dir().join("models").join("burst_detector_mel_v2.json"))
+        });
         if let Some(path) = path
             && path.is_file()
         {
@@ -171,13 +168,9 @@ impl BurstDetector {
         }
         // The v2 schema may name more feature blocks. This build computes only the v1 blocks,
         // so it refuses to score with the wrong feature order until the port lands.
-        let extra: Vec<&str> =
-            m.blocks.iter().map(String::as_str).filter(|b| !V1_BLOCKS.contains(b)).collect();
+        let extra: Vec<&str> = m.blocks.iter().map(String::as_str).filter(|b| !V1_BLOCKS.contains(b)).collect();
         if !extra.is_empty() {
-            return Err(format!(
-                "the burst detector uses feature blocks this build does not compute yet: {}",
-                extra.join(", ")
-            ));
+            return Err(format!("the burst detector uses feature blocks this build does not compute yet: {}", extra.join(", ")));
         }
         if m.n_features != 129 {
             return Err(format!(
@@ -200,9 +193,7 @@ impl BurstDetector {
                 Some(Mlp { hidden: net.hidden, hidden_bias: net.hidden_bias, out: net.out, out_bias: net.out_bias })
             }
         };
-        let window = (0..m.n_fft)
-            .map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / m.n_fft as f64).cos())
-            .collect();
+        let window = (0..m.n_fft).map(|i| 0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / m.n_fft as f64).cos()).collect();
         let mel_bank = mel_filterbank(m.sample_rate, m.n_fft, m.n_mels, m.fmin, m.fmax);
         let mut planner = realfft::RealFftPlanner::<f64>::new();
         let fft = planner.plan_fft_forward(m.n_fft);
@@ -365,13 +356,8 @@ impl BurstDetector {
 
     /// Vowels of the word norm of `word_features.py`.
     fn syllables(&self, word: &str) -> usize {
-        let norm: String = word
-            .replace('I', "ı")
-            .replace('İ', "i")
-            .to_lowercase()
-            .chars()
-            .filter(|c| c.is_alphanumeric() || *c == '_')
-            .collect();
+        let norm: String =
+            word.replace('I', "ı").replace('İ', "i").to_lowercase().chars().filter(|c| c.is_alphanumeric() || *c == '_').collect();
         norm.chars().filter(|c| self.vowels.contains(c)).count()
     }
 
@@ -445,9 +431,7 @@ fn mel_filterbank(sample_rate: f64, n_fft: usize, n_mels: usize, fmin: f64, fmax
     let bins = n_fft / 2 + 1;
     let freqs: Vec<f64> = (0..bins).map(|k| k as f64 * sample_rate / n_fft as f64).collect();
     let (lo, hi) = (hz_to_mel(fmin), hz_to_mel(fmax));
-    let edges: Vec<f64> = (0..n_mels + 2)
-        .map(|i| mel_to_hz(lo + (hi - lo) * i as f64 / (n_mels + 1) as f64))
-        .collect();
+    let edges: Vec<f64> = (0..n_mels + 2).map(|i| mel_to_hz(lo + (hi - lo) * i as f64 / (n_mels + 1) as f64)).collect();
     let mut bank = Vec::with_capacity(n_mels);
     for band in 0..n_mels {
         let (lower, center, upper) = (edges[band], edges[band + 1], edges[band + 2]);

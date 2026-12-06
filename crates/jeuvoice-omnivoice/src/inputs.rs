@@ -37,17 +37,11 @@ pub fn check(ids: &[i32], mask: &[i32], rows: usize, t: usize, limits: Limits, v
             let at = r * t + p;
             let audio = mask[at];
             if audio != 0 && audio != 1 {
-                return Err(TtsError::Render(format!(
-                    "the audio mask at row {r}, position {p} is {audio}, not 0 or 1"
-                )));
+                return Err(TtsError::Render(format!("the audio mask at row {r}, position {p} is {audio}, not 0 or 1")));
             }
             for c in 0..limits.codebooks {
                 let id = ids[(r * limits.codebooks + c) * t + p];
-                let (limit, what) = if audio == 1 {
-                    (limits.audio_vocab, "audio")
-                } else {
-                    (limits.vocab, "text")
-                };
+                let (limit, what) = if audio == 1 { (limits.audio_vocab, "audio") } else { (limits.vocab, "text") };
                 if id < 0 || id as usize >= limit {
                     return Err(TtsError::Render(format!(
                         "the {what} id {id} at row {r}, position {p}, codebook {c} is outside 0..{limit}"
@@ -58,16 +52,11 @@ pub fn check(ids: &[i32], mask: &[i32], rows: usize, t: usize, limits: Limits, v
     }
     if let Some(lengths) = valid {
         if lengths.len() != rows {
-            return Err(TtsError::Render(format!(
-                "the valid lengths have {} values, not one per row ({rows})",
-                lengths.len()
-            )));
+            return Err(TtsError::Render(format!("the valid lengths have {} values, not one per row ({rows})", lengths.len())));
         }
         for (r, &len) in lengths.iter().enumerate() {
             if len < 0 || len as usize > t {
-                return Err(TtsError::Render(format!(
-                    "the valid length of row {r} is {len}, not in 0..={t}"
-                )));
+                return Err(TtsError::Render(format!("the valid length of row {r} is {len}, not in 0..={t}")));
             }
         }
     }

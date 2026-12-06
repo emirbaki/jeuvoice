@@ -28,12 +28,7 @@ pub trait KaggleClient: Send + Sync {
     fn push_kernel(&self, spec: &KernelSpec) -> Result<KernelRef, KaggleError>;
     fn kernel_status(&self, k: &KernelRef) -> Result<KernelStatus, KaggleError>;
     fn kernel_log_tail(&self, k: &KernelRef, lines: usize) -> Result<String, KaggleError>;
-    fn download_output(
-        &self,
-        k: &KernelRef,
-        dest: &Path,
-        progress: &mut dyn FnMut(u64, u64),
-    ) -> Result<Vec<PathBuf>, KaggleError>;
+    fn download_output(&self, k: &KernelRef, dest: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<Vec<PathBuf>, KaggleError>;
 }
 
 impl KaggleClient for jeuvoice_kaggle::Kaggle {
@@ -56,12 +51,7 @@ impl KaggleClient for jeuvoice_kaggle::Kaggle {
     fn kernel_log_tail(&self, k: &KernelRef, lines: usize) -> Result<String, KaggleError> {
         self.kernel_log_tail(k, lines)
     }
-    fn download_output(
-        &self,
-        k: &KernelRef,
-        dest: &Path,
-        progress: &mut dyn FnMut(u64, u64),
-    ) -> Result<Vec<PathBuf>, KaggleError> {
+    fn download_output(&self, k: &KernelRef, dest: &Path, progress: &mut dyn FnMut(u64, u64)) -> Result<Vec<PathBuf>, KaggleError> {
         self.download_output(k, dest, progress)
     }
 }
@@ -101,7 +91,10 @@ pub enum RunEvent {
     PollFailed(String),
     DownloadProgress(u64, u64),
     /// Outputs are in `runs/<name>/`: checkpoints and `(step, loss)` points.
-    Downloaded { checkpoints: Vec<String>, losses: Vec<(u32, f32)> },
+    Downloaded {
+        checkpoints: Vec<String>,
+        losses: Vec<(u32, f32)>,
+    },
     /// The run failed: status Error or a worker error.
     RunFailed(String),
     /// The run was cancelled on Kaggle.
@@ -109,7 +102,10 @@ pub enum RunEvent {
     /// The bundle is ready for "Download bundle only".
     BundleReady(PathBuf),
     /// A checkpoint render finished: kept for replay (at most two).
-    CkDone { checkpoint: String, wav: PathBuf },
+    CkDone {
+        checkpoint: String,
+        wav: PathBuf,
+    },
     /// A checkpoint render failed.
     CkFailed(String),
 }
@@ -147,14 +143,17 @@ fn eval_step(line: &str) -> Option<u32> {
 fn eval_loss(line: &str) -> Option<f32> {
     let lower = line.to_lowercase();
     let i = lower.find("eval loss")?;
-    lower[i..].split(':').nth(1).and_then(|v| v.trim().split_whitespace().next()).and_then(|v| v.parse().ok())
+    lower[i..].split(':').nth(1).and_then(|v| v.split_whitespace().next()).and_then(|v| v.parse().ok())
 }
 
 fn generic_point(line: &str) -> Option<(u32, f32)> {
     let lower = line.to_lowercase();
     let (Some(si), Some(li)) = (lower.find("step"), lower.find("loss")) else { return None };
     let step: Option<u32> = lower[si..].split_whitespace().nth(1).and_then(|w| w.trim_matches(|c: char| !c.is_ascii_digit()).parse().ok());
-    let loss: Option<f32> = lower[li..].split_whitespace().nth(1).and_then(|w| w.trim_matches(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).parse().ok());
+    let loss: Option<f32> = lower[li..]
+        .split_whitespace()
+        .nth(1)
+        .and_then(|w| w.trim_matches(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-')).parse().ok());
     Some((step?, loss?))
 }
 
@@ -201,8 +200,13 @@ pub struct BuiltBundle {
     pub run_id: String,
 }
 
+/// The output of one Kaggle run: the downloaded file names and the (step, loss) points.
+type CollectedOutputs = (Vec<String>, Vec<(u32, f32)>);
+
 /// Manifests, staged WAVs, the zip and the notebook text. Shared by the start
 /// worker and "Download bundle only".
+// The inputs are the worker's fixed set; a struct would only move the argument list.
+#[allow(clippy::too_many_arguments)]
 pub fn build_bundle_flow(
     project_dir: &Path,
     run_name: &str,
@@ -355,7 +359,9 @@ pub fn poll_loop(
                 return;
             }
             jeuvoice_kaggle::KernelState::Error => {
-                let _ = events.send(RunEvent::RunFailed(status.message.unwrap_or_else(|| crate::i18n::tr!("The run failed.", "Çalıştırma başarısız oldu.").into())));
+                let _ = events.send(RunEvent::RunFailed(
+                    status.message.unwrap_or_else(|| crate::i18n::tr!("The run failed.", "Çalıştırma başarısız oldu.").into()),
+                ));
                 waker();
                 return;
             }
@@ -376,7 +382,7 @@ fn collect_outputs(
     kernel: &KernelRef,
     events: &std::sync::mpsc::Sender<RunEvent>,
     waker: &rune::Waker,
-) -> Result<(Vec<String>, Vec<(u32, f32)>), String> {
+) -> Result<CollectedOutputs, String> {
     let say_dl = |done: u64, total: u64| {
         let _ = events.send(RunEvent::DownloadProgress(done, total));
         waker();
@@ -447,16 +453,21 @@ pub fn ck_dir(run_dir: &Path, ck: &str) -> Option<PathBuf> {
 
 /// Copy each included clip to `<audio_src>/<id>.<ext>`.
 fn stage_clips(clips: &[ClipRef], audio_src: &Path) -> Result<(), String> {
-    std::fs::create_dir_all(audio_src).map_err(|e| crate::i18n::trf!("The bundle folder could not be made: {e}", "Paket klasörü oluşturulamadı: {e}"))?;
+    std::fs::create_dir_all(audio_src)
+        .map_err(|e| crate::i18n::trf!("The bundle folder could not be made: {e}", "Paket klasörü oluşturulamadı: {e}"))?;
     for c in clips {
         let ext = Path::new(&c.audio).extension().and_then(|e| e.to_str()).unwrap_or("wav");
         let to = audio_src.join(format!("{}.{ext}", c.id));
-        std::fs::copy(&c.audio, &to).map_err(|e| crate::i18n::tr!("The clip {} could not be packed: {e}", "{} klibi paketlenemedi: {e}", c.id))?;
+        std::fs::copy(&c.audio, &to)
+            .map_err(|e| crate::i18n::tr!("The clip {} could not be packed: {e}", "{} klibi paketlenemedi: {e}", c.id))?;
     }
     Ok(())
 }
 
-fn wait_engine_job(engine: &Arc<dyn crate::services::engine_api::EngineApi>, job: &crate::services::engine_api::JobId) -> Result<(), String> {
+fn wait_engine_job(
+    engine: &Arc<dyn crate::services::engine_api::EngineApi>,
+    job: &crate::services::engine_api::JobId,
+) -> Result<(), String> {
     crate::services::jobs::wait_status_with(
         engine,
         job,
@@ -472,15 +483,16 @@ pub fn record_path(project_dir: &Path, run_name: &str) -> PathBuf {
 }
 
 pub fn save_record(run_dir: &Path, record: &RunRecord) -> Result<(), String> {
-    std::fs::create_dir_all(run_dir).map_err(|e| crate::i18n::trf!("The run folder could not be made: {e}", "Çalıştırma klasörü oluşturulamadı: {e}"))?;
-    let text = serde_json::to_string_pretty(record).map_err(|e| crate::i18n::trf!("The run could not be saved: {e}", "Çalıştırma kaydedilemedi: {e}"))?;
-    std::fs::write(run_dir.join("run.json"), text).map_err(|e| crate::i18n::trf!("The run could not be saved: {e}", "Çalıştırma kaydedilemedi: {e}"))
+    std::fs::create_dir_all(run_dir)
+        .map_err(|e| crate::i18n::trf!("The run folder could not be made: {e}", "Çalıştırma klasörü oluşturulamadı: {e}"))?;
+    let text = serde_json::to_string_pretty(record)
+        .map_err(|e| crate::i18n::trf!("The run could not be saved: {e}", "Çalıştırma kaydedilemedi: {e}"))?;
+    std::fs::write(run_dir.join("run.json"), text)
+        .map_err(|e| crate::i18n::trf!("The run could not be saved: {e}", "Çalıştırma kaydedilemedi: {e}"))
 }
 
 pub fn load_record(project_dir: &Path, run_name: &str) -> Option<RunRecord> {
-    std::fs::read_to_string(record_path(project_dir, run_name))
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
+    std::fs::read_to_string(record_path(project_dir, run_name)).ok().and_then(|t| serde_json::from_str(&t).ok())
 }
 
 /// The latest run of the project (by start time), if any.
@@ -515,11 +527,7 @@ pub fn slug(project_name: &str, run_name: &str) -> String {
 /// "230 MB of audio": the included clips' bytes on disk.
 pub fn upload_estimate(clips: &[ClipRef]) -> String {
     let bytes: u64 = clips.iter().filter_map(|c| std::fs::metadata(&c.audio).ok()).map(|m| m.len()).sum();
-    if bytes >= 1_000_000 {
-        format!("{} MB", bytes / 1_000_000)
-    } else {
-        format!("{} KB", bytes.max(1) / 1_000)
-    }
+    if bytes >= 1_000_000 { format!("{} MB", bytes / 1_000_000) } else { format!("{} KB", bytes.max(1) / 1_000) }
 }
 
 #[cfg(test)]

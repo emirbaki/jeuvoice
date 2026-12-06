@@ -71,12 +71,7 @@ pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration)
 /// Wait for an engine job with the plain messages the caller shows. The engine's own error
 /// text wins when it has one; `failed` is the fallback for a failure, a timeout or a read
 /// error, and `stopped` is the text of a cancelled job.
-pub(crate) fn wait_status_with(
-    api: &Arc<dyn EngineApi>,
-    job: &JobId,
-    failed: String,
-    stopped: String,
-) -> Result<JobStatus, String> {
+pub(crate) fn wait_status_with(api: &Arc<dyn EngineApi>, job: &JobId, failed: String, stopped: String) -> Result<JobStatus, String> {
     match wait_for(api, job, None) {
         Ok(s) => match s.state {
             JobState::Done => Ok(s),

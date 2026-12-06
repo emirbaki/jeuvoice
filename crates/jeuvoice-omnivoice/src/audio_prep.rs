@@ -185,10 +185,8 @@ fn detect_nonsilent(x: &[i16], rate: u32, min_ms: i64, seek: i64) -> Vec<(i64, i
 /// `keep_ms` of silence on each side of every piece.
 fn split_on_silence(x: &[i16], rate: u32, min_ms: i64, keep_ms: i64, seek: i64) -> Vec<Vec<i16>> {
     let len = ms_of(x.len(), rate);
-    let mut ranges: Vec<(i64, i64)> = detect_nonsilent(x, rate, min_ms, seek)
-        .into_iter()
-        .map(|(start, end)| (start - keep_ms, end + keep_ms))
-        .collect();
+    let mut ranges: Vec<(i64, i64)> =
+        detect_nonsilent(x, rate, min_ms, seek).into_iter().map(|(start, end)| (start - keep_ms, end + keep_ms)).collect();
 
     // Two neighbours that reach into each other meet in the middle.
     for i in 0..ranges.len().saturating_sub(1) {

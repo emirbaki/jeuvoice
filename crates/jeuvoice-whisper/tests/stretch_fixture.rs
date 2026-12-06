@@ -44,11 +44,8 @@ fn the_stretch_score_ranks_the_part9_takes() {
         return;
     };
     let dir = PathBuf::from(dir);
-    let labels = std::fs::read_to_string(dir.join("labels.tsv"))
-        .unwrap_or_else(|e| panic!("{}: {e}", dir.join("labels.tsv").display()));
-    let model = std::env::var_os("JEUVOICE_WHISPER_MODEL")
-        .map(PathBuf::from)
-        .unwrap_or_else(model_path);
+    let labels = std::fs::read_to_string(dir.join("labels.tsv")).unwrap_or_else(|e| panic!("{}: {e}", dir.join("labels.tsv").display()));
+    let model = std::env::var_os("JEUVOICE_WHISPER_MODEL").map(PathBuf::from).unwrap_or_else(model_path);
     assert!(model.exists(), "the whisper model is missing at {}", model.display());
     let cpu = std::env::var("JEUVOICE_STRETCH_CPU").ok().as_deref() == Some("1");
     let whisper: Box<dyn Transcriber> = if cpu {
@@ -69,9 +66,7 @@ fn the_stretch_score_ranks_the_part9_takes() {
         let good = fields[1].trim() == "1";
         let path = dir.join(file);
         let a = audio::decode(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let t = whisper
-            .transcribe(&audio::to_whisper(&a), &opts, &mut |_| {})
-            .unwrap_or_else(|e| panic!("{file}: {e:?}"));
+        let t = whisper.transcribe(&audio::to_whisper(&a), &opts, &mut |_| {}).unwrap_or_else(|e| panic!("{file}: {e:?}"));
         let score = word_stretch(&t.words, WORD);
         eprintln!(
             "{file} | good {} | {} | {}",
@@ -88,10 +83,7 @@ fn the_stretch_score_ranks_the_part9_takes() {
     for row in &rows {
         match (row.good, row.score) {
             (true, Some(score)) => good.push(score),
-            (true, None) => panic!(
-                "the good take {} has no {WORD} in its words, so the score cannot rank it: {}",
-                row.file, row.text
-            ),
+            (true, None) => panic!("the good take {} has no {WORD} in its words, so the score cannot rank it: {}", row.file, row.text),
             (false, Some(score)) => bad.push(score),
             // Whisper merged this word into its neighbour: it has no value to compare.
             (false, None) => {}
@@ -102,7 +94,17 @@ fn the_stretch_score_ranks_the_part9_takes() {
     let pairs = (good.len() * bad.len()) as f64;
     let wins: f64 = bad
         .iter()
-        .flat_map(|b| good.iter().map(move |g| if b > g { 1.0 } else if b == g { 0.5 } else { 0.0 }))
+        .flat_map(|b| {
+            good.iter().map(move |g| {
+                if b > g {
+                    1.0
+                } else if b == g {
+                    0.5
+                } else {
+                    0.0
+                }
+            })
+        })
         .sum();
     let auc = wins / pairs;
     let warned_bad = bad.iter().filter(|&&b| b > STRETCH_WARN).count();

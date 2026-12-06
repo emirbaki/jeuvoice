@@ -1,4 +1,4 @@
-﻿// CudaWhisper (plan 1b, Task 11): the Transcriber on the Rust kernels, against the
+// CudaWhisper (plan 1b, Task 11): the Transcriber on the Rust kernels, against the
 // whisper-rs fixtures of Task 0. Run the ignored tests one at a time (4 GB of VRAM):
 //   scripts\cargo.cmd oxide test -- -p jeuvoice-whisper --features cuda-kernels --release --test cuda_transcribe -- --ignored --nocapture --test-threads 1
 #![cfg(feature = "cuda-kernels")]
@@ -93,10 +93,19 @@ fn tokens_and_times_match_whisper_rs() {
         let theirs: Vec<_> = f.segments.iter().flat_map(|s| s.tokens.iter().copied()).collect();
         let same: Vec<_> = ours.iter().zip(&theirs).filter(|(a, b)| a.id == b.id).collect();
         for (i, (a, b)) in ours.iter().zip(&theirs).enumerate().filter(|(_, (a, b))| a.id != b.id) {
-            eprintln!("{clip}: token {i}: ours {} {:?} (p {:.3}), whisper-rs {} {:?} (p {:.3})", a.id, vocab.token_text_lossy(a.id), a.p, b.id, vocab.token_text_lossy(b.id), b.p);
+            eprintln!(
+                "{clip}: token {i}: ours {} {:?} (p {:.3}), whisper-rs {} {:?} (p {:.3})",
+                a.id,
+                vocab.token_text_lossy(a.id),
+                a.p,
+                b.id,
+                vocab.token_text_lossy(b.id),
+                b.p
+            );
         }
         let times_equal = same.iter().filter(|(a, b)| a.t0 == b.t0 && a.t1 == b.t1).count();
-        let dtw: Vec<f64> = same.iter().filter(|(a, b)| a.t_dtw >= 0 && b.t_dtw >= 0).map(|(a, b)| (a.t_dtw - b.t_dtw).abs() as f64).collect();
+        let dtw: Vec<f64> =
+            same.iter().filter(|(a, b)| a.t_dtw >= 0 && b.t_dtw >= 0).map(|(a, b)| (a.t_dtw - b.t_dtw).abs() as f64).collect();
         let dtw_within_5 = dtw.iter().filter(|&&d| d <= 5.0).count();
         eprintln!(
             "{clip}: windows {} (fallbacks {fallbacks}), tokens ours {} / whisper-rs {}, same {}, t0/t1 equal {times_equal}, t_dtw |diff| median {:.1} cs, max {:.0} cs, within 5 cs {dtw_within_5}/{}",
@@ -128,7 +137,8 @@ fn words_match_whisper_rs() {
         // aligns the words with Levenshtein for the WER.
         let n = t.words.len().min(want.len());
         let same_text = (0..n).filter(|&i| t.words[i].text == want[i].text).count();
-        let starts: Vec<f64> = (0..n).filter(|&i| t.words[i].text == want[i].text).map(|i| (t.words[i].start - want[i].start).abs()).collect();
+        let starts: Vec<f64> =
+            (0..n).filter(|&i| t.words[i].text == want[i].text).map(|i| (t.words[i].start - want[i].start).abs()).collect();
         eprintln!(
             "{clip}: words ours {} / whisper-rs {}, same text {same_text}, start |diff| median {:.3} s",
             t.words.len(),
@@ -137,7 +147,12 @@ fn words_match_whisper_rs() {
         );
         assert_eq!(t.language, "tr");
         assert_eq!(last, 1.0, "{clip}: the last progress value");
-        assert!((t.words.len() as f64 - want.len() as f64).abs() <= 0.02 * want.len() as f64, "{clip}: word count {} against {}", t.words.len(), want.len());
+        assert!(
+            (t.words.len() as f64 - want.len() as f64).abs() <= 0.02 * want.len() as f64,
+            "{clip}: word count {} against {}",
+            t.words.len(),
+            want.len()
+        );
         assert!(median(starts) <= 0.05, "{clip}: the word starts differ by more than 50 ms in the median");
         for p in t.words.windows(2) {
             assert!(p[1].start >= p[0].start, "{clip}: times must not go back: {p:?}");
@@ -202,7 +217,6 @@ fn dtw_cost_in_a_transcription() {
     eprintln!("DTW adds {:.3} s to the best of each", on - off);
 }
 
-
 /// The two candidates at the near tie of my_voice2 window 1, from our own logits (plan 1b,
 /// criterion 1). The test teacher-forces the whisper.cpp token list up to the tie, so both
 /// sides read the same prefix, and prints the top of the distribution with the softmax over
@@ -254,4 +268,3 @@ fn the_two_candidates_at_the_near_tie() {
     eprintln!("  candidate 7493 (uy): p {:.4}", prob(7493));
     assert!(prob(7493) > 0.0 && prob(84) > 0.0, "both candidates must be reachable");
 }
-

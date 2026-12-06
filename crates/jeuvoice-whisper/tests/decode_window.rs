@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use jeuvoice_whisper::decode::rules::log_softmax;
-use jeuvoice_whisper::decode::vocab::{lang_id, Vocab};
-use jeuvoice_whisper::decode::window::{transcribe_tokens, DecodeParams, Transcription, WhisperModel};
 use jeuvoice_whisper::WhisperError;
+use jeuvoice_whisper::decode::rules::log_softmax;
+use jeuvoice_whisper::decode::vocab::{Vocab, lang_id};
+use jeuvoice_whisper::decode::window::{DecodeParams, Transcription, WhisperModel, transcribe_tokens};
 
 fn vocab() -> Vocab {
     let words = (0..50257)
@@ -75,10 +75,8 @@ impl Scripted {
 
     fn row(&self) -> Vec<f32> {
         let a = self.attempt[&self.seek] - 1;
-        let (tokens, logit) = (0..=a)
-            .rev()
-            .find_map(|k| self.scripts.get(&(self.seek, k)))
-            .unwrap_or_else(|| panic!("no script for seek {}", self.seek));
+        let (tokens, logit) =
+            (0..=a).rev().find_map(|k| self.scripts.get(&(self.seek, k))).unwrap_or_else(|| panic!("no script for seek {}", self.seek));
         let id = tokens.get(self.generated).copied().unwrap_or(self.eot);
         let mut r = vec![0.0; self.n_vocab];
         r[id as usize] = *logit;
@@ -209,9 +207,12 @@ fn dtw_gives_the_text_tokens_their_start_times() {
     let v = vocab();
     // Window 1: text tokens 10 and 11, seek_delta 200, so the DTW reads 100 audio positions.
     // NOT has audio 0..30, token 10 has 30..60, token 11 has 60..100.
-    let mut m = Scripted::new(&v)
-        .script(0, 0, vec![v.beg, 10, 11, v.beg + 100, v.beg + 100, v.eot], STRONG)
-        .script(200, 0, vec![v.beg, 12, v.beg + 295], STRONG);
+    let mut m = Scripted::new(&v).script(0, 0, vec![v.beg, 10, 11, v.beg + 100, v.beg + 100, v.eot], STRONG).script(
+        200,
+        0,
+        vec![v.beg, 12, v.beg + 295],
+        STRONG,
+    );
     m.align_bounds.insert(0, vec![30, 60]);
     let (t, _) = run(&mut m, N8, "tr");
     let tr = v.lang_token(lang_id("tr").unwrap());
@@ -231,9 +232,12 @@ fn past_is_cleared_in_the_last_5_seconds() {
     let v = vocab();
     // 35 s: seek_end = 1 + (560000 - 200) / 160 = 3499. Window 2 starts at 3000, and
     // 3000 + 500 >= 3499, so its prompt has no past tokens.
-    let mut m = Scripted::new(&v)
-        .script(0, 0, vec![v.beg, 10, v.beg + 1500, v.beg + 1500, v.eot], STRONG)
-        .script(3000, 0, vec![v.beg, 11, v.beg + 200], STRONG);
+    let mut m = Scripted::new(&v).script(0, 0, vec![v.beg, 10, v.beg + 1500, v.beg + 1500, v.eot], STRONG).script(
+        3000,
+        0,
+        vec![v.beg, 11, v.beg + 200],
+        STRONG,
+    );
     let (t, _) = run(&mut m, 560_000, "tr");
     assert_eq!(t.windows.len(), 2);
     let tr = v.lang_token(lang_id("tr").unwrap());
@@ -245,9 +249,8 @@ fn past_is_cleared_in_the_last_5_seconds() {
 fn single_timestamp_ending_skips_the_window() {
     let v = vocab();
     // Text, then one timestamp, then EOT: whisper.cpp moves on by a full 30 s window.
-    let mut m = Scripted::new(&v)
-        .script(0, 0, vec![v.beg, 10, v.beg + 500, v.eot], STRONG)
-        .script(3000, 0, vec![v.beg, 11, v.beg + 700], STRONG);
+    let mut m =
+        Scripted::new(&v).script(0, 0, vec![v.beg, 10, v.beg + 500, v.eot], STRONG).script(3000, 0, vec![v.beg, 11, v.beg + 700], STRONG);
     let (t, _) = run(&mut m, N45, "tr");
     let seeks: Vec<usize> = t.windows.iter().map(|w| w.seek).collect();
     assert_eq!(seeks, vec![0, 3000]);
@@ -273,7 +276,7 @@ fn low_entropy_fails_every_temperature_and_keeps_the_last() {
     let v = vocab();
     // 40 times the same token: entropy of the last 32 tokens is far below 2.4.
     let mut script = vec![v.beg];
-    script.extend(std::iter::repeat(10).take(40));
+    script.extend(std::iter::repeat_n(10, 40));
     script.push(v.beg + 395);
     let mut m = Scripted::new(&v).script(0, 0, script, STRONG);
     let (t, _) = run(&mut m, N8, "tr");
@@ -324,9 +327,12 @@ fn no_speech_prob_reads_the_last_one_token_row() {
     // the first window gets 1 / n_vocab. The second window gets the softmax of the last
     // decode_next row of window 1.
     let v = vocab();
-    let mut m = Scripted::new(&v)
-        .script(0, 0, vec![v.beg, 10, v.beg + 1000, v.beg + 1000, v.eot], STRONG)
-        .script(2000, 0, vec![v.beg, 11, v.beg + 1200], STRONG);
+    let mut m = Scripted::new(&v).script(0, 0, vec![v.beg, 10, v.beg + 1000, v.beg + 1000, v.eot], STRONG).script(
+        2000,
+        0,
+        vec![v.beg, 11, v.beg + 1200],
+        STRONG,
+    );
     let (t, _) = run(&mut m, N45, "tr");
     let first = t.windows[0].no_speech_prob;
     assert!((first - 1.0 / 51866.0).abs() < 1e-9, "{first}");

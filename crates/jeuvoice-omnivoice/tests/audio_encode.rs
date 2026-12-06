@@ -302,10 +302,8 @@ fn acoustic_encoder_matches_the_reference() {
     eprintln!("acoustic: {} values in {:.2} s", y.len(), started.elapsed().as_secs_f64());
     let want = &r["acoustic_encoder"];
     let t = y.len() / 256;
-    let max = (0..256)
-        .flat_map(|c| (0..t).map(move |p| (c, p)))
-        .map(|(c, p)| (y[c * t + p] - want[c * t + p]).abs())
-        .fold(0.0f32, f32::max);
+    let max =
+        (0..256).flat_map(|c| (0..t).map(move |p| (c, p))).map(|(c, p)| (y[c * t + p] - want[c * t + p]).abs()).fold(0.0f32, f32::max);
     let peak = want.iter().map(|v| v.abs()).fold(0.0f32, f32::max);
     eprintln!("acoustic max {max:.6} against peak {peak:.6}");
     // F32 through the whole DAC encoder. The engine fp16 path is NaN, so the bound comes from
@@ -329,14 +327,7 @@ fn hubert_matches_the_reference() {
     eprintln!("hubert: {} values in {:.2} s, {} taps", last.hidden.len(), started.elapsed().as_secs_f64(), got.len());
 
     // Check the stages in order, so the first wrong one names itself.
-    for key in [
-        "hubert_initial_norm",
-        "hubert_l0_attention",
-        "hubert_l0_inter",
-        "hubert_l0_out",
-        "hubert_layer_00",
-        "hubert_layer_11",
-    ] {
+    for key in ["hubert_initial_norm", "hubert_l0_attention", "hubert_l0_inter", "hubert_l0_out", "hubert_layer_00", "hubert_layer_11"] {
         let ours = &got[key];
         let want = &r[key];
         let max = ours.iter().zip(want).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
@@ -370,11 +361,7 @@ fn a_release_frees_the_card_and_the_encoder_still_works() {
     let first = encode_reference(&prep, &w16).unwrap();
     let first_secs = started.elapsed().as_secs_f64();
     let held = gpu.free_vram().unwrap();
-    eprintln!(
-        "the encode takes {first_secs:.2} s, {} frames, the card loses {} MB",
-        first.len() / 8,
-        (free_before - held) >> 20
-    );
+    eprintln!("the encode takes {first_secs:.2} s, {} frames, the card loses {} MB", first.len() / 8, (free_before - held) >> 20);
     assert!(held < free_before, "the encoder did not take video memory");
 
     let started = std::time::Instant::now();
@@ -391,17 +378,9 @@ fn a_release_frees_the_card_and_the_encoder_still_works() {
         eprintln!("free {} MB after the release", seen >> 20);
         freed = seen;
     }
-    eprintln!(
-        "the release waits {release_secs:.2} s and gives back {} MB",
-        (freed - held) >> 20
-    );
+    eprintln!("the release waits {release_secs:.2} s and gives back {} MB", (freed - held) >> 20);
     // The allocation rounds to the driver granularity, so a few MB may stay with the context.
-    assert!(
-        freed + (128 << 20) >= free_before,
-        "the card is still short: {} MB before, {} MB after",
-        free_before >> 20,
-        freed >> 20
-    );
+    assert!(freed + (128 << 20) >= free_before, "the card is still short: {} MB before, {} MB after", free_before >> 20, freed >> 20);
 
     // The encode API still works after the release: it loads the model again.
     let started = std::time::Instant::now();

@@ -7,8 +7,8 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -224,11 +224,7 @@ pub fn write_atomic(dir: &Path, name: &str, bytes: &[u8], backup: bool) -> io::R
 
 fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T, ProjectError> {
     let bytes = std::fs::read(path).map_err(|e| {
-        if e.kind() == io::ErrorKind::NotFound {
-            ProjectError::NotFound(path.to_path_buf())
-        } else {
-            ProjectError::Damaged(e.to_string())
-        }
+        if e.kind() == io::ErrorKind::NotFound { ProjectError::NotFound(path.to_path_buf()) } else { ProjectError::Damaged(e.to_string()) }
     })?;
     serde_json::from_slice(&bytes).map_err(|e| ProjectError::Damaged(e.to_string()))
 }

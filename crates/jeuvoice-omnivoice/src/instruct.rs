@@ -38,20 +38,8 @@ const ACCENTS: &[&str] = &[
 ];
 
 /// The Chinese dialects. They have no English word.
-const DIALECTS: &[&str] = &[
-    "河南话",
-    "陕西话",
-    "四川话",
-    "贵州话",
-    "云南话",
-    "桂林话",
-    "济南话",
-    "石家庄话",
-    "甘肃话",
-    "宁夏话",
-    "青岛话",
-    "东北话",
-];
+const DIALECTS: &[&str] =
+    &["河南话", "陕西话", "四川话", "贵州话", "云南话", "桂林话", "济南话", "石家庄话", "甘肃话", "宁夏话", "青岛话", "东北话"];
 
 const GENDER: &[&str] = &["male", "female", "男", "女"];
 const AGE: &[&str] = &["child", "teenager", "young adult", "middle-aged", "elderly", "儿童", "少年", "青年", "中年", "老年"];
@@ -108,7 +96,7 @@ pub fn resolve_instruct(instruct: Option<&str>, text: &str) -> Result<Option<Str
     }
 
     let mut normalised = Vec::new();
-    for item in instruct.split(|c| c == ',' || c == '，').map(str::trim).filter(|s| !s.is_empty()) {
+    for item in instruct.split([',', '，']).map(str::trim).filter(|s| !s.is_empty()) {
         let lower = item.to_lowercase();
         if !known(&lower) {
             return Err(format!("The instruction item '{item}' is not supported."));
@@ -167,10 +155,7 @@ mod tests {
     #[test]
     fn a_dialect_or_an_accent_decides_the_language() {
         assert_eq!(resolve_instruct(Some("男，河南话"), "hello").unwrap().as_deref(), Some("男，河南话"));
-        assert_eq!(
-            resolve_instruct(Some("female, british accent"), "你好").unwrap().as_deref(),
-            Some("female, british accent")
-        );
+        assert_eq!(resolve_instruct(Some("female, british accent"), "你好").unwrap().as_deref(), Some("female, british accent"));
     }
 
     #[test]

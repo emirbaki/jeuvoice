@@ -29,29 +29,34 @@ pub struct Audio {
 pub enum AudioError {
     NotFound(PathBuf),
     /// The file could not be opened (no permission, or another program locks it).
-    CannotOpen { path: PathBuf, detail: String },
+    CannotOpen {
+        path: PathBuf,
+        detail: String,
+    },
     NoAudioTrack(PathBuf),
     /// No reader or decoder for this container or sound format.
-    UnknownFormat { path: PathBuf, detail: String },
+    UnknownFormat {
+        path: PathBuf,
+        detail: String,
+    },
     /// The format is known but the data is broken.
-    Damaged { path: PathBuf, detail: String },
+    Damaged {
+        path: PathBuf,
+        detail: String,
+    },
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
 
 impl fmt::Display for AudioError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             AudioError::NotFound(p) => write!(f, "Cannot find the file {}.", p.display()),
-            AudioError::CannotOpen { path, .. } => write!(
-                f,
-                "JeuVoice cannot open {}. Close other programs that use it and drop it again.",
-                file_name(path)
-            ),
+            AudioError::CannotOpen { path, .. } => {
+                write!(f, "JeuVoice cannot open {}. Close other programs that use it and drop it again.", file_name(path))
+            }
             AudioError::NoAudioTrack(p) => {
                 write!(f, "The file {} has no sound track.", file_name(p))
             }
@@ -60,11 +65,9 @@ impl fmt::Display for AudioError {
                 "JeuVoice cannot read this file type: {}. Try a supported audio or video file and drop it again.",
                 file_name(path)
             ),
-            AudioError::Damaged { path, .. } => write!(
-                f,
-                "The sound in {} is damaged. Export it again and drop it again.",
-                file_name(path)
-            ),
+            AudioError::Damaged { path, .. } => {
+                write!(f, "The sound in {} is damaged. Export it again and drop it again.", file_name(path))
+            }
         }
     }
 }
@@ -96,12 +99,7 @@ pub fn decode(path: &Path) -> Result<Audio, AudioError> {
         hint.with_extension(&ext);
     }
     let mut format = symphonia::default::get_probe()
-        .format(
-            &hint,
-            mss,
-            &FormatOptions { enable_gapless: true, ..Default::default() },
-            &MetadataOptions::default(),
-        )
+        .format(&hint, mss, &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
         // The probe fails when no reader knows the bytes: an unknown file type.
         .map_err(|e| unknown(e.to_string()))?
         .format;
@@ -121,11 +119,7 @@ pub fn decode(path: &Path) -> Result<Audio, AudioError> {
         None
     };
     let mut decoder = if opus.is_none() {
-        Some(
-            symphonia::default::get_codecs()
-                .make(&params, &DecoderOptions::default())
-                .map_err(|e| unknown(e.to_string()))?,
-        )
+        Some(symphonia::default::get_codecs().make(&params, &DecoderOptions::default()).map_err(|e| unknown(e.to_string()))?)
     } else {
         None
     };
@@ -155,9 +149,7 @@ pub fn decode(path: &Path) -> Result<Audio, AudioError> {
                 let spec = *decoded.spec();
                 rate = spec.rate;
                 let channels = spec.channels.count().max(1);
-                let buf = buf.get_or_insert_with(|| {
-                    SampleBuffer::<f32>::new(decoded.capacity() as u64, spec)
-                });
+                let buf = buf.get_or_insert_with(|| SampleBuffer::<f32>::new(decoded.capacity() as u64, spec));
                 buf.copy_interleaved_ref(decoded);
                 for frame in buf.samples().chunks(channels) {
                     samples.push(frame.iter().sum::<f32>() / channels as f32);
@@ -198,8 +190,7 @@ pub fn resample(a: &Audio, rate: u32) -> Audio {
         return Audio { samples: a.samples.clone(), rate };
     }
     const CHUNK: usize = 1024;
-    let mut rs = FftFixedIn::<f32>::new(a.rate as usize, rate as usize, CHUNK, 2, 1)
-        .expect("valid resampler settings");
+    let mut rs = FftFixedIn::<f32>::new(a.rate as usize, rate as usize, CHUNK, 2, 1).expect("valid resampler settings");
     let expected = (a.samples.len() as u64 * rate as u64 / a.rate as u64) as usize;
     let delay = rs.output_delay();
     let mut out: Vec<f32> = Vec::with_capacity(expected + delay + CHUNK);
@@ -340,9 +331,6 @@ impl OpusDecoder {
         let start = self.skip.min(frames);
         self.skip -= start;
         let ch = self.channels;
-        Ok(self.buffer[start * ch..frames * ch]
-            .chunks(ch)
-            .map(|f| f.iter().sum::<f32>() / ch as f32 * self.gain)
-            .collect())
+        Ok(self.buffer[start * ch..frames * ch].chunks(ch).map(|f| f.iter().sum::<f32>() / ch as f32 * self.gain).collect())
     }
 }

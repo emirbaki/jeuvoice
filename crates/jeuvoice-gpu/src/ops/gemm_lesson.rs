@@ -46,7 +46,11 @@ pub fn gemm_lesson(gpu: &Gpu, arena: &Arena, kind: GemmKind, a: &Tensor, b: &Ten
     let (asl, bsl, csl) = (arena.slice::<f16>(a), arena.slice::<f16>(b), arena.slice::<f16>(c));
     let cfg = match kind {
         // One thread per output, 16 x 16 threads per block.
-        GemmKind::Naive => LaunchConfig { grid_dim: (grid_elems(n.div_ceil(16)), grid_elems(m.div_ceil(16)), 1), block_dim: (16, 16, 1), shared_mem_bytes: 0 },
+        GemmKind::Naive => LaunchConfig {
+            grid_dim: (grid_elems(n.div_ceil(16)), grid_elems(m.div_ceil(16)), 1),
+            block_dim: (16, 16, 1),
+            shared_mem_bytes: 0,
+        },
         // One output per thread, a GEMM_TILE x GEMM_TILE tile through shared memory.
         GemmKind::Tiled => LaunchConfig {
             grid_dim: (grid_elems(n.div_ceil(GEMM_TILE)), grid_elems(m.div_ceil(GEMM_TILE)), 1),
@@ -81,9 +85,9 @@ pub fn gemm_lesson(gpu: &Gpu, arena: &Arena, kind: GemmKind, a: &Tensor, b: &Ten
         GemmKind::RegTile => unsafe {
             kk.gemm_regtile_f16(gpu.stream(), cfg, m32, n32, k32, asl.as_ptr().cast(), bsl.as_ptr().cast(), csl.as_mut_ptr().cast())
         }?,
-        GemmKind::TensorCore => unsafe {
-            kk.gemm_tc_f16(gpu.stream(), cfg, m32, n32, k32, asl.as_ptr().cast(), bsl.as_ptr().cast(), csl.as_mut_ptr().cast())
-        }?,
+        GemmKind::TensorCore => {
+            unsafe { kk.gemm_tc_f16(gpu.stream(), cfg, m32, n32, k32, asl.as_ptr().cast(), bsl.as_ptr().cast(), csl.as_mut_ptr().cast()) }?
+        }
         GemmKind::TensorCoreVec | GemmKind::TensorCorePrefetch => unsafe {
             let prefetch = u32::from(kind == GemmKind::TensorCorePrefetch);
             kk.gemm_tc2_f16(gpu.stream(), cfg, m32, n32, k32, asl.as_ptr().cast(), bsl.as_ptr().cast(), csl.as_mut_ptr().cast(), prefetch)

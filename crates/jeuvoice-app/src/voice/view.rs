@@ -22,11 +22,11 @@ use crate::style::green;
 
 pub fn view(s: &App) -> El {
     if !VOICE_SUPPORTED {
-        return col()
-            .w_full()
-            .grow(1.0)
-            .center()
-            .child(text(tr!("The voice engine does not run on this Mac yet.", "Ses motoru bu Mac'te henüz çalışmıyor.")).font(type_::BODY).color(crate::style::theme().text));
+        return col().w_full().grow(1.0).center().child(
+            text(tr!("The voice engine does not run on this Mac yet.", "Ses motoru bu Mac'te henüz çalışmıyor."))
+                .font(type_::BODY)
+                .color(crate::style::theme().text),
+        );
     }
     col()
         .w_full()
@@ -142,14 +142,7 @@ fn side_column(s: &App) -> El {
         .child(section(tr!("Voice", "Ses")))
         .child(list);
     side = side.child(section(tr!("Takes", "Çekimler"))).child(takes_panel(s));
-    side.child(
-        col()
-            .w_full()
-            .grow(1.0)
-            .min_h(0.0)
-            .scroll(ScrollSpec { stick_bottom: false })
-            .child(takes_list(s)),
-    )
+    side.child(col().w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(takes_list(s)))
 }
 
 /// The most recent projects: a tap opens one.
@@ -157,7 +150,8 @@ fn recent_list(s: &App) -> El {
     let t = crate::style::theme();
     let mut list = col().w_full().gap(space::S1);
     if s.voice.recent.is_empty() {
-        list = list.child(text(tr!("No projects yet.", "Henüz proje yok.")).key("voice-recent-empty").font(type_::LABEL).color(t.text_secondary));
+        list = list
+            .child(text(tr!("No projects yet.", "Henüz proje yok.")).key("voice-recent-empty").font(type_::LABEL).color(t.text_secondary));
     }
     for (i, p) in s.voice.recent.iter().enumerate() {
         let dir = p.dir.clone();
@@ -213,32 +207,39 @@ fn takes_panel(s: &App) -> El {
                 .center_y()
                 .gap(space::S2)
                 .flex_wrap()
-                .child(button("voice-retake", tr!("Retake region", "Bölgeyi yeniden çek"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
-                    let store = s.token_store();
-                    let settings = s.settings.clone();
-                    let cpu = false;
-                    let (engine, voice) = (&mut s.transcribe, &mut s.voice);
-                    voice.retake(engine.engine_mut(), &settings, store, cpu)
-                }))
-                .child(button("voice-try-more", tr!("+ Try 3 more", "+ 3 tane daha dene"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
-                    let store = s.token_store();
-                    let settings = s.settings.clone();
-                    let cpu = false;
-                    let (engine, voice) = (&mut s.transcribe, &mut s.voice);
-                    voice.try_more(engine.engine_mut(), &settings, store, cpu)
-                })),
+                .child(button(
+                    "voice-retake",
+                    tr!("Retake region", "Bölgeyi yeniden çek"),
+                    !s.voices.is_busy() && !s.voice.is_busy(),
+                    |s, _| {
+                        let store = s.token_store();
+                        let settings = s.settings.clone();
+                        let cpu = false;
+                        let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+                        voice.retake(engine.engine_mut(), &settings, store, cpu)
+                    },
+                ))
+                .child(button(
+                    "voice-try-more",
+                    tr!("+ Try 3 more", "+ 3 tane daha dene"),
+                    !s.voices.is_busy() && !s.voice.is_busy(),
+                    |s, _| {
+                        let store = s.token_store();
+                        let settings = s.settings.clone();
+                        let cpu = false;
+                        let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+                        voice.try_more(engine.engine_mut(), &settings, store, cpu)
+                    },
+                )),
         )
-        .child(button("voice-use-take", tr!("Use this take", "Bu çekimi kullan"), !s.voice.is_busy(), |s, _| {
-            s.voice.use_take()
-        }))
+        .child(button("voice-use-take", tr!("Use this take", "Bu çekimi kullan"), !s.voice.is_busy(), |s, _| s.voice.use_take()))
         .child(
-            row().w_full().center_y().gap(space::S2).child(button(
-                "voice-undo",
-                tr!("Undo", "Geri al"),
-                s.voice.history.can_undo(),
-                |s, _| s.voice.undo(),
-            ))
-            .child(button("voice-redo", tr!("Redo", "Yinele"), s.voice.history.can_redo(), |s, _| s.voice.redo())),
+            row()
+                .w_full()
+                .center_y()
+                .gap(space::S2)
+                .child(button("voice-undo", tr!("Undo", "Geri al"), s.voice.history.can_undo(), |s, _| s.voice.undo()))
+                .child(button("voice-redo", tr!("Redo", "Yinele"), s.voice.history.can_redo(), |s, _| s.voice.redo())),
         )
 }
 
@@ -250,7 +251,13 @@ fn takes_list(s: &App) -> El {
         .voice
         .panel_para()
         .and_then(|p| {
-            s.voice.project.as_ref()?.paragraphs.iter().find(|q| q.index == p).map(|q| (p, q.takes.iter().map(|t| t.id).collect::<Vec<_>>()))
+            s.voice
+                .project
+                .as_ref()?
+                .paragraphs
+                .iter()
+                .find(|q| q.index == p)
+                .map(|q| (p, q.takes.iter().map(|t| t.id).collect::<Vec<_>>()))
         })
         .map(|(p, ids)| ids.into_iter().map(|id| (p, id)).collect())
         .unwrap_or_default();
@@ -258,13 +265,8 @@ fn takes_list(s: &App) -> El {
         return list.child(text(tr!("No takes yet.", "Henüz çekim yok.")).font(type_::LABEL).color(t.text_secondary));
     }
     // The burst picker lists the candidate takes of the word in focus, lowest score first.
-    let burst = s
-        .voice
-        .burst_walk
-        .as_ref()
-        .and_then(|w| w.current())
-        .filter(|p| takes.first().is_some_and(|&(para, _)| p.para == para))
-        .cloned();
+    let burst =
+        s.voice.burst_walk.as_ref().and_then(|w| w.current()).filter(|p| takes.first().is_some_and(|&(para, _)| p.para == para)).cloned();
     if let Some(p) = &burst {
         takes.sort_by(|a, b| match (p.candidate(a.1), p.candidate(b.1)) {
             (Some(x), Some(y)) => crate::voice::autofix::rank_cmp(x, y),
@@ -274,11 +276,7 @@ fn takes_list(s: &App) -> El {
         });
     }
     // A stretch session puts the shortest word first. A take without a score keeps its place.
-    let session = s
-        .voice
-        .stretch
-        .as_ref()
-        .filter(|st| takes.first().is_some_and(|&(para, _)| st.para == para));
+    let session = s.voice.stretch.as_ref().filter(|st| takes.first().is_some_and(|&(para, _)| st.para == para));
     if let Some(st) = session {
         if st.scores.iter().all(|&(_, score)| score.is_none()) {
             list = list.child(
@@ -323,20 +321,22 @@ fn takes_list(s: &App) -> El {
             let (score, band) = (c.prob, c.band0);
             let value = trf!("burst {score:.2} · {band:.1} dB", "patlama {score:.2} · {band:.1} dB");
             row = row.child(
-                text(if best { format!("★ {value}") } else { value })
-                    .key(format!("take-score-{id}"))
-                    .font(type_::LABEL)
-                    .color(if best { crate::style::green() } else { t.text_secondary }),
+                text(if best { format!("★ {value}") } else { value }).key(format!("take-score-{id}")).font(type_::LABEL).color(if best {
+                    crate::style::green()
+                } else {
+                    t.text_secondary
+                }),
             );
         }
         if let Some(score) = session.and_then(|st| st.score(id)).flatten() {
             let value = tr!("{score:.2} s/syllable", "{score:.2} sn/hece", score = score);
             let warn = score > STRETCH_WARN;
             row = row.child(
-                text(if warn { format!("⚠ {value}") } else { value })
-                    .key(format!("take-score-{id}"))
-                    .font(type_::LABEL)
-                    .color(if warn { crate::style::orange() } else { t.text_secondary }),
+                text(if warn { format!("⚠ {value}") } else { value }).key(format!("take-score-{id}")).font(type_::LABEL).color(if warn {
+                    crate::style::orange()
+                } else {
+                    t.text_secondary
+                }),
             );
         }
         list = list.child(row);
@@ -358,9 +358,13 @@ fn main_column(s: &App) -> El {
             s.voice.new_project(&s.settings.terms);
             s.transcribe.player_mut().clear(crate::services::player::PlayerOwner::Voice);
         }))
-        .child(crate::style::button_kind("voice-generate", tr!("Generate", "Üret"), crate::style::ButtonKind::Main, (v.project.is_some() || !v.script_field.text.trim().is_empty()) && !s.voices.is_busy() && !v.is_busy(), |s, _| {
-            s.generate_voice()
-        }))
+        .child(crate::style::button_kind(
+            "voice-generate",
+            tr!("Generate", "Üret"),
+            crate::style::ButtonKind::Main,
+            (v.project.is_some() || !v.script_field.text.trim().is_empty()) && !s.voices.is_busy() && !v.is_busy(),
+            |s, _| s.generate_voice(),
+        ))
         .child(button("voice-export-wav", tr!("Export WAV", "WAV dışa aktar"), v.timeline.is_some(), |s, tx| s.voice.export_wav(tx)))
         .child(button("voice-export-srt", tr!("Export SRT", "SRT dışa aktar"), v.timeline.is_some(), |s, tx| s.voice.export_srt(tx)));
 
@@ -395,7 +399,9 @@ fn main_column(s: &App) -> El {
         main = main.child(text(counts_text(&v.diff)).key("voice-counts").font(type_::BODY).color(t.text).wrap());
     }
     if v.term_suggest.is_some() {
-        main = main.child(button("voice-add-en-term", tr!("Add to English terms?", "İngilizce terimlere eklensin mi?"), true, |s, _| s.voice.add_en_term()));
+        main = main.child(button("voice-add-en-term", tr!("Add to English terms?", "İngilizce terimlere eklensin mi?"), true, |s, _| {
+            s.voice.add_en_term()
+        }));
     }
     if v.fix_word.is_some() {
         main = main.child(fix_panel(s));
@@ -413,8 +419,7 @@ fn main_column(s: &App) -> El {
 fn fix_panel(s: &App) -> El {
     let t = crate::style::theme();
     let fix = s.voice.fix_word.as_ref().expect("fix panel shows for a word");
-    let heard =
-        s.voice.timeline.as_ref().and_then(|tl| tl.words.get(fix.index)).map(|w| w.text.clone()).unwrap_or_default();
+    let heard = s.voice.timeline.as_ref().and_then(|tl| tl.words.get(fix.index)).map(|w| w.text.clone()).unwrap_or_default();
     let field = text_input(&fix.field, type_::BODY)
         .key("voice-say-as")
         .single_line()
@@ -426,33 +431,53 @@ fn fix_panel(s: &App) -> El {
         .on_edit(|s: &mut App| &mut s.voice.fix_word.as_mut().expect("fix panel shows").field);
     col()
         .gap(space::S1)
-        .child(text(trf!("Say it as (heard “{heard}”):", "Şöyle söylensin (duyulan: “{heard}”):")).font(type_::LABEL).color(t.text_secondary).wrap())
+        .child(
+            text(trf!("Say it as (heard “{heard}”):", "Şöyle söylensin (duyulan: “{heard}”):"))
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .wrap(),
+        )
         .child(
             row()
                 .gap(space::S2)
                 .flex_wrap()
                 .child(field)
-                .child(button("voice-retake-word", tr!("Retake word", "Sözcüğü yeniden çek"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
-                    let store = s.token_store();
-                    let settings = s.settings.clone();
-                    let cpu = false;
-                    let (engine, voice) = (&mut s.transcribe, &mut s.voice);
-                    voice.retake_word(engine.engine_mut(), &settings, store, cpu)
-                }))
-                .child(button("voice-fix-stretch", tr!("Fix stretch", "Uzamayı düzelt"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
-                    let store = s.token_store();
-                    let settings = s.settings.clone();
-                    let cpu = false;
-                    let (engine, voice) = (&mut s.transcribe, &mut s.voice);
-                    voice.fix_stretch(engine.engine_mut(), &settings, store, cpu)
-                }))
-                .child(button("voice-redo-word", tr!("Redo word", "Kelimeyi yeniden üret"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
-                    let store = s.token_store();
-                    let settings = s.settings.clone();
-                    let cpu = false;
-                    let (engine, voice) = (&mut s.transcribe, &mut s.voice);
-                    voice.redo_word(engine.engine_mut(), &settings, store, cpu)
-                }))
+                .child(button(
+                    "voice-retake-word",
+                    tr!("Retake word", "Sözcüğü yeniden çek"),
+                    !s.voices.is_busy() && !s.voice.is_busy(),
+                    |s, _| {
+                        let store = s.token_store();
+                        let settings = s.settings.clone();
+                        let cpu = false;
+                        let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+                        voice.retake_word(engine.engine_mut(), &settings, store, cpu)
+                    },
+                ))
+                .child(button(
+                    "voice-fix-stretch",
+                    tr!("Fix stretch", "Uzamayı düzelt"),
+                    !s.voices.is_busy() && !s.voice.is_busy(),
+                    |s, _| {
+                        let store = s.token_store();
+                        let settings = s.settings.clone();
+                        let cpu = false;
+                        let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+                        voice.fix_stretch(engine.engine_mut(), &settings, store, cpu)
+                    },
+                ))
+                .child(button(
+                    "voice-redo-word",
+                    tr!("Redo word", "Kelimeyi yeniden üret"),
+                    !s.voices.is_busy() && !s.voice.is_busy(),
+                    |s, _| {
+                        let store = s.token_store();
+                        let settings = s.settings.clone();
+                        let cpu = false;
+                        let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+                        voice.redo_word(engine.engine_mut(), &settings, store, cpu)
+                    },
+                ))
                 .child(button("voice-fix-burst", tr!("Fix", "Düzelt"), !s.voices.is_busy() && !s.voice.is_busy(), {
                     let index = fix.index;
                     move |s, _| {
@@ -477,45 +502,28 @@ fn pronunciation_panel(s: &App) -> El {
     let flags = analyze(&v.script_field.text, &v.pronounce);
     let count = flags.len();
     let toggle_label = trf!("Pronunciation ({count} flagged)", "Telaffuz ({count} işaretli)");
-    let mut block = col()
-        .key("voice-pronounce")
-        .w_full()
-        .gap(space::S2)
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .gap(space::S2)
-                .child(button(
-                    "voice-pronounce-toggle",
-                    &toggle_label,
-                    true,
-                    |s, _| s.voice.pron_open = !s.voice.pron_open,
-                ))
-                .child(button(
-                    "voice-pronounce-add",
-                    tr!("Add a word", "Sözcük ekle"),
-                    true,
-                    |s, _| {
-                        s.voice.pron_open = true;
-                        s.voice.pron_editing = None;
-                        s.voice.pron_word = TextEdit::new("");
-                        s.voice.pron_say = TextEdit::new("");
-                    },
-                )),
-        );
+    let mut block = col().key("voice-pronounce").w_full().gap(space::S2).child(
+        row()
+            .w_full()
+            .center_y()
+            .gap(space::S2)
+            .child(button("voice-pronounce-toggle", &toggle_label, true, |s, _| s.voice.pron_open = !s.voice.pron_open))
+            .child(button("voice-pronounce-add", tr!("Add a word", "Sözcük ekle"), true, |s, _| {
+                s.voice.pron_open = true;
+                s.voice.pron_editing = None;
+                s.voice.pron_word = TextEdit::new("");
+                s.voice.pron_say = TextEdit::new("");
+            })),
+    );
     if !v.pron_open {
         return block;
     }
     if flags.is_empty() && v.pronounce.is_empty() {
         block = block.child(
-            text(tr!(
-                "No circumflex or foreign word in this script.",
-                "Bu metinde şapkalı ya da yabancı sözcük yok."
-            ))
-            .font(type_::LABEL)
-            .color(t.text_secondary)
-            .wrap(),
+            text(tr!("No circumflex or foreign word in this script.", "Bu metinde şapkalı ya da yabancı sözcük yok."))
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .wrap(),
         );
     }
     for flag in &flags {
@@ -552,42 +560,23 @@ fn pronunciation_panel(s: &App) -> El {
                         true,
                         move |s, _| s.voice.pron_accept(&w1, &s1),
                     ))
-                    .child(button(
-                        &format!("voice-pron-plain-{word_key}"),
-                        tr!("Keep it plain", "Düz kalsın"),
-                        true,
-                        move |s, _| {
-                            let w = w2.clone();
-                            s.voice.pron_accept(&w, &w)
-                        },
-                    ));
+                    .child(button(&format!("voice-pron-plain-{word_key}"), tr!("Keep it plain", "Düz kalsın"), true, move |s, _| {
+                        let w = w2.clone();
+                        s.voice.pron_accept(&w, &w)
+                    }));
             }
             FlagKind::Foreign => {
                 let (w1, s1) = (word.clone(), suggestion.clone());
                 let (w2, s2) = (word.clone(), suggestion.clone());
-                let accept_label = if flag.confirmed {
-                    tr!("Add to dictionary", "Sözlüğe ekle")
-                } else {
-                    tr!("Accept", "Kabul et")
-                };
+                let accept_label = if flag.confirmed { tr!("Add to dictionary", "Sözlüğe ekle") } else { tr!("Accept", "Kabul et") };
                 row_el = row_el
-                    .child(button(
-                        &format!("voice-pron-accept-{word_key}"),
-                        accept_label,
-                        true,
-                        move |s, _| s.voice.pron_accept(&w1, &s1),
-                    ))
-                    .child(button(
-                        &format!("voice-pron-edit-suggest-{word_key}"),
-                        tr!("Edit", "Düzenle"),
-                        true,
-                        move |s, _| {
-                            s.voice.pron_open = true;
-                            s.voice.pron_editing = None;
-                            s.voice.pron_word = TextEdit::new(w2.clone());
-                            s.voice.pron_say = TextEdit::new(s2.clone());
-                        },
-                    ));
+                    .child(button(&format!("voice-pron-accept-{word_key}"), accept_label, true, move |s, _| s.voice.pron_accept(&w1, &s1)))
+                    .child(button(&format!("voice-pron-edit-suggest-{word_key}"), tr!("Edit", "Düzenle"), true, move |s, _| {
+                        s.voice.pron_open = true;
+                        s.voice.pron_editing = None;
+                        s.voice.pron_word = TextEdit::new(w2.clone());
+                        s.voice.pron_say = TextEdit::new(s2.clone());
+                    }));
             }
             FlagKind::Circumflex => {}
         }
@@ -610,12 +599,8 @@ fn pronunciation_panel(s: &App) -> El {
                         .grow(1.0)
                         .wrap(),
                 )
-                .child(button(&format!("voice-pron-entry-edit-{i}"), tr!("Edit", "Düzenle"), true, move |s, _| {
-                    s.voice.pron_begin_edit(i)
-                }))
-                .child(button(&format!("voice-pron-entry-remove-{i}"), tr!("Remove", "Kaldır"), true, move |s, _| {
-                    s.voice.pron_remove(i)
-                })),
+                .child(button(&format!("voice-pron-entry-edit-{i}"), tr!("Edit", "Düzenle"), true, move |s, _| s.voice.pron_begin_edit(i)))
+                .child(button(&format!("voice-pron-entry-remove-{i}"), tr!("Remove", "Kaldır"), true, move |s, _| s.voice.pron_remove(i))),
         );
     }
     let word_field = text_input(&v.pron_word, type_::BODY)
@@ -647,12 +632,9 @@ fn pronunciation_panel(s: &App) -> El {
             .child(word_field)
             .child(text(tr!("Say it as", "Okunuşu")).font(type_::LABEL).color(t.text_secondary))
             .child(say_field)
-            .child(button(
-                "voice-pron-save",
-                if editing { tr!("Save", "Kaydet") } else { tr!("Add", "Ekle") },
-                true,
-                |s, _| s.voice.pron_save_form(),
-            ))
+            .child(button("voice-pron-save", if editing { tr!("Save", "Kaydet") } else { tr!("Add", "Ekle") }, true, |s, _| {
+                s.voice.pron_save_form()
+            }))
             .child(button("voice-pron-cancel", tr!("Cancel", "İptal"), editing, |s, _| s.voice.pron_cancel_edit())),
     )
 }
@@ -660,11 +642,13 @@ fn pronunciation_panel(s: &App) -> El {
 /// Advanced render settings, closed by default.
 fn advanced_block(s: &App) -> El {
     let mut block = col().gap(space::S2);
-    block = block.child(button("voice-advanced", tr!("Advanced", "Gelişmiş"), true, |s, _| s.voice.advanced_open = !s.voice.advanced_open));
+    block =
+        block.child(button("voice-advanced", tr!("Advanced", "Gelişmiş"), true, |s, _| s.voice.advanced_open = !s.voice.advanced_open));
     if !s.voice.advanced_open {
         return block;
     }
-    let para = s.voice.panel_para().map(|p| trf!("Paragraph {p}", "Paragraf {p}")).unwrap_or_else(|| tr!("Paragraph –", "Paragraf –").into());
+    let para =
+        s.voice.panel_para().map(|p| trf!("Paragraph {p}", "Paragraf {p}")).unwrap_or_else(|| tr!("Paragraph –", "Paragraf –").into());
     block
         .child(adv_text(s, "voice-guidance", tr!("Guidance", "Yönlendirme"), |s| &s.voice.adv_guidance, |s| &mut s.voice.adv_guidance))
         .child(adv_text(s, "voice-seed", tr!("Base seed", "Temel tohum"), |s| &s.voice.adv_seed, |s| &mut s.voice.adv_seed))
@@ -680,9 +664,25 @@ fn advanced_block(s: &App) -> El {
         .child(auto_fix_switch(s.settings.voice_auto_fix))
         .child(picks_switch(s.settings.burst_save_picks))
         .child(adv_text(s, "voice-en", tr!("English terms (,)", "İngilizce terimler (,)"), |s| &s.voice.adv_en, |s| &mut s.voice.adv_en))
-        .child(adv_text(s, "voice-quote", tr!("Quote terms (,)", "Tırnaklı terimler (,)"), |s| &s.voice.adv_quote, |s| &mut s.voice.adv_quote))
-        .child(adv_text(s, "voice-respell", tr!("Respell OLD=NEW (,)", "Okunuş ESKİ=YENİ (,)"), |s| &s.voice.adv_respell, |s| &mut s.voice.adv_respell))
-        .child(text(trf!("{para} guidance/seed (empty = default)", "{para} yönlendirme/tohum (boş = varsayılan)")).font(type_::LABEL).color(crate::style::theme().text_secondary))
+        .child(adv_text(
+            s,
+            "voice-quote",
+            tr!("Quote terms (,)", "Tırnaklı terimler (,)"),
+            |s| &s.voice.adv_quote,
+            |s| &mut s.voice.adv_quote,
+        ))
+        .child(adv_text(
+            s,
+            "voice-respell",
+            tr!("Respell OLD=NEW (,)", "Okunuş ESKİ=YENİ (,)"),
+            |s| &s.voice.adv_respell,
+            |s| &mut s.voice.adv_respell,
+        ))
+        .child(
+            text(trf!("{para} guidance/seed (empty = default)", "{para} yönlendirme/tohum (boş = varsayılan)"))
+                .font(type_::LABEL)
+                .color(crate::style::theme().text_secondary),
+        )
         .child(adv_text(
             s,
             "voice-para-guidance",
@@ -718,13 +718,7 @@ fn tr_rule_switch(on: bool) -> El {
         .child(text(tr!("Turkish syllable length", "Türkçe hece uzunluğu")).font(type_::LABEL).color(t.text_secondary))
 }
 
-fn adv_text(
-    s: &App,
-    key: &str,
-    label: &str,
-    get: fn(&App) -> &TextEdit,
-    set: fn(&mut App) -> &mut TextEdit,
-) -> El {
+fn adv_text(s: &App, key: &str, label: &str, get: fn(&App) -> &TextEdit, set: fn(&mut App) -> &mut TextEdit) -> El {
     let t = crate::style::theme();
     row().gap(space::S2).child(text(label).font(type_::LABEL).color(t.text_secondary).w(140.0)).child(
         text_input(get(s), type_::BODY)
@@ -759,7 +753,10 @@ fn script_field(s: &App) -> El {
         .key("voice-script")
         .w_full()
         .padding(space::S2)
-        .placeholder(tr!("Paste the script here, one paragraph per block", "Metni buraya yapıştırın, her blokta bir paragraf"), t.text_secondary)
+        .placeholder(
+            tr!("Paste the script here, one paragraph per block", "Metni buraya yapıştırın, her blokta bir paragraf"),
+            t.text_secondary,
+        )
         .on_edit(|s: &mut App| &mut s.voice.script_field);
     // A multi-line field paints its whole text, so a fixed height on the field itself
     // would spill the lines over the status below. The scroll viewport clips them and
@@ -812,10 +809,7 @@ fn burst_pick_panel(s: &App, pick: &crate::voice::autofix::BurstPick, n: usize, 
     for c in ranked {
         let para = pick.para;
         let (id, p, b) = (c.take, c.prob, c.band0);
-        let label = trf!(
-            "▶ take {id} · p {p:.2} · {b:.1} dB",
-            "▶ çekim {id} · p {p:.2} · {b:.1} dB"
-        );
+        let label = trf!("▶ take {id} · p {p:.2} · {b:.1} dB", "▶ çekim {id} · p {p:.2} · {b:.1} dB");
         plays = plays.child(button(&format!("voice-burst-play-{id}"), &label, true, move |s, _| {
             let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
             voice.play_take(transcribe.player_mut(), para, id)
@@ -831,16 +825,19 @@ fn burst_pick_panel(s: &App, pick: &crate::voice::autofix::BurstPick, n: usize, 
             row()
                 .gap(space::S2)
                 .flex_wrap()
-                .child(button("voice-burst-use", tr!("Use this take", "Bu çekimi kullan"), !s.voice.is_busy(), |s, _| {
-                    s.voice.burst_use()
-                }))
-                .child(button("voice-burst-more", tr!("Try 3 more", "3 tane daha dene"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
-                    let store = s.token_store();
-                    let settings = s.settings.clone();
-                    let cpu = false;
-                    let (engine, voice) = (&mut s.transcribe, &mut s.voice);
-                    voice.burst_try_more(engine.engine_mut(), &settings, store, cpu)
-                }))
+                .child(button("voice-burst-use", tr!("Use this take", "Bu çekimi kullan"), !s.voice.is_busy(), |s, _| s.voice.burst_use()))
+                .child(button(
+                    "voice-burst-more",
+                    tr!("Try 3 more", "3 tane daha dene"),
+                    !s.voices.is_busy() && !s.voice.is_busy(),
+                    |s, _| {
+                        let store = s.token_store();
+                        let settings = s.settings.clone();
+                        let cpu = false;
+                        let (engine, voice) = (&mut s.transcribe, &mut s.voice);
+                        voice.burst_try_more(engine.engine_mut(), &settings, store, cpu)
+                    },
+                ))
                 .child(button("voice-burst-skip", tr!("Skip", "Atla"), true, |s, _| s.voice.burst_skip()))
                 .child(button("voice-burst-close", tr!("Close", "Kapat"), true, |s, _| s.voice.burst_close())),
         )
@@ -849,7 +846,8 @@ fn burst_pick_panel(s: &App, pick: &crate::voice::autofix::BurstPick, n: usize, 
 /// The status line, with the burst fix button and Cancel in the same row.
 fn status_row(s: &App) -> El {
     let v = &s.voice;
-    let status = text(status_text(&v.state)).key("voice-status").font(type_::BODY).color(status_color(&v.state)).wrap().grow(1.0).min_w(0.0);
+    let status =
+        text(status_text(&v.state)).key("voice-status").font(type_::BODY).color(status_color(&v.state)).wrap().grow(1.0).min_w(0.0);
     let mut row_el = row().w_full().center_y().gap(space::S2).flex_wrap().child(status);
     match &v.preload {
         crate::voice::state::Preload::Running => {
@@ -928,9 +926,7 @@ fn burst_extra(s: &App) -> El {
                     let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
                     voice.play_burst_ab(i, false, transcribe.player_mut())
                 }))
-                .child(button(&format!("voice-autofix-revert-{i}"), tr!("Revert", "Geri al"), true, move |s, _| {
-                    s.voice.revert_burst(i)
-                })),
+                .child(button(&format!("voice-autofix-revert-{i}"), tr!("Revert", "Geri al"), true, move |s, _| s.voice.revert_burst(i))),
         );
     }
     block
@@ -957,7 +953,12 @@ fn auto_fix_switch(on: bool) -> El {
         .center_y()
         .gap(space::S2)
         .child(track.cursor(rune::Cursor::Pointer).on_press(move |s: &mut App| s.set_voice_auto_fix(!on)).child(knob))
-        .child(text(tr!("Fix bursts after render", "Render sonrası otomatik düzelt")).key("voice-auto-fix-label").font(type_::LABEL).color(t.text_secondary))
+        .child(
+            text(tr!("Fix bursts after render", "Render sonrası otomatik düzelt"))
+                .key("voice-auto-fix-label")
+                .font(type_::LABEL)
+                .color(t.text_secondary),
+        )
 }
 
 /// The "Save my picks for training" switch. On by default and saved with the settings.
@@ -991,8 +992,14 @@ fn picks_switch(on: bool) -> El {
 
 fn status_text(state: &VoiceState) -> String {
     match state {
-        VoiceState::Idle => tr!("Pick a preset, paste a script and press Generate.", "Bir hazır ayar seçin, metni yapıştırın ve Üret'e basın.").into(),
-        VoiceState::Starting(_) => tr!("Starting the voice engine… This takes about a minute the first time.", "Ses motoru başlıyor… İlk seferde yaklaşık bir dakika sürer.").into(),
+        VoiceState::Idle => {
+            tr!("Pick a preset, paste a script and press Generate.", "Bir hazır ayar seçin, metni yapıştırın ve Üret'e basın.").into()
+        }
+        VoiceState::Starting(_) => tr!(
+            "Starting the voice engine… This takes about a minute the first time.",
+            "Ses motoru başlıyor… İlk seferde yaklaşık bir dakika sürer."
+        )
+        .into(),
         VoiceState::Rendering { progress, .. } => progress.clone(),
         VoiceState::Autofixing { progress } => progress.clone(),
         VoiceState::Ready | VoiceState::PickingBurst => tr!("Done.", "Bitti.").into(),
@@ -1055,8 +1062,7 @@ fn mute_button(s: &App) -> El {
     let t = crate::style::theme();
     let muted = s.volume() == 0;
     let label = if muted { tr!("Unmute", "Sesi aç") } else { tr!("Mute", "Sesi kapat") };
-    el()
-        .key("voice-volume-mute")
+    el().key("voice-volume-mute")
         .role("button")
         .label(label)
         .help(label)
@@ -1080,8 +1086,7 @@ fn volume_slider(s: &App) -> El {
     let frac = f32::from(value) / 100.0;
     let filled = (frac * W).max(2.0);
     let knob = (frac * (W - KNOB)).clamp(0.0, W - KNOB);
-    el()
-        .key("voice-volume")
+    el().key("voice-volume")
         .role("slider")
         .label(tr!("Volume", "Ses düzeyi"))
         .a11y_value(format!("{value}%"))
@@ -1143,8 +1148,7 @@ fn play_button(s: &App, ready: bool) -> El {
     } else {
         b
     };
-    b.child(rune::icon(icon, 13.0).color(p.teal_text))
-        .child(text(label).font(type_::LABEL).color(p.teal_text))
+    b.child(rune::icon(icon, 13.0).color(p.teal_text)).child(text(label).font(type_::LABEL).color(p.teal_text))
 }
 
 /// A gray icon button of the bar. `label` is its tooltip and its name for a screen reader.
@@ -1176,11 +1180,8 @@ fn transport_button(
 
 // The bar's icons. The app ships no icon set, so these are small inline vectors in the
 // same 16-point grid rune draws its own icons on.
-static ICON_PLAY: rune::Icon = rune::Icon {
-    name: "voice-player-play",
-    view: 16.0,
-    body: r#"<path d="M5 2.9L13 8L5 13.1Z" fill="currentColor"/>"#,
-};
+static ICON_PLAY: rune::Icon =
+    rune::Icon { name: "voice-player-play", view: 16.0, body: r#"<path d="M5 2.9L13 8L5 13.1Z" fill="currentColor"/>"# };
 static ICON_PAUSE: rune::Icon = rune::Icon {
     name: "voice-player-pause",
     view: 16.0,

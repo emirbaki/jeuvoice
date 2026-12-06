@@ -85,10 +85,7 @@ impl<'a> Capture<'a> {
         // SAFETY: the stream belongs to the bound context, and the calling thread has
         // exclusive use of it for the capture.
         check(unsafe {
-            sys::cuStreamBeginCapture_v2(
-                gpu.stream().cu_stream(),
-                sys::CUstreamCaptureMode_enum_CU_STREAM_CAPTURE_MODE_THREAD_LOCAL,
-            )
+            sys::cuStreamBeginCapture_v2(gpu.stream().cu_stream(), sys::CUstreamCaptureMode_enum_CU_STREAM_CAPTURE_MODE_THREAD_LOCAL)
         })?;
         Ok(Self { ctx: gpu.ctx(), stream: gpu.stream(), active: true })
     }
@@ -139,9 +136,5 @@ impl Drop for Capture<'_> {
 
 /// Turns a raw driver result into an error with plain words.
 fn check(code: sys::CUresult) -> Result<(), GpuError> {
-    if code == sys::cudaError_enum_CUDA_SUCCESS {
-        Ok(())
-    } else {
-        Err(GpuError::Graph(format!("{:?}", cuda_core::DriverError(code))))
-    }
+    if code == sys::cudaError_enum_CUDA_SUCCESS { Ok(()) } else { Err(GpuError::Graph(format!("{:?}", cuda_core::DriverError(code)))) }
 }

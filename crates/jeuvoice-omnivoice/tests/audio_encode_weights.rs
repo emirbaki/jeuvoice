@@ -18,27 +18,12 @@ fn the_encoder_weights_load_and_the_weight_norm_is_folded() {
     let gpu = Gpu::open(0).unwrap();
     let dir = model();
     let w = EncoderWeights::load(&gpu, &dir).unwrap();
-    eprintln!(
-        "encoder: {} tensors, {:.1} MB, loaded in {:.2} s",
-        w.len(),
-        w.weight_bytes as f64 / 1e6,
-        w.load_seconds
-    );
+    eprintln!("encoder: {} tensors, {:.1} MB, loaded in {:.2} s", w.len(), w.weight_bytes as f64 / 1e6, w.load_seconds);
     assert_eq!(w.len(), 376, "the encoder tensor count changed");
     assert!(w.weight_bytes < 600_000_000, "the encoder took {} bytes", w.weight_bytes);
 
-    let folded = w.arena.download::<half::f16>(
-        &gpu,
-        w.get("semantic_model.encoder.pos_conv_embed.conv.weight_folded"),
-    ).unwrap();
-    let expect = [
-        -0.0023606662f32,
-        0.0012629046,
-        0.0008990953,
-        -0.0012786894,
-        -0.0017356289,
-        -0.0020006236,
-    ];
+    let folded = w.arena.download::<half::f16>(&gpu, w.get("semantic_model.encoder.pos_conv_embed.conv.weight_folded")).unwrap();
+    let expect = [-0.0023606662f32, 0.0012629046, 0.0008990953, -0.0012786894, -0.0017356289, -0.0020006236];
     for (i, want) in expect.iter().enumerate() {
         let got = folded[i].to_f32();
         assert!((got - want).abs() < 2e-5, "folded weight {i}: {got} vs {want}");

@@ -22,10 +22,7 @@ use std::sync::OnceLock;
 use fancy_regex::{Captures, Regex};
 use jeuvoice_core::turkish::{number_to_words, ordinal_to_words, tr_lower};
 
-use numbers::{
-    attach_suffix, digits_to_words, harmonize_clitic, is_thousands, read_digit_group, read_long_digits, read_number,
-    VOWELS,
-};
+use numbers::{VOWELS, attach_suffix, digits_to_words, harmonize_clitic, is_thousands, read_digit_group, read_long_digits, read_number};
 
 use lexicon as l;
 
@@ -292,10 +289,7 @@ fn tail_words(context: &str) -> Vec<String> {
         Some(i) => &context[i + 1..],
         None => context,
     };
-    tail.split(|c: char| !is_low(c))
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect()
+    tail.split(|c: char| !is_low(c)).filter(|w| !w.is_empty()).map(str::to_string).collect()
 }
 
 fn month_words() -> Vec<String> {
@@ -308,9 +302,7 @@ fn has_word(context: &str, words: &[&str], last: usize) -> bool {
         return false;
     }
     let len = toks.len();
-    toks[len.saturating_sub(last)..]
-        .iter()
-        .any(|t| words.iter().any(|w| t.starts_with(&tr_lower(w))))
+    toks[len.saturating_sub(last)..].iter().any(|t| words.iter().any(|w| t.starts_with(&tr_lower(w))))
 }
 
 fn cue_word(tok: &str, cues: &[&str]) -> bool {
@@ -319,7 +311,11 @@ fn cue_word(tok: &str, cues: &[&str]) -> bool {
         tok == c
             || (!l::ID_EXACT.contains(&c.as_str())
                 && tok.starts_with(&c)
-                && nominal_suffix_re().find(&tok[c.len()..]).ok().flatten().is_some_and(|m| m.start() == 0 && m.end() == tok.len() - c.len()))
+                && nominal_suffix_re()
+                    .find(&tok[c.len()..])
+                    .ok()
+                    .flatten()
+                    .is_some_and(|m| m.start() == 0 && m.end() == tok.len() - c.len()))
     })
 }
 
@@ -337,7 +333,7 @@ fn quantity_before(context: &str) -> bool {
 }
 
 fn quantity_after(after: &str) -> bool {
-    after_word(after).is_some_and(|w| cue_word(&w, &l::QUANTITY_AFTER))
+    after_word(after).is_some_and(|w| cue_word(&w, l::QUANTITY_AFTER))
 }
 
 fn after_word(text: &str) -> Option<String> {
@@ -352,20 +348,14 @@ fn quantity(context: &str, after: &str) -> bool {
 
 // --------------------------------------------------------------------------- regexes
 
-regex!(
-    emoji_re,
-    "[\u{1F000}-\u{1FAFF}\u{1FC00}-\u{1FFFD}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2300}-\u{23FF}\u{FE0E}\u{FE0F}\u{20E3}]+"
-);
+regex!(emoji_re, "[\u{1F000}-\u{1FAFF}\u{1FC00}-\u{1FFFD}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{2300}-\u{23FF}\u{FE0E}\u{FE0F}\u{20E3}]+");
 regex!(apostrophe_between_re, r"(?<=\w)[’‘`´ʼ′](?=\w)");
 regex!(double_quote_re, r#"[“”„«»]"#);
 regex!(single_quote_re, r"[’‘]");
 regex!(dash_between_digits_re, r"(?<=\d)\s?[–—]\s?(?=\d)");
 regex!(dash_space_re, r"\s[–—]\s");
 regex!(spaces_re, r"[ \t]+");
-regex!(
-    product_re,
-    r"(?<=\d)[ \t]?[x×*][ \t]?(?=[\d₺$€£])"
-);
+regex!(product_re, r"(?<=\d)[ \t]?[x×*][ \t]?(?=[\d₺$€£])");
 regex!(
     phone_re,
     r"(?<![\w+])(\+90[\s.-]?|0[\s.-]?)?\(?([2-58]\d{2})\)?[\s.-]?(\d{3})[\s.-]?(\d{2})[\s.-]?(\d{2})(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w])"
@@ -375,39 +365,21 @@ regex!(
     ymd_re,
     r"(?<![\w.,])((?:1[89]|20)\d{2})(?:/(\d{1,2})/(\d{1,2})|\.(\d{2})\.(\d{2}))(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,/]\d)"
 );
-regex!(
-    iso_date_re,
-    r"(?<![\w.,])(\d{4})-(\d{2})-(\d{2})(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)"
-);
-regex!(
-    dmy_re,
-    r"(?<![\w.,])(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)"
-);
-regex!(
-    month_year_re,
-    r"(?<![\w.,])(0?[1-9]|1[0-2])[./]((?:19|20)\d{2})(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)"
-);
+regex!(iso_date_re, r"(?<![\w.,])(\d{4})-(\d{2})-(\d{2})(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)");
+regex!(dmy_re, r"(?<![\w.,])(\d{1,2})([./-])(\d{1,2})\2(\d{4}|\d{2})(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)");
+regex!(month_year_re, r"(?<![\w.,])(0?[1-9]|1[0-2])[./]((?:19|20)\d{2})(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)");
 regex!(
     time_range_re,
     r"(?<![\w.,])([01]?\d|2[0-4])[:.]([0-5]\d)\s?-\s?([01]?\d|2[0-4])[:.]([0-5]\d)(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)"
 );
-regex!(
-    time_colon_re,
-    r"(?<![\w.,])([01]?\d|2[0-4]):([0-5]\d)(?::([0-5]\d))?(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)"
-);
-regex!(
-    time_dot_re,
-    r"(?<![\w.,])([01]?\d|2[0-4])\.([0-5]\d)(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)"
-);
+regex!(time_colon_re, r"(?<![\w.,])([01]?\d|2[0-4]):([0-5]\d)(?::([0-5]\d))?(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)");
+regex!(time_dot_re, r"(?<![\w.,])([01]?\d|2[0-4])\.([0-5]\d)(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)");
 regex!(between_re, r"^[ \t]+(?:arası|arasında|arasındaki|aralığı|aralığında)\b");
 regex!(
     degree_re,
     r"(?<![\w.,])(-?(?:-?\d{1,3}(?:\.\d{3})+(?:,\d+)?|-?\d+[.,]\d+|-?\d+))\s?°\s?([CF])?(?![a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ])(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?"
 );
-regex!(
-    power_re,
-    r"(?:(?<![\w])([A-Za-z]{1,2}|\d+(?:[.,]\d+)?)|(\)))([²³])(?![\w])"
-);
+regex!(power_re, r"(?:(?<![\w])([A-Za-z]{1,2}|\d+(?:[.,]\d+)?)|(\)))([²³])(?![\w])");
 regex!(
     alnum_re,
     r"(?<![\w'])(?=[a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ\d-]*\d)(?=[a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ\d-]*[A-ZÇĞİÖŞÜÂÎÛ])([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ\d]+(?:-[a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ\d]+)*(?:(?<=\d)[.,]\d+)?)(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w]|[.,]\d)"
@@ -423,10 +395,7 @@ regex!(
     roman_re,
     r"(?<![\w.])(M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3}))\.(?=\s+([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ][a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ']*))"
 );
-regex!(
-    ordinal_dot_re,
-    r"(?<![\w.,])(\d{1,4})\.(?=\s+([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ][a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ']*))"
-);
+regex!(ordinal_dot_re, r"(?<![\w.,])(\d{1,4})\.(?=\s+([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ][a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ']*))");
 regex!(list_re, r"(?<![\w.,])\d+(?:,\d+){2,}(?![\w.,])");
 regex!(version_x_re, r"(?<![\w.,])(\d+(?:\.\d+)*)\.[xX](?![\w])");
 regex!(version_re, r"(?<![\w.,])\d+(?:\.\d+){2,}(?![\w]|[.,]\d)");
@@ -439,18 +408,9 @@ regex!(letter_dot_digit_re, r"([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+)\.(
 regex!(leftover_digits_re, r"(\d+)(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?");
 regex!(sentence_split_re, r"(?<=[.!?])\s+");
 regex!(caps_word_re, r"[a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+");
-regex!(
-    acronym_re,
-    r"(?<![\w'])([A-ZÇĞİÖŞÜÂÎÛ][A-ZÇĞİÖŞÜÂÎÛ]+|PhD)(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w])"
-);
-regex!(
-    single_letter_re,
-    r"(?<![\w'.])([A-DF-NPR-ZÇĞİÖŞÜÂÎÛ])(?=\s+[a-zçğıöşüâîû])"
-);
-regex!(
-    single_letter_suffix_re,
-    r"(?<![\w'.])([A-NPR-ZÇĞİÖŞÜÂÎÛ])'([a-zçğıöşüâîû]+|[A-ZÇĞİÖŞÜÂÎÛ]+)(?![\w'])"
-);
+regex!(acronym_re, r"(?<![\w'])([A-ZÇĞİÖŞÜÂÎÛ][A-ZÇĞİÖŞÜÂÎÛ]+|PhD)(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w])");
+regex!(single_letter_re, r"(?<![\w'.])([A-DF-NPR-ZÇĞİÖŞÜÂÎÛ])(?=\s+[a-zçğıöşüâîû])");
+regex!(single_letter_suffix_re, r"(?<![\w'.])([A-NPR-ZÇĞİÖŞÜÂÎÛ])'([a-zçğıöşüâîû]+|[A-ZÇĞİÖŞÜÂÎÛ]+)(?![\w'])");
 regex!(initial_re, r"(?<![\w'.])([A-ZÇĞİÖŞÜÂÎÛ])\.(?=\s+[A-ZÇĞİÖŞÜÂÎÛ])");
 regex!(symbol_and_re, r"\s&\s|(?<=\w)&(?=\w)");
 regex!(symbol_x_re, r"(?<=\d)\s?[x×]\s?(?=\d)");
@@ -511,19 +471,12 @@ fn name_re() -> &'static Regex {
         let mut keys: Vec<&str> = name_table().iter().map(|(k, _)| k.as_str()).collect();
         keys.sort_by_key(|k| std::cmp::Reverse(k.chars().count()));
         let alt = keys.iter().map(|k| escape(k)).collect::<Vec<_>>().join("|");
-        Regex::new(&format!(
-            r"(?<![\w@./:\\])(?<!\w')({alt})(?:'([{LET}]+))?(?![\w@+]|'[{LET}]|[./:]\w)"
-        ))
-        .expect("the name expression")
+        Regex::new(&format!(r"(?<![\w@./:\\])(?<!\w')({alt})(?:'([{LET}]+))?(?![\w@+]|'[{LET}]|[./:]\w)")).expect("the name expression")
     })
 }
 
 fn spoken_name(written: &str) -> String {
-    name_table()
-        .iter()
-        .find(|(k, _)| k == written)
-        .map(|(_, v)| v.clone())
-        .unwrap_or_else(|| written.to_string())
+    name_table().iter().find(|(k, _)| k == written).map(|(_, v)| v.clone()).unwrap_or_else(|| written.to_string())
 }
 
 regex!(
@@ -532,10 +485,7 @@ regex!(
 );
 regex!(email_re, r"\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b");
 regex!(iban_re, r"\bTR\s?(\d{2})((?:\s?\d{4}){5})\s?(\d{2})\b");
-regex!(
-    plate_re,
-    r"(?<![\w])(0[1-9]|[1-7]\d|8[01])\s([A-ZÇĞİÖŞÜÂÎÛ]{1,3})\s(\d{2,5})(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w])"
-);
+regex!(plate_re, r"(?<![\w])(0[1-9]|[1-7]\d|8[01])\s([A-ZÇĞİÖŞÜÂÎÛ]{1,3})\s(\d{2,5})(?:'([a-zçğıöşüâîûA-ZÇĞİÖŞÜÂÎÛ]+))?(?![\w])");
 regex!(iban_group_re, r"\d{4}");
 
 fn abbreviation_table() -> &'static Vec<(String, String)> {
@@ -563,11 +513,7 @@ fn abbreviation_re() -> &'static Regex {
 }
 
 fn spoken_abbreviation(key: &str) -> String {
-    abbreviation_table()
-        .iter()
-        .find(|(k, _)| k == key)
-        .map(|(_, v)| v.clone())
-        .unwrap_or_else(|| key.to_string())
+    abbreviation_table().iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_else(|| key.to_string())
 }
 
 fn number_suffix_re() -> &'static Regex {
@@ -612,11 +558,7 @@ fn speed_re() -> &'static Regex {
 fn money_prefix_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(&format!(
-            r"(?<![\w])(₺|\$|€|£|¥|₽)\s?({})(?:'([{LET}]+))?(?![\w]|[.,]\d)",
-            numu()
-        ))
-        .expect("the money prefix expression")
+        Regex::new(&format!(r"(?<![\w])(₺|\$|€|£|¥|₽)\s?({})(?:'([{LET}]+))?(?![\w]|[.,]\d)", numu())).expect("the money prefix expression")
     })
 }
 
@@ -643,20 +585,14 @@ fn scale_money_re() -> &'static Regex {
 fn percent_prefix_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(&format!(
-            r"(?<![\w])([%‰])\s?({})(?:\s?-\s?%?\s?({}))?(?:'([{LET}]+))?(?![\w]|[.,]\d)",
-            numu(),
-            numu()
-        ))
-        .expect("the percent prefix expression")
+        Regex::new(&format!(r"(?<![\w])([%‰])\s?({})(?:\s?-\s?%?\s?({}))?(?:'([{LET}]+))?(?![\w]|[.,]\d)", numu(), numu()))
+            .expect("the percent prefix expression")
     })
 }
 
 fn percent_postfix_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(&format!(r"(?<![\w.,])({})\s?%(?:'([{LET}]+))?(?![\w])", numu())).expect("the percent postfix expression")
-    })
+    RE.get_or_init(|| Regex::new(&format!(r"(?<![\w.,])({})\s?%(?:'([{LET}]+))?(?![\w])", numu())).expect("the percent postfix expression"))
 }
 
 fn numu() -> &'static str {
@@ -671,7 +607,7 @@ fn pass_preclean(text: &str) -> String {
     text = text.replace(MARK, "");
     text = emoji_re().replace_all(&text, " ").into_owned();
     text.retain(|c| !matches!(c, '\u{200b}' | '\u{200c}' | '\u{200d}' | '\u{feff}'));
-    text = text.replace('\u{00a0}', " ").replace('\u{202f}', " ");
+    text = text.replace(['\u{00a0}', '\u{202f}'], " ");
     text = apostrophe_between_re().replace_all(&text, "'").into_owned();
     text = double_quote_re().replace_all(&text, "\"").into_owned();
     text = single_quote_re().replace_all(&text, "'").into_owned();
@@ -684,7 +620,7 @@ fn pass_preclean(text: &str) -> String {
 }
 
 fn pass_names(text: &str) -> String {
-    sub(name_re(), text, &|caps: &Captures<'_>| {
+    sub(name_re(), text, |caps: &Captures<'_>| {
         let written = group(caps, 1);
         let spoken = suffix_of(&spoken_name(written), group(caps, 2));
         let first_upper = written.chars().next().is_some_and(|c| c.is_uppercase());
@@ -693,7 +629,7 @@ fn pass_names(text: &str) -> String {
 }
 
 fn pass_abbreviations(text: &str) -> String {
-    let out = sub(abbreviation_re(), text, &|caps: &Captures<'_>| {
+    let out = sub(abbreviation_re(), text, |caps: &Captures<'_>| {
         let key = group(caps, 1);
         let mut out = spoken_abbreviation(key);
         if l::SENTENCE_FINAL_ABBR.contains(&key) {
@@ -718,10 +654,7 @@ fn pass_abbreviations(text: &str) -> String {
             format!("{spoken} ")
         })
         .into_owned();
-    page_re().replace_all(&out, |caps: &Captures<'_>| {
-        if group(caps, 1) == "s" { "sayfa " } else { "cilt " }
-    })
-    .into_owned()
+    page_re().replace_all(&out, |caps: &Captures<'_>| if group(caps, 1) == "s" { "sayfa " } else { "cilt " }).into_owned()
 }
 
 regex!(number_abbreviation_re, r"(?<![\w.])(No|Nu|NO)\s?[:.]\s?(?=\d)");
@@ -734,7 +667,11 @@ fn pass_products(text: &str) -> String {
             let whole = caps.get(0).map(|m| m.as_str()).unwrap_or("");
             let start = caps.get(0).map(|m| m.start()).unwrap_or(0);
             let bytes = text.as_bytes();
-            if whole.trim() == "x" && start > 0 && bytes.get(start - 1) == Some(&b'0') && (start < 2 || !bytes[start - 2].is_ascii_alphanumeric()) {
+            if whole.trim() == "x"
+                && start > 0
+                && bytes.get(start - 1) == Some(&b'0')
+                && (start < 2 || !bytes[start - 2].is_ascii_alphanumeric())
+            {
                 return whole.to_string();
             }
             " çarpı ".to_string()
@@ -781,7 +718,11 @@ fn read_web_token(token: &str) -> String {
             _ if lower == "io" => "ay o".to_string(),
             _ if lower == "ai" => "ey ay".to_string(),
             _ if is_decimal(&piece) => {
-                if piece.len() <= 4 { read_digit_group(&piece) } else { digits_to_words(&piece) }
+                if piece.len() <= 4 {
+                    read_digit_group(&piece)
+                } else {
+                    digits_to_words(&piece)
+                }
             }
             _ => tr_lower(&piece),
         };
@@ -791,8 +732,8 @@ fn read_web_token(token: &str) -> String {
 }
 
 fn pass_web(text: &str) -> String {
-    let text = sub(email_re(), text, &|caps: &Captures<'_>| read_web_token(group(caps, 0)));
-    sub(url_re(), &text, &|caps: &Captures<'_>| {
+    let text = sub(email_re(), text, |caps: &Captures<'_>| read_web_token(group(caps, 0)));
+    sub(url_re(), &text, |caps: &Captures<'_>| {
         let token = group(caps, 0);
         let lower = token.to_lowercase();
         let stripped = if lower.starts_with("https://") {
@@ -807,7 +748,7 @@ fn pass_web(text: &str) -> String {
 }
 
 fn pass_iban(text: &str) -> String {
-    sub(iban_re(), text, &|caps: &Captures<'_>| {
+    sub(iban_re(), text, |caps: &Captures<'_>| {
         let mut groups = vec![read_digit_group(group(caps, 1))];
         for found in iban_group_re().find_iter(group(caps, 2)).flatten() {
             groups.push(digits_to_words(found.as_str()));
@@ -818,20 +759,17 @@ fn pass_iban(text: &str) -> String {
 }
 
 fn pass_plates(text: &str) -> String {
-    sub(plate_re(), text, &|caps: &Captures<'_>| {
+    sub(plate_re(), text, |caps: &Captures<'_>| {
         let letters = letters(group(caps, 2));
         let num = group(caps, 3);
-        let tail = if num.len() == 4 {
-            format!("{} {}", read_digit_group(&num[..2]), read_digit_group(&num[2..]))
-        } else {
-            read_digit_group(num)
-        };
+        let tail =
+            if num.len() == 4 { format!("{} {}", read_digit_group(&num[..2]), read_digit_group(&num[2..])) } else { read_digit_group(num) };
         suffix_of(&format!("{} {letters} {tail}", read_digit_group(group(caps, 1))), group(caps, 4))
     })
 }
 
 fn pass_phones(text: &str) -> String {
-    let out = sub(phone_re(), text, &|caps: &Captures<'_>| {
+    let out = sub(phone_re(), text, |caps: &Captures<'_>| {
         let prefix = group(caps, 1);
         let area = group(caps, 2);
         let whole = caps.get(0).map(|m| m.as_str()).unwrap_or("");
@@ -852,12 +790,8 @@ fn pass_phones(text: &str) -> String {
         parts.push(suffix_of(&read_digit_group(group(caps, 5)), group(caps, 6)));
         parts.join(", ")
     });
-    sub(phone_444_re(), &out, &|caps: &Captures<'_>| {
-        format!(
-            "dört yüz kırk dört, {}, {}",
-            read_digit_group(group(caps, 2)),
-            read_digit_group(group(caps, 3))
-        )
+    sub(phone_444_re(), &out, |caps: &Captures<'_>| {
+        format!("dört yüz kırk dört, {}, {}", read_digit_group(group(caps, 2)), read_digit_group(group(caps, 3)))
     })
 }
 
@@ -871,7 +805,7 @@ fn date_words(d: u64, mo: u64, y: Option<&str>) -> String {
 }
 
 fn pass_dates(text: &str) -> String {
-    let text = sub(ymd_re(), text, &|caps: &Captures<'_>| {
+    let text = sub(ymd_re(), text, |caps: &Captures<'_>| {
         let y = group(caps, 1);
         let mo = group_opt(caps, 2).or_else(|| group_opt(caps, 4)).unwrap_or("");
         let d = group_opt(caps, 3).or_else(|| group_opt(caps, 5)).unwrap_or("");
@@ -882,7 +816,7 @@ fn pass_dates(text: &str) -> String {
             original(caps)
         }
     });
-    let text = sub(iso_date_re(), &text, &|caps: &Captures<'_>| {
+    let text = sub(iso_date_re(), &text, |caps: &Captures<'_>| {
         let y = group(caps, 1);
         let (mo, d) = (group(caps, 2).parse::<u64>().unwrap_or(0), group(caps, 3).parse::<u64>().unwrap_or(0));
         if (1..=12).contains(&mo) && (1..=31).contains(&d) {
@@ -891,7 +825,7 @@ fn pass_dates(text: &str) -> String {
             original(caps)
         }
     });
-    let text = sub(dmy_re(), &text, &|caps: &Captures<'_>| {
+    let text = sub(dmy_re(), &text, |caps: &Captures<'_>| {
         let d = group(caps, 1).parse::<u64>().unwrap_or(0);
         let mo = group(caps, 3).parse::<u64>().unwrap_or(0);
         if (1..=12).contains(&mo) && (1..=31).contains(&d) {
@@ -900,22 +834,15 @@ fn pass_dates(text: &str) -> String {
             original(caps)
         }
     });
-    sub(month_year_re(), &text, &|caps: &Captures<'_>| {
+    sub(month_year_re(), &text, |caps: &Captures<'_>| {
         let mo = group(caps, 1).parse::<u64>().unwrap_or(0);
         let y = group(caps, 2).parse::<u64>().unwrap_or(0);
-        suffix_of(
-            &format!("{} {}", l::MONTHS[mo as usize], number_to_words(y)),
-            group(caps, 3),
-        )
+        suffix_of(&format!("{} {}", l::MONTHS[mo as usize], number_to_words(y)), group(caps, 3))
     })
 }
 
 fn ila(text: &str, end: usize) -> &'static str {
-    if between_re().find(&text[end..]).ok().flatten().is_some_and(|m| m.start() == 0) {
-        "ile"
-    } else {
-        "ila"
-    }
+    if between_re().find(&text[end..]).ok().flatten().is_some_and(|m| m.start() == 0) { "ile" } else { "ila" }
 }
 
 fn time_words(h: &str, mi: &str, s: Option<&str>) -> String {
@@ -935,7 +862,7 @@ fn time_words(h: &str, mi: &str, s: Option<&str>) -> String {
 }
 
 fn pass_times(text: &str) -> String {
-    let text = sub(time_range_re(), text, &|caps: &Captures<'_>| {
+    let text = sub(time_range_re(), text, |caps: &Captures<'_>| {
         let end = caps.get(0).map(|m| m.end()).unwrap_or(0);
         suffix_of(
             &format!(
@@ -947,11 +874,11 @@ fn pass_times(text: &str) -> String {
             group(caps, 5),
         )
     });
-    let text = sub(time_colon_re(), &text, &|caps: &Captures<'_>| {
+    let text = sub(time_colon_re(), &text, |caps: &Captures<'_>| {
         let s = if group(caps, 3).is_empty() { None } else { Some(group(caps, 3)) };
         suffix_of(&time_words(group(caps, 1), group(caps, 2), s), group(caps, 4))
     });
-    sub(time_dot_re(), &text, &|caps: &Captures<'_>| {
+    sub(time_dot_re(), &text, |caps: &Captures<'_>| {
         let start = caps.get(0).map(|m| m.start()).unwrap_or(0);
         let before_start = start.saturating_sub(2);
         let before2 = &text[before_start..start];
@@ -962,7 +889,7 @@ fn pass_times(text: &str) -> String {
         let before = context_before(&text, start, 32);
         let end = caps.get(0).map(|m| m.end()).unwrap_or(0);
         let after = tr_lower(&text[end..(end + 16).min(text.len())]);
-        let mut timey = !group(caps, 3).is_empty() || has_word(&before, &l::TIME_CONTEXT, 3) || mi == "00" || mi == "30";
+        let mut timey = !group(caps, 3).is_empty() || has_word(&before, l::TIME_CONTEXT, 3) || mi == "00" || mi == "30";
         if !timey && after_time_re().find(&after).ok().flatten().is_some_and(|m| m.start() == 0) {
             timey = true;
         }
@@ -982,11 +909,7 @@ fn money_words(amount: &str, currency: &str) -> String {
         if let Some((major, minor)) = m {
             let major = number_to_words(major);
             let minor = minor.parse::<u64>().unwrap_or(0);
-            return if minor == 0 {
-                format!("{major} {currency}")
-            } else {
-                format!("{major} {currency} {} {sub}", number_to_words(minor))
-            };
+            return if minor == 0 { format!("{major} {currency}") } else { format!("{major} {currency} {} {sub}", number_to_words(minor)) };
         }
     }
     format!("{} {currency}", read_number(amount, "virgül"))
@@ -1005,33 +928,30 @@ fn money_amount_re(amount: &str) -> Option<(u64, String)> {
 }
 
 fn pass_money(text: &str) -> String {
-    let text = sub(money_prefix_re(), text, &|caps: &Captures<'_>| {
+    let text = sub(money_prefix_re(), text, |caps: &Captures<'_>| {
         let sym = group(caps, 1);
         let word = l::currency_word(sym).unwrap_or("");
         suffix_of(&money_words(group(caps, 2), word), group(caps, 3))
     });
-    let text = sub(money_postfix_re(), &text, &|caps: &Captures<'_>| {
+    let text = sub(money_postfix_re(), &text, |caps: &Captures<'_>| {
         let a = group(caps, 1);
         let b = group(caps, 2);
         let word = l::currency_word(group(caps, 3)).unwrap_or("");
         let end = caps.get(0).map(|m| m.end()).unwrap_or(0);
         if !b.is_empty() {
-            suffix_of(
-                &format!("{} {} {}", read_number(a, "virgül"), ila(&text, end), money_words(b, word)),
-                group(caps, 4),
-            )
+            suffix_of(&format!("{} {} {}", read_number(a, "virgül"), ila(&text, end), money_words(b, word)), group(caps, 4))
         } else {
             suffix_of(&money_words(a, word), group(caps, 4))
         }
     });
-    sub(scale_money_re(), &text, &|caps: &Captures<'_>| {
+    sub(scale_money_re(), &text, |caps: &Captures<'_>| {
         let word = l::currency_word(group(caps, 2)).unwrap_or("");
         suffix_of(&format!("{} {word}", group(caps, 1)), group(caps, 3))
     })
 }
 
 fn pass_percent(text: &str) -> String {
-    let text = sub(percent_prefix_re(), text, &|caps: &Captures<'_>| {
+    let text = sub(percent_prefix_re(), text, |caps: &Captures<'_>| {
         let sym = group(caps, 1);
         let word = if sym == "%" { "yüzde" } else { "binde" };
         let a = group(caps, 2);
@@ -1040,17 +960,17 @@ fn pass_percent(text: &str) -> String {
         let body = if b.is_empty() {
             read_number(a, "virgül")
         } else {
-            format!("{} {} {}", read_number(a, "virgül"), ila(&text, end), read_number(b, "virgül"))
+            format!("{} {} {}", read_number(a, "virgül"), ila(text, end), read_number(b, "virgül"))
         };
         suffix_of(&format!("{word} {body}"), group(caps, 4))
     });
-    sub(percent_postfix_re(), &text, &|caps: &Captures<'_>| {
+    sub(percent_postfix_re(), &text, |caps: &Captures<'_>| {
         suffix_of(&format!("yüzde {}", read_number(group(caps, 1), "virgül")), group(caps, 2))
     })
 }
 
 fn pass_degrees(text: &str) -> String {
-    sub(degree_re(), text, &|caps: &Captures<'_>| {
+    sub(degree_re(), text, |caps: &Captures<'_>| {
         let mut out = format!("{} derece", read_number(group(caps, 1), "virgül"));
         if group(caps, 2) == "F" {
             out.push_str(" fahrenhayt");
@@ -1060,7 +980,7 @@ fn pass_degrees(text: &str) -> String {
 }
 
 fn pass_units(text: &str) -> String {
-    let text = sub(speed_re(), text, &|caps: &Captures<'_>| {
+    let text = sub(speed_re(), text, |caps: &Captures<'_>| {
         let unit = group(caps, 3);
         let (per, word) = l::speed_unit(unit).unwrap_or(("", ""));
         let a = group(caps, 1);
@@ -1069,11 +989,11 @@ fn pass_units(text: &str) -> String {
         let num = if b.is_empty() {
             read_number(a, "virgül")
         } else {
-            format!("{} {} {}", read_number(a, "virgül"), ila(&text, end), read_number(b, "virgül"))
+            format!("{} {} {}", read_number(a, "virgül"), ila(text, end), read_number(b, "virgül"))
         };
         suffix_of(&format!("{per} {num} {word}"), group(caps, 4))
     });
-    sub(unit_re(), &text, &|caps: &Captures<'_>| {
+    sub(unit_re(), &text, |caps: &Captures<'_>| {
         let unit = group(caps, 3);
         let word = l::unit_word(unit).unwrap_or("");
         let a = group(caps, 1);
@@ -1089,7 +1009,7 @@ fn pass_units(text: &str) -> String {
 }
 
 fn pass_powers(text: &str) -> String {
-    sub(power_re(), text, &|caps: &Captures<'_>| {
+    sub(power_re(), text, |caps: &Captures<'_>| {
         let base = if group(caps, 1).is_empty() { group(caps, 2) } else { group(caps, 1) };
         let sup = group(caps, 3);
         if let Some(word) = l::unit_word(&format!("{base}{sup}")) {
@@ -1166,9 +1086,7 @@ fn read_alnum(token: &str) -> String {
 }
 
 fn pass_alnum(text: &str) -> String {
-    sub(alnum_re(), text, &|caps: &Captures<'_>| {
-        suffix_of(&read_alnum(group(caps, 1)), group(caps, 2))
-    })
+    sub(alnum_re(), text, |caps: &Captures<'_>| suffix_of(&read_alnum(group(caps, 1)), group(caps, 2)))
 }
 
 fn attach_number_suffix(n: u64, words: &str, suffix: &str) -> String {
@@ -1185,7 +1103,7 @@ fn attach_number_suffix(n: u64, words: &str, suffix: &str) -> String {
 }
 
 fn pass_ranges(text: &str) -> String {
-    sub(range_re(), text, &|caps: &Captures<'_>| {
+    sub(range_re(), text, |caps: &Captures<'_>| {
         let sa = group(caps, 1);
         let a = group(caps, 2);
         let sb = group(caps, 3);
@@ -1213,7 +1131,7 @@ fn pass_ranges(text: &str) -> String {
         let before = context_before(text, start, 40);
         let after = tr_lower(&text[end..(end + 30).min(text.len())]);
         let score_after = l::SCORE_CONTEXT.iter().any(|w| after.trim_start().starts_with(&tr_lower(w)));
-        if descending || has_word(&before, &l::SCORE_CONTEXT, 3) || score_after {
+        if descending || has_word(&before, l::SCORE_CONTEXT, 3) || score_after {
             return format!("{first} {}", last(bv));
         }
         format!("{first} {} {}", ila(text, end), last(int_value(b).map(|v| v as i64)))
@@ -1226,23 +1144,19 @@ fn address_number(text: &str, start: usize, end: usize) -> bool {
     if words.last().is_some_and(|w| l::ADDRESS_NUMBER_CONTEXT.contains(w)) {
         return true;
     }
-    address_after_re()
-        .find(&tr_lower(&text[end..(end + 16).min(text.len())]))
-        .ok()
-        .flatten()
-        .is_some_and(|m| m.start() == 0)
+    address_after_re().find(&tr_lower(&text[end..(end + 16).min(text.len())])).ok().flatten().is_some_and(|m| m.start() == 0)
 }
 
 regex!(address_after_re, r"^\s*(?:nolu|no'lu|numaralı)\b");
 
 fn pass_fractions(text: &str) -> String {
-    let text = sub(ratio_re(), text, &|caps: &Captures<'_>| {
+    let text = sub(ratio_re(), text, |caps: &Captures<'_>| {
         suffix_of(
             &format!("{} bölü {}", read_number(group(caps, 1), "nokta"), number_to_words(group(caps, 2).parse().unwrap_or(0))),
             group(caps, 3),
         )
     });
-    sub(fraction_re(), &text, &|caps: &Captures<'_>| {
+    sub(fraction_re(), &text, |caps: &Captures<'_>| {
         let a = group(caps, 1).parse::<u64>().unwrap_or(0);
         let b = group(caps, 2).parse::<u64>().unwrap_or(0);
         let suf = group(caps, 3);
@@ -1303,7 +1217,7 @@ fn title_before(text: &str, start: usize) -> bool {
     let from = start.saturating_sub(24);
     let before = &text[from..start];
     let trimmed = before.trim_end_matches([' ', '\t']);
-    if let Some(word) = trimmed.split(|c: char| !is_low(c)).filter(|w| !w.is_empty()).next_back() {
+    if let Some(word) = trimmed.split(|c: char| !is_low(c)).rfind(|w| !w.is_empty()) {
         let full = trimmed.trim_end_matches('.').trim_end();
         if full.ends_with(word) && l::INITIAL_TITLES.contains(&word) {
             return true;
@@ -1313,7 +1227,7 @@ fn title_before(text: &str, start: usize) -> bool {
 }
 
 fn pass_roman(text: &str) -> String {
-    sub(roman_re(), text, &|caps: &Captures<'_>| {
+    sub(roman_re(), text, |caps: &Captures<'_>| {
         let tok = group(caps, 1);
         let next = group(caps, 2);
         if tok.is_empty() || (tok.chars().count() == 1 && !"IVX".contains(tok)) {
@@ -1333,7 +1247,7 @@ fn pass_roman(text: &str) -> String {
 }
 
 fn pass_ordinals(text: &str) -> String {
-    sub(ordinal_dot_re(), text, &|caps: &Captures<'_>| {
+    sub(ordinal_dot_re(), text, |caps: &Captures<'_>| {
         let n = group(caps, 1).parse::<u64>().unwrap_or(0);
         let next = group(caps, 2);
         let lower_next = next.chars().next().is_some_and(|c| c.is_lowercase());
@@ -1342,10 +1256,7 @@ fn pass_ordinals(text: &str) -> String {
 }
 
 fn dotted(s: &str) -> String {
-    s.split('.')
-        .map(|p| if p.len() <= 3 { read_digit_group(p) } else { digits_to_words(p) })
-        .collect::<Vec<_>>()
-        .join(" nokta ")
+    s.split('.').map(|p| if p.len() <= 3 { read_digit_group(p) } else { digits_to_words(p) }).collect::<Vec<_>>().join(" nokta ")
 }
 
 fn number_words_set() -> &'static Vec<&'static str> {
@@ -1363,26 +1274,17 @@ fn postcode(text: &str, start: usize, end: usize, num: &str) -> bool {
         return false;
     }
     let context = context_before(text, start, 100);
-    let words: Vec<String> = context
-        .split(|c: char| !(is_low(c) || c == '\''))
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect();
+    let words: Vec<String> = context.split(|c: char| !(is_low(c) || c == '\'')).filter(|w| !w.is_empty()).map(str::to_string).collect();
     if !words.iter().any(|w| l::ADDRESS_CONTEXT.contains(&w.as_str())) {
         return false;
     }
     let head = text[..start].trim_end_matches([' ', '\t']);
-    let prev = head
-        .split(|c: char| !is_let(c))
-        .filter(|w| !w.is_empty())
-        .next_back()
-        .map(tr_lower)
-        .unwrap_or_default();
+    let prev = head.split(|c: char| !is_let(c)).rfind(|w| !w.is_empty()).map(tr_lower).unwrap_or_default();
     let door = head.chars().next_back().is_some_and(|c| c.is_ascii_digit()) || number_words_set().contains(&prev.as_str());
     if is_all_caps(trimmed) {
         return door;
     }
-    door || head.is_empty() || head.ends_with(|c: char| matches!(c, ',' | '/' | ':' | ';' | '\n')) || l::ADDRESS_CONTEXT.contains(&prev.as_str())
+    door || head.is_empty() || head.ends_with([',', '/', ':', ';', '\n']) || l::ADDRESS_CONTEXT.contains(&prev.as_str())
 }
 
 fn spoken_number(text: &str, start: usize, end: usize, sign: &str, num: &str, suffix: &str) -> String {
@@ -1401,10 +1303,10 @@ fn spoken_number(text: &str, start: usize, end: usize, sign: &str, num: &str, su
         let id_like = num.len() >= 5
             && (num.starts_with('0')
                 || num.len() >= 10
-                || (!count && has_cue(&ctx, &l::ID_CONTEXT, 3))
+                || (!count && has_cue(&ctx, l::ID_CONTEXT, 3))
                 || id_after_re().find(&after).ok().flatten().is_some_and(|m| m.start() == 0)
                 || postcode(text, start, end, num));
-        let code_like = num.len() >= 4 && !count && has_cue(&ctx, &l::CODE_CONTEXT, 2);
+        let code_like = num.len() >= 4 && !count && has_cue(&ctx, l::CODE_CONTEXT, 2);
         if id_like || code_like {
             let spoken = if num.len() <= 8 { digits_to_words(num) } else { read_long_digits(num) };
             return prefix + &suffix_of(&spoken, suffix);
@@ -1416,7 +1318,10 @@ fn spoken_number(text: &str, start: usize, end: usize, sign: &str, num: &str, su
         return prefix + &attach_number_suffix(n, &number_to_words(n), suffix);
     }
     let ctx_before = context_before(text, start, 24);
-    let unit_words = l::UNITS.iter().map(|(_, v)| *v).chain(["kilo", "lira", "dolar", "avro", "kuruş", "derece", "saat", "dakika", "saniye", "gün", "yıl", "ay", "hafta"].into_iter());
+    let unit_words = l::UNITS
+        .iter()
+        .map(|(_, v)| *v)
+        .chain(["kilo", "lira", "dolar", "avro", "kuruş", "derece", "saat", "dakika", "saniye", "gün", "yıl", "ay", "hafta"]);
     let mut unit_sorted: Vec<&str> = unit_words.collect();
     unit_sorted.sort_by_key(|w| std::cmp::Reverse(w.chars().count()));
     let unit_alt = unit_sorted.iter().map(|w| escape(w)).collect::<Vec<_>>().join("|");
@@ -1444,25 +1349,19 @@ fn after_unit_re(alternation: &str) -> Regex {
 }
 
 fn pass_numbers(text: &str) -> String {
-    let text = sub(list_re(), text, &|caps: &Captures<'_>| {
+    let text = sub(list_re(), text, |caps: &Captures<'_>| {
         caps.get(0)
-            .map(|m| {
-                m.as_str()
-                    .split(',')
-                    .map(|x| number_to_words(x.parse().unwrap_or(0)))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            })
+            .map(|m| m.as_str().split(',').map(|x| number_to_words(x.parse().unwrap_or(0))).collect::<Vec<_>>().join(", "))
             .unwrap_or_default()
     });
     let text = sub(version_x_re(), &text, |caps: &Captures<'_>| format!("{} nokta iks", dotted(group(caps, 1))));
-    let text = sub(version_re(), &text, &|caps: &Captures<'_>| {
+    let text = sub(version_re(), &text, |caps: &Captures<'_>| {
         let whole = caps.get(0).map(|m| m.as_str()).unwrap_or("");
         if is_thousands(whole) { whole.to_string() } else { dotted(whole) }
     });
     let text = word_hyphen_num_re().replace_all(&text, " ").into_owned();
 
-    sub(number_re(), &text, &|caps: &Captures<'_>| {
+    sub(number_re(), &text, |caps: &Captures<'_>| {
         let sign = group(caps, 1);
         let num = group(caps, 2);
         let suffix = group(caps, 3);
@@ -1484,11 +1383,7 @@ fn pass_leftover_digits(text: &str) -> String {
     let text = letter_dot_digit_re()
         .replace_all(text, |caps: &Captures<'_>| {
             let word = group(caps, 1);
-            if number_words_set().contains(&tr_lower(word).as_str()) {
-                format!("{word} nokta ")
-            } else {
-                format!("{word} ")
-            }
+            if number_words_set().contains(&tr_lower(word).as_str()) { format!("{word} nokta ") } else { format!("{word} ") }
         })
         .into_owned();
     leftover_digits_re()
@@ -1512,8 +1407,8 @@ fn expansion_stems() -> &'static Vec<&'static str> {
     STEMS.get_or_init(|| {
         let mut stems: Vec<&'static str> = number_words_set().clone();
         stems.extend([
-            "dörd", "nokta", "virgül", "buçuk", "yüzde", "binde", "eksi", "artı", "çarpı", "bölü", "ila", "lira",
-            "kuruş", "dolar", "avro", "sent", "sterlin", "derece",
+            "dörd", "nokta", "virgül", "buçuk", "yüzde", "binde", "eksi", "artı", "çarpı", "bölü", "ila", "lira", "kuruş", "dolar", "avro",
+            "sent", "sterlin", "derece",
         ]);
         stems
     })
@@ -1527,12 +1422,12 @@ fn pronounceable_or_word(word: &str) -> bool {
 }
 
 const ONSETS: &[&str] = &[
-    "bl", "br", "dr", "fl", "fr", "gl", "gr", "kl", "kr", "pl", "pr", "sf", "sk", "sl", "sm", "sn", "sp", "st",
-    "şp", "şt", "tr", "skr", "spr", "str",
+    "bl", "br", "dr", "fl", "fr", "gl", "gr", "kl", "kr", "pl", "pr", "sf", "sk", "sl", "sm", "sn", "sp", "st", "şp", "şt", "tr", "skr",
+    "spr", "str",
 ];
 const CODAS: &[&str] = &[
-    "rk", "rt", "rç", "rs", "rş", "rz", "rp", "rf", "rm", "rn", "rd", "rb", "rg", "nk", "nç", "nt", "ns", "nd",
-    "ng", "nz", "lk", "lt", "lç", "lp", "lm", "lf", "ls", "şk", "şt", "st", "sk", "kt", "ks", "ft", "pt", "ps", "mp",
+    "rk", "rt", "rç", "rs", "rş", "rz", "rp", "rf", "rm", "rn", "rd", "rb", "rg", "nk", "nç", "nt", "ns", "nd", "ng", "nz", "lk", "lt",
+    "lç", "lp", "lm", "lf", "ls", "şk", "şt", "st", "sk", "kt", "ks", "ft", "pt", "ps", "mp",
 ];
 
 fn word_shaped(word: &str) -> bool {
@@ -1542,9 +1437,7 @@ fn word_shaped(word: &str) -> bool {
     }
     let lead: String = low.chars().take_while(|c| !VOWELS.contains(*c)).collect();
     let trail: String = low.chars().rev().take_while(|c| !VOWELS.contains(*c)).collect::<Vec<_>>().into_iter().rev().collect();
-    if (lead.chars().count() > 1 && !ONSETS.contains(&lead.as_str()))
-        || (trail.chars().count() > 1 && !CODAS.contains(&trail.as_str()))
-    {
+    if (lead.chars().count() > 1 && !ONSETS.contains(&lead.as_str())) || (trail.chars().count() > 1 && !CODAS.contains(&trail.as_str())) {
         return false;
     }
     let stripped: String = low.trim_matches(|c| VOWELS.contains(c)).to_string();
@@ -1573,10 +1466,7 @@ fn lower_caps_headlines(text: &str) -> String {
         let letters: Vec<char> = words.iter().flat_map(|w| w.chars()).collect();
         let caps_words: Vec<&String> = words.iter().filter(|w| is_all_caps(w)).collect();
         let caps = letters.iter().filter(|c| c.is_uppercase()).count();
-        if letters.len() >= 12
-            && caps as f64 / letters.len() as f64 > 0.8
-            && caps_words.len() >= 3
-        {
+        if letters.len() >= 12 && caps as f64 / letters.len() as f64 > 0.8 && caps_words.len() >= 3 {
             out.push(
                 caps_word_re()
                     .replace_all(sentence, |caps: &Captures<'_>| {
@@ -1593,7 +1483,7 @@ fn lower_caps_headlines(text: &str) -> String {
 }
 
 fn pass_acronyms(text: &str) -> String {
-    let text = sub(acronym_re(), text, &|caps: &Captures<'_>| {
+    let text = sub(acronym_re(), text, |caps: &Captures<'_>| {
         let tok = group(caps, 1);
         let suffix = group(caps, 2);
         let spoken = if let Some(word) = l::acronym_word(tok) {
@@ -1619,14 +1509,14 @@ fn pass_acronyms(text: &str) -> String {
         }
         suffix_of(&spoken, suffix)
     });
-    sub(single_letter_re(), &text, &|caps: &Captures<'_>| {
+    sub(single_letter_re(), &text, |caps: &Captures<'_>| {
         let c = group(caps, 1).chars().next();
         c.and_then(l::letter_name).unwrap_or(group(caps, 1)).to_string()
     })
 }
 
 fn pass_letter_names(text: &str) -> String {
-    let text = sub(single_letter_suffix_re(), text, &|caps: &Captures<'_>| {
+    let text = sub(single_letter_suffix_re(), text, |caps: &Captures<'_>| {
         let c = group(caps, 1).chars().next();
         let name = c.and_then(l::letter_name).unwrap_or(group(caps, 1));
         suffix_of(name, group(caps, 2))

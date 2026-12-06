@@ -72,11 +72,7 @@ fn digits_match_words() {
     let ops = script_diff("2023 yılında çıktı.", &heard("iki bin yirmi üç yılında çıktı"));
     assert_eq!(
         ops,
-        vec![
-            DiffOp::Same { script: 0, heard: 0 },
-            DiffOp::Same { script: 1, heard: 4 },
-            DiffOp::Same { script: 2, heard: 5 },
-        ]
+        vec![DiffOp::Same { script: 0, heard: 0 }, DiffOp::Same { script: 1, heard: 4 }, DiffOp::Same { script: 2, heard: 5 },]
     );
 }
 
@@ -118,12 +114,7 @@ fn unequal_runs_do_not_pair() {
     let ops = script_diff("a b c", &heard("x"));
     assert_eq!(
         ops,
-        vec![
-            DiffOp::Missing { script: 0 },
-            DiffOp::Missing { script: 1 },
-            DiffOp::Missing { script: 2 },
-            DiffOp::Added { heard: 0 },
-        ]
+        vec![DiffOp::Missing { script: 0 }, DiffOp::Missing { script: 1 }, DiffOp::Missing { script: 2 }, DiffOp::Added { heard: 0 },]
     );
 }
 
@@ -144,7 +135,7 @@ fn an_edited_heard_word_with_a_space_still_looks_ahead() {
     let mut t = heard("Skor x Sonra");
     t.words[1].text = "3 3.".into();
     let ops = script_diff("Skor 3 3. Sonra", &t);
-    assert!(ops.iter().all(|o| matches!(o, DiffOp::Same { .. } )), "{ops:?}");
+    assert!(ops.iter().all(|o| matches!(o, DiffOp::Same { .. })), "{ops:?}");
 }
 
 #[test]

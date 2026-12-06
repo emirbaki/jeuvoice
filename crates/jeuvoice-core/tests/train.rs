@@ -43,11 +43,7 @@ fn tr3_recipe_is_the_tr2_mix_plus_the_narrator_folder() {
     assert_eq!(tr3.base_model, "k2-fsa/OmniVoice");
     // Every tr2 source is in tr3 with the same weight.
     for src in &tr2.sources {
-        assert!(
-            tr3.sources.iter().any(|s| s.name == src.name && s.weight == src.weight),
-            "{} is missing from tr3",
-            src.name
-        );
+        assert!(tr3.sources.iter().any(|s| s.name == src.name && s.weight == src.weight), "{} is missing from tr3", src.name);
     }
     // The new narrator folder, doubled.
     let narrator = tr3.sources.iter().find(|s| s.name == "my_voice_tr3_a8").expect("the new narrator source");
@@ -58,8 +54,20 @@ fn tr3_recipe_is_the_tr2_mix_plus_the_narrator_folder() {
 #[test]
 fn minutes_by_source_applies_weights_and_skips_excluded() {
     let sources = vec![
-        Source { name: "a".into(), kind: jeuvoice_core::train::SourceKind::LocalFolder { dir: "a".into() }, weight: 1, license: None, note: None },
-        Source { name: "b".into(), kind: jeuvoice_core::train::SourceKind::LocalFolder { dir: "b".into() }, weight: 3, license: None, note: None },
+        Source {
+            name: "a".into(),
+            kind: jeuvoice_core::train::SourceKind::LocalFolder { dir: "a".into() },
+            weight: 1,
+            license: None,
+            note: None,
+        },
+        Source {
+            name: "b".into(),
+            kind: jeuvoice_core::train::SourceKind::LocalFolder { dir: "b".into() },
+            weight: 3,
+            license: None,
+            note: None,
+        },
     ];
     let mut clips = vec![clip("a1", "a", 60.0), clip("b1", "b", 60.0), clip("b2", "b", 60.0)];
     clips.push(Clip { excluded: Some("noisy".into()), ..clip("b3", "b", 60.0) });

@@ -12,8 +12,8 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use jeuvoice_gpu::blas::Blas;
 use jeuvoice_gpu::Gpu;
+use jeuvoice_gpu::blas::Blas;
 use jeuvoice_omnivoice::config::{OmniVoiceConfig, default_cache_root, model_dir};
 use jeuvoice_omnivoice::decode::{Mode, Params, decode};
 use jeuvoice_omnivoice::duration::estimate_frames;
@@ -35,7 +35,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let lang = data["language"].as_str().unwrap_or("None");
     let speed = data["speed"].as_f64().unwrap_or(1.0) as f32;
     let prompt_len = script["prompt_len"].as_u64().unwrap_or(0) as usize;
-    let prompt: Vec<i32> = script["prompt_ids"].as_array().ok_or("no prompt")?.iter().flat_map(|row| row.as_array().unwrap().iter().map(|v| v.as_i64().unwrap() as i32)).collect();
+    let prompt: Vec<i32> = script["prompt_ids"]
+        .as_array()
+        .ok_or("no prompt")?
+        .iter()
+        .flat_map(|row| row.as_array().unwrap().iter().map(|v| v.as_i64().unwrap() as i32))
+        .collect();
 
     let gpu = Gpu::open(0)?;
     let blas = Blas::load(&gpu)?;
@@ -61,7 +66,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let frames = estimate_frames(text, Some(ref_text), Some(prompt_len), speed);
     eprintln!("estimate {frames} frames, the fixture has {}", script["target_len"]);
-    let layout = build_layout(&bpe, cfg.num_audio_codebook, cfg.audio_mask_id as i32, text, Some(ref_text), Some(lang), None, &prompt, prompt_len, frames)?;
+    let layout = build_layout(
+        &bpe,
+        cfg.num_audio_codebook,
+        cfg.audio_mask_id as i32,
+        text,
+        Some(ref_text),
+        Some(lang),
+        None,
+        &prompt,
+        prompt_len,
+        frames,
+    )?;
     eprintln!("sequence {} positions: {} of them are audio", layout.len, layout.audio_mask.iter().filter(|&&v| v > 0).count());
 
     let params = Params {
@@ -80,12 +96,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for run in 0..=warm {
         let mut step_started = Instant::now();
         let render = Instant::now();
-        let tokens = decode(&w, &cfg, &gpu, &blas, &layout, prompt_len, frames, &params, &mut |step, total| {
-            if step + 1 == total {
-                eprintln!("run {run} step {}/{total}: {:.0} ms", step + 1, step_started.elapsed().as_secs_f64() * 1e3);
-            }
-            step_started = Instant::now();
-        }, None)?;
+        let tokens = decode(
+            &w,
+            &cfg,
+            &gpu,
+            &blas,
+            &layout,
+            prompt_len,
+            frames,
+            &params,
+            &mut |step, total| {
+                if step + 1 == total {
+                    eprintln!("run {run} step {}/{total}: {:.0} ms", step + 1, step_started.elapsed().as_secs_f64() * 1e3);
+                }
+                step_started = Instant::now();
+            },
+            None,
+        )?;
         let seconds = render.elapsed().as_secs_f64();
         if run >= warm {
             let clock = std::process::Command::new("nvidia-smi")

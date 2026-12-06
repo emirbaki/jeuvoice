@@ -18,7 +18,16 @@ use crate::{Arena, DType, Gpu, GpuError, Tensor};
 /// If an id is not below `vocab`, if `pos0 + ids.len()` passes `n_ctx`, if `out` or `ids_t`
 /// has too few rows, or on a wrong type or width.
 #[allow(clippy::too_many_arguments)]
-pub fn embed(gpu: &Gpu, arena: &Arena, ids: &[u32], ids_t: &Tensor, tok_emb: &Tensor, pos_emb: &Tensor, pos0: usize, out: &Tensor) -> Result<(), GpuError> {
+pub fn embed(
+    gpu: &Gpu,
+    arena: &Arena,
+    ids: &[u32],
+    ids_t: &Tensor,
+    tok_emb: &Tensor,
+    pos_emb: &Tensor,
+    pos0: usize,
+    out: &Tensor,
+) -> Result<(), GpuError> {
     embed_with(gpu, arena, ids, ids_t, tok_emb, pos_emb, pos0, out, Width::Two)
 }
 
@@ -47,7 +56,17 @@ pub fn embed_one(gpu: &Gpu, arena: &Arena, id: u32, tok_emb: &Tensor, pos_emb: &
     // SAFETY: id is a row of tok_emb (checked above). With d even, the rows start on 4
     // bytes (tok_emb, out) and 8 bytes (pos_emb). ps and os have d values, and out is a
     // tensor of its own.
-    unsafe { k.embed_one_f16x2(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(d / 2)), id, ts.as_ptr().cast(), ps.as_ptr().cast(), os.as_mut_ptr().cast(), d / 2) }?;
+    unsafe {
+        k.embed_one_f16x2(
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(d / 2)),
+            id,
+            ts.as_ptr().cast(),
+            ps.as_ptr().cast(),
+            os.as_mut_ptr().cast(),
+            d / 2,
+        )
+    }?;
     Ok(())
 }
 
@@ -57,7 +76,15 @@ pub fn embed_one(gpu: &Gpu, arena: &Arena, id: u32, tok_emb: &Tensor, pos_emb: &
 /// # Panics
 /// If `id` is not below `vocab`, if `pos` is not below `n_ctx`, or on a wrong type or a
 /// different width.
-pub fn embed_one_f32(gpu: &Gpu, arena: &Arena, id: u32, tok_emb: &Tensor, pos_emb: &Tensor, pos: usize, out: &Tensor) -> Result<(), GpuError> {
+pub fn embed_one_f32(
+    gpu: &Gpu,
+    arena: &Arena,
+    id: u32,
+    tok_emb: &Tensor,
+    pos_emb: &Tensor,
+    pos: usize,
+    out: &Tensor,
+) -> Result<(), GpuError> {
     assert_eq!(tok_emb.dtype(), DType::F16, "embed_one_f32: tok_emb must be F16");
     assert_eq!(pos_emb.dtype(), DType::F32, "embed_one_f32: pos_emb must be F32");
     assert_eq!(out.dtype(), DType::F32, "embed_one_f32: out must be F32");
@@ -72,7 +99,17 @@ pub fn embed_one_f32(gpu: &Gpu, arena: &Arena, id: u32, tok_emb: &Tensor, pos_em
     let os = out_all.range(0, d);
     // SAFETY: id is a row of tok_emb (checked above), ps and os have d values, and out is a
     // tensor of its own.
-    unsafe { gpu.kernels()?.embed_one_f32(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(d)), id, ts.as_ptr().cast(), ps.as_ptr(), os.as_mut_ptr(), d) }?;
+    unsafe {
+        gpu.kernels()?.embed_one_f32(
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(d)),
+            id,
+            ts.as_ptr().cast(),
+            ps.as_ptr(),
+            os.as_mut_ptr(),
+            d,
+        )
+    }?;
     Ok(())
 }
 
@@ -119,12 +156,24 @@ pub fn embed_f32(
         *h = id as i32;
     }
     arena.upload(gpu, ids_t, &host)?;
-    let (is, ts, ps_all, os_all) = (arena.slice::<i32>(ids_t), arena.slice::<f16>(tok_emb), arena.slice::<f32>(pos_emb), arena.slice::<f32>(out));
+    let (is, ts, ps_all, os_all) =
+        (arena.slice::<i32>(ids_t), arena.slice::<f16>(tok_emb), arena.slice::<f32>(pos_emb), arena.slice::<f32>(out));
     let ps = ps_all.range(pos0 * d, n * d);
     let os = os_all.range(0, n * d);
     // SAFETY: the ids are rows of tok_emb (checked above), ps and os have n * d values, and
     // out is a tensor of its own.
-    unsafe { gpu.kernels()?.embed_f32(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n * d)), is.as_ptr(), ts.as_ptr().cast(), ps.as_ptr(), os.as_mut_ptr(), n, d) }?;
+    unsafe {
+        gpu.kernels()?.embed_f32(
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(n * d)),
+            is.as_ptr(),
+            ts.as_ptr().cast(),
+            ps.as_ptr(),
+            os.as_mut_ptr(),
+            n,
+            d,
+        )
+    }?;
     Ok(())
 }
 
@@ -219,6 +268,18 @@ pub fn embed_audio_sum(gpu: &Gpu, arena: &Arena, ids: &Tensor, table: &Tensor, o
     let cfg = LaunchConfig::for_num_elems(grid_elems(rows * d));
     // SAFETY: one thread per output element, ids has codebooks * rows values, the table has
     // codebooks * vocab rows of d values, and out is its own tensor.
-    unsafe { gpu.kernels()?.embed_audio_sum_f16(gpu.stream(), cfg, is.as_ptr(), ts.as_ptr().cast(), os.as_mut_ptr().cast(), rows, d, codebooks, vocab) }?;
+    unsafe {
+        gpu.kernels()?.embed_audio_sum_f16(
+            gpu.stream(),
+            cfg,
+            is.as_ptr(),
+            ts.as_ptr().cast(),
+            os.as_mut_ptr().cast(),
+            rows,
+            d,
+            codebooks,
+            vocab,
+        )
+    }?;
     Ok(())
 }

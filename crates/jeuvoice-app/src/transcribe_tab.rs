@@ -79,19 +79,20 @@ fn files_column(s: &TranscribeTab) -> El {
         .border_dash(6.0, 4.0)
         .cursor(rune::Cursor::Pointer)
         .child(text(tr!("Drop audio or video files here", "Dosyaları buraya bırakın")).font(type_::TITLE).color(t.text).wrap())
-        .child(text(tr!("Click to pick, or drop many", "Seçmek için tıklayın veya bırakın")).key("drop-hint").font(type_::LABEL).color(t.text_secondary).wrap())
+        .child(
+            text(tr!("Click to pick, or drop many", "Seçmek için tıklayın veya bırakın"))
+                .key("drop-hint")
+                .font(type_::LABEL)
+                .color(t.text_secondary)
+                .wrap(),
+        )
         .on_press_tx(|_s: &mut App, tx: &mut Tx| {
-            let options = FileDialogOptions {
-                title: tr!("Open audio or video", "Ses veya video aç").into(),
-                ..Default::default()
-            }
-            .filter(tr!("Audio or video", "Ses veya video"), &MEDIA);
+            let options = FileDialogOptions { title: tr!("Open audio or video", "Ses veya video aç").into(), ..Default::default() }
+                .filter(tr!("Audio or video", "Ses veya video"), &MEDIA);
             tx.open_file(options, |s: &mut App, result, _tx| match result {
                 Ok(Some(path)) => s.transcribe.add_files(&[path]),
                 Ok(None) => {}
-                Err(e) => {
-                    s.transcribe.notice = Some(trf!("The Open window could not open: {e}", "Aç penceresi açılamadı: {e}"))
-                }
+                Err(e) => s.transcribe.notice = Some(trf!("The Open window could not open: {e}", "Aç penceresi açılamadı: {e}")),
             });
         })
         .on_drop_files(|s: &mut App, files, _| s.transcribe.add_files(files))
@@ -159,12 +160,20 @@ fn main_column(s: &TranscribeTab) -> El {
             s.editing.map(|_| word_editor(s)),
         )),
         (Some(_), None) => wave_card.child(placeholder(tr!("Loading the waveform…", "Dalga biçimi yükleniyor…"))),
-        (None, _) => wave_card.child(placeholder(tr!("Drop files on the left. Pick a finished file to see its words here.", "Dosyaları sola bırakın. Sözcüklerini burada görmek için biten bir dosya seçin."))),
+        (None, _) => wave_card.child(placeholder(tr!(
+            "Drop files on the left. Pick a finished file to see its words here.",
+            "Dosyaları sola bırakın. Sözcüklerini burada görmek için biten bir dosya seçin."
+        ))),
     };
     let mut main = col().grow(1.0).min_w(0.0).h_full().gap(space::S2).child(header).child(wave_card);
     if s.loaded.is_some() {
         main = main.child(
-            text(tr!("Click a word to play from it. Double-click a word to fix it.", "Oradan çalmak için bir sözcüğe tıklayın. Düzeltmek için çift tıklayın.")).font(type_::LABEL).color(t.text_secondary),
+            text(tr!(
+                "Click a word to play from it. Double-click a word to fix it.",
+                "Oradan çalmak için bir sözcüğe tıklayın. Düzeltmek için çift tıklayın."
+            ))
+            .font(type_::LABEL)
+            .color(t.text_secondary),
         );
     }
     if let Some(n) = &s.notice {
@@ -209,8 +218,7 @@ fn transcript_panel(tr: &Transcript, view: &crate::waveform::WaveView) -> El {
             });
         if active == Some(i) {
             word = word.child(
-                el()
-                    .key("transcript-active")
+                el().key("transcript-active")
                     .matched("transcript-active")
                     .absolute(0.0, 0.0)
                     .w_full()
@@ -232,15 +240,7 @@ fn transcript_panel(tr: &Transcript, view: &crate::waveform::WaveView) -> El {
         .radius(12.0)
         .fill(t.card)
         .child(section(tr!("Transcript", "Transkript")))
-        .child(
-            col()
-                .key("transcript-viewport")
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .scroll(ScrollSpec { stick_bottom: false })
-                .child(words),
-        )
+        .child(col().key("transcript-viewport").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(words))
 }
 
 fn placeholder(msg: &str) -> El {
@@ -278,8 +278,7 @@ fn word_editor(s: &TranscribeTab) -> El {
         } else {
             let w = &tr.words[j];
             context = context.child(
-                el()
-                    .key(format!("word-neighbor-{j}"))
+                el().key(format!("word-neighbor-{j}"))
                     .role("button")
                     .label(w.text.as_str())
                     .px(2.0)
@@ -324,12 +323,7 @@ fn play_bar(s: &TranscribeTab) -> El {
         .radius(12.0)
         .fill(t.card)
         .child(crate::style::play_button("play", label, s.loaded.is_some(), |s, _| s.transcribe.toggle_play()))
-        .child(
-            text(format!("{} / {}", clock(s.view.playhead), clock(duration)))
-                .key("time")
-                .font(type_::MONO_CAPTION)
-                .color(t.text),
-        )
+        .child(text(format!("{} / {}", clock(s.view.playhead), clock(duration))).key("time").font(type_::MONO_CAPTION).color(t.text))
 }
 
 fn script_column(s: &TranscribeTab) -> El {

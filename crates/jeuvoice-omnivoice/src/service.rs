@@ -4,24 +4,24 @@
 //! without HTTP and without a separate process. One `Voice` holds the main model and the
 //! decoder, renders a part text to a 24 kHz wave, and writes the part files the app joins.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use jeuvoice_gpu::blas::Blas;
 use jeuvoice_gpu::Gpu;
+use jeuvoice_gpu::blas::Blas;
 
+use crate::Result;
+use crate::TtsError;
 use crate::audio_decode::{decode_wave, post_process};
 use crate::audio_weights::AudioWeights;
 use crate::config::OmniVoiceConfig;
-use crate::decode::{decode, decode_inpaint, Inpaint, Params, Tokens};
+use crate::decode::{Inpaint, Params, Tokens, decode, decode_inpaint};
 use crate::duration::{TrLength, estimate_frames_for};
-use crate::parts::{seed_for, Part};
+use crate::parts::{Part, seed_for};
 use crate::prompt_file::ClonePrompt;
-use crate::text::{build_layout, Bpe};
+use crate::text::{Bpe, build_layout};
 use crate::token_file;
 use crate::weights::OmniVoiceWeights;
-use crate::Result;
-use crate::TtsError;
 
 use std::ops::Range;
 
@@ -139,8 +139,7 @@ impl Voice {
         let gpu = Gpu::open(0)?;
         let blas = Blas::load(&gpu)?;
         let cfg = OmniVoiceConfig::from_file(&model_dir.join("config.json"))?;
-        let (weights, host) =
-            OmniVoiceWeights::load_cached(&gpu, model_dir, adapter, adapter_scale, &cfg, cache_dir, keep_host)?;
+        let (weights, host) = OmniVoiceWeights::load_cached(&gpu, model_dir, adapter, adapter_scale, &cfg, cache_dir, keep_host)?;
         let bpe = Bpe::load(&model_dir.join("tokenizer.json"))?;
         let audio = AudioWeights::load(&gpu, model_dir)?;
         Ok((Voice { gpu, blas, cfg, bpe, weights, audio }, host))
@@ -178,12 +177,7 @@ impl Voice {
     }
 
     /// The main model: the text and the prompt in, the `[8, T]` ids out.
-    pub fn render_tokens(
-        &self,
-        req: &PartRequest,
-        progress: &mut dyn FnMut(usize, usize),
-        cancel: Option<&AtomicBool>,
-    ) -> Result<Tokens> {
+    pub fn render_tokens(&self, req: &PartRequest, progress: &mut dyn FnMut(usize, usize), cancel: Option<&AtomicBool>) -> Result<Tokens> {
         let (ref_text, prompt_ids, prompt_len) = match req.prompt {
             Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
             None => (None, &[][..], 0),
@@ -513,8 +507,7 @@ pub fn render_parts_with(
     progress: &mut dyn FnMut(usize, usize),
     mut render_one: impl FnMut(&Part, u64) -> Result<PartAudio>,
 ) -> Result<Vec<RenderedPart>> {
-    std::fs::create_dir_all(out_dir)
-        .map_err(|e| TtsError::Render(format!("the output folder could not be made: {e}")))?;
+    std::fs::create_dir_all(out_dir).map_err(|e| TtsError::Render(format!("the output folder could not be made: {e}")))?;
     let total = parts.len();
     let mut done = Vec::new();
     for (n, part) in parts.iter().enumerate() {
@@ -584,7 +577,16 @@ mod tests {
     use super::*;
 
     fn settings() -> ScriptSettings {
-        ScriptSettings { params: Params::default(), speed: 1.0, pause: 0.1, para_pause: 0.3, base_seed: 3, instruct: None, pitch: 0.0, tr: TrLength::default() }
+        ScriptSettings {
+            params: Params::default(),
+            speed: 1.0,
+            pause: 0.1,
+            para_pause: 0.3,
+            base_seed: 3,
+            instruct: None,
+            pitch: 0.0,
+            tr: TrLength::default(),
+        }
     }
 
     fn two_parts() -> Vec<Part> {
@@ -600,10 +602,18 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let mut seen = Vec::new();
         let mut progress = Vec::new();
-        let out = render_parts_with(&two_parts(), &settings(), true, dir.path(), &cancel, &mut |done, total| progress.push((done, total)), |part, seed| {
-            seen.push((part.index, seed));
-            Ok(vec![0.1f32; 480].into())
-        })
+        let out = render_parts_with(
+            &two_parts(),
+            &settings(),
+            true,
+            dir.path(),
+            &cancel,
+            &mut |done, total| progress.push((done, total)),
+            |part, seed| {
+                seen.push((part.index, seed));
+                Ok(vec![0.1f32; 480].into())
+            },
+        )
         .unwrap();
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].file, dir.path().join("part_1.wav"));
@@ -636,7 +646,17 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let stale = token_file::part_path(dir.path(), 1);
         token_file::write(&stale, &Tokens { codebooks: 8, len: 1, ids: vec![1; 8] }).unwrap();
-        let out = render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(vec![0.0f32; 48].into())).unwrap();
+        let out =
+            render_parts_with(
+                &two_parts()[..1],
+                &settings(),
+                true,
+                dir.path(),
+                &cancel,
+                &mut |_, _| {},
+                |_, _| Ok(vec![0.0f32; 48].into()),
+            )
+            .unwrap();
         assert!(out[0].tokens_file.is_none());
         assert!(!stale.exists(), "the stale token file must go, or an inpaint starts from the old take");
     }
@@ -646,14 +666,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let cancel = AtomicBool::new(false);
         let tone = a_tone();
-        let out = render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone().into())).unwrap();
+        let out =
+            render_parts_with(&two_parts()[..1], &settings(), true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone().into()))
+                .unwrap();
         let plain = dir.path().join("plain.wav");
         write_wav(&plain, &tone, RATE).unwrap();
-        assert_eq!(
-            std::fs::read(&out[0].file).unwrap(),
-            std::fs::read(&plain).unwrap(),
-            "0 semitones must not change a sample"
-        );
+        assert_eq!(std::fs::read(&out[0].file).unwrap(), std::fs::read(&plain).unwrap(), "0 semitones must not change a sample");
     }
 
     #[test]
@@ -663,7 +681,8 @@ mod tests {
         let tone = a_tone();
         let mut shifted = settings();
         shifted.pitch = 3.0;
-        let out = render_parts_with(&two_parts()[..1], &shifted, true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone().into())).unwrap();
+        let out = render_parts_with(&two_parts()[..1], &shifted, true, dir.path(), &cancel, &mut |_, _| {}, |_, _| Ok(tone.clone().into()))
+            .unwrap();
         let plain = dir.path().join("plain.wav");
         write_wav(&plain, &tone, RATE).unwrap();
         assert_ne!(std::fs::read(&out[0].file).unwrap(), std::fs::read(&plain).unwrap(), "+3 semitones must change the wave");
@@ -718,7 +737,8 @@ mod tests {
     }
 
     #[test]
-    fn a_written_wav_reads_back() {        let dir = tempfile::tempdir().unwrap();
+    fn a_written_wav_reads_back() {
+        let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("part_1.wav");
         let wave: Vec<f32> = (0..2400).map(|i| (i as f32 * 0.01).sin() * 0.5).collect();
         write_wav(&path, &wave, RATE).unwrap();

@@ -68,7 +68,21 @@ fn setup() -> Case {
 
 /// One GEMM through the arena: uploads A, B, C, runs it, returns C as f32.
 #[allow(clippy::too_many_arguments)]
-fn run(cs: &Case, a: &[f32], a_shape: [usize; 2], op_a: Op, b: &[f32], b_shape: [usize; 2], op_b: Op, c: &[f32], m: usize, n: usize, k: usize, alpha: f32, beta: f32) -> Vec<f32> {
+fn run(
+    cs: &Case,
+    a: &[f32],
+    a_shape: [usize; 2],
+    op_a: Op,
+    b: &[f32],
+    b_shape: [usize; 2],
+    op_b: Op,
+    c: &[f32],
+    m: usize,
+    n: usize,
+    k: usize,
+    alpha: f32,
+    beta: f32,
+) -> Vec<f32> {
     let mut plan = ArenaPlan::new();
     let ta = plan.add(DType::F16, &a_shape);
     let tb = plan.add(DType::F16, &b_shape);
@@ -77,9 +91,7 @@ fn run(cs: &Case, a: &[f32], a_shape: [usize; 2], op_a: Op, b: &[f32], b_shape: 
     arena.upload(&cs.gpu, &ta, &as_f16(a)).unwrap();
     arena.upload(&cs.gpu, &tb, &as_f16(b)).unwrap();
     arena.upload(&cs.gpu, &tc, &as_f16(c)).unwrap();
-    cs.blas
-        .gemm_f16(&cs.gpu, &arena.slice(&ta), op_a, &arena.slice(&tb), op_b, &arena.slice(&tc), m, n, k, alpha, beta)
-        .unwrap();
+    cs.blas.gemm_f16(&cs.gpu, &arena.slice(&ta), op_a, &arena.slice(&tb), op_b, &arena.slice(&tc), m, n, k, alpha, beta).unwrap();
     to_f32(&arena.download::<f16>(&cs.gpu, &tc).unwrap())
 }
 
@@ -138,10 +150,20 @@ fn gemm_batched_heads() {
     cs.blas
         .gemm_f16_batched(
             &cs.gpu,
-            &arena.slice(&tq), Op::N, m * k,
-            &arena.slice(&tk), Op::T, n * k,
-            &arena.slice(&ts), m * n,
-            m, n, k, batch, 1.0, 0.0,
+            &arena.slice(&tq),
+            Op::N,
+            m * k,
+            &arena.slice(&tk),
+            Op::T,
+            n * k,
+            &arena.slice(&ts),
+            m * n,
+            m,
+            n,
+            k,
+            batch,
+            1.0,
+            0.0,
         )
         .unwrap();
     let got = to_f32(&arena.download::<f16>(&cs.gpu, &ts).unwrap());
@@ -166,9 +188,7 @@ fn gemm_follows_kernel_on_stream() {
     arena.upload(&cs.gpu, &ta, &vec![f16::from_f32(9.0); m * k]).unwrap();
     arena.upload(&cs.gpu, &tb, &vec![f16::from_f32(1.0); k * n]).unwrap();
     jeuvoice_gpu::ops::fill_f16(&cs.gpu, &arena, &ta, 0.5).unwrap();
-    cs.blas
-        .gemm_f16(&cs.gpu, &arena.slice(&ta), Op::N, &arena.slice(&tb), Op::N, &arena.slice(&tc), m, n, k, 1.0, 0.0)
-        .unwrap();
+    cs.blas.gemm_f16(&cs.gpu, &arena.slice(&ta), Op::N, &arena.slice(&tb), Op::N, &arena.slice(&tc), m, n, k, 1.0, 0.0).unwrap();
     let got = to_f32(&arena.download::<f16>(&cs.gpu, &tc).unwrap());
     assert!(got.iter().all(|&v| v == 0.5 * k as f32), "{:?}", &got[..4]);
 }

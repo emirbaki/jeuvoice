@@ -63,9 +63,7 @@ impl OmniVoiceConfig {
                 .map(|x| x as f32)
                 .ok_or_else(|| TtsError::ModelLoad(format!("config.json has no number {key}")))
         };
-        let rope = llm
-            .get("rope_parameters")
-            .ok_or_else(|| TtsError::ModelLoad("config.json has no llm_config.rope_parameters".into()))?;
+        let rope = llm.get("rope_parameters").ok_or_else(|| TtsError::ModelLoad("config.json has no llm_config.rope_parameters".into()))?;
         let rope_type = rope.get("rope_type").and_then(|x| x.as_str()).unwrap_or("");
         if rope_type != "default" {
             return Err(TtsError::ModelLoad(format!("only the default RoPE is supported, not {rope_type:?}")));
@@ -120,7 +118,8 @@ impl OmniVoiceConfig {
             ("audio_vocab_size", self.audio_vocab_size, 1025),
             ("audio_mask_id", self.audio_mask_id as usize, 1024),
         ];
-        let wrong: Vec<String> = want.iter().filter(|(_, got, want)| got != want).map(|(name, got, want)| format!("{name} {got}, not {want}")).collect();
+        let wrong: Vec<String> =
+            want.iter().filter(|(_, got, want)| got != want).map(|(name, got, want)| format!("{name} {got}, not {want}")).collect();
         if !wrong.is_empty() {
             return Err(TtsError::ModelLoad(format!(
                 "the GPU path needs the OmniVoice Qwen3-0.6B checkpoint (28 layers, width 1024, 8 codebooks of 1025): {}",

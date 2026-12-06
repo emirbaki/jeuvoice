@@ -11,7 +11,10 @@ use crate::setup::state::CommandRunner;
 pub enum GpuProbe {
     /// The probe did not run yet (or tests turned it off).
     Unknown,
-    Nvidia { name: String, vram_gb: f64 },
+    Nvidia {
+        name: String,
+        vram_gb: f64,
+    },
     AppleSilicon,
     /// No supported card: CPU mode.
     Missing,
@@ -118,10 +121,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_probe_reads_nvidia_smi() {
-        assert_eq!(
-            probe(&out(SMI, true)),
-            GpuProbe::Nvidia { name: "NVIDIA GeForce RTX 3050 Ti Laptop GPU".into(), vram_gb: 4.0 }
-        );
+        assert_eq!(probe(&out(SMI, true)), GpuProbe::Nvidia { name: "NVIDIA GeForce RTX 3050 Ti Laptop GPU".into(), vram_gb: 4.0 });
     }
 
     #[cfg(windows)]

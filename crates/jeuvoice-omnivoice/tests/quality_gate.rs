@@ -33,7 +33,9 @@ fn reference(path: &Path) -> HashMap<String, Vec<f32>> {
         let v: Vec<f32> = match t.dtype() {
             safetensors::Dtype::F32 => t.data().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect(),
             safetensors::Dtype::I32 => t.data().chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]]) as f32).collect(),
-            safetensors::Dtype::I64 => t.data().chunks_exact(8).map(|c| i64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]) as f32).collect(),
+            safetensors::Dtype::I64 => {
+                t.data().chunks_exact(8).map(|c| i64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]) as f32).collect()
+            }
             safetensors::Dtype::U8 => t.data().iter().map(|&b| b as f32).collect(),
             other => panic!("{name}: {other:?}"),
         };
@@ -98,7 +100,10 @@ fn check_forward(gpu: &Gpu, blas: &Blas, w: &OmniVoiceWeights, cfg: &OmniVoiceCo
         let d = compare(ours, want32);
         let floor = compare(want, want32);
         if name == "hidden_27" || name == "post_norm" || name == "embed" {
-            eprintln!("{id}/{name}: ours max {:.4} mean {:.6} | fp16 engine max {:.4} mean {:.6}", d.max_abs, d.mean_abs, floor.max_abs, floor.mean_abs);
+            eprintln!(
+                "{id}/{name}: ours max {:.4} mean {:.6} | fp16 engine max {:.4} mean {:.6}",
+                d.max_abs, d.mean_abs, floor.max_abs, floor.mean_abs
+            );
         }
         if d.max_abs > 2.0 * floor.max_abs + 2e-2 || d.mean_abs > 2.0 * floor.mean_abs + 1e-5 {
             failures.push(name.clone());
@@ -152,7 +157,11 @@ fn check_forward(gpu: &Gpu, blas: &Blas, w: &OmniVoiceWeights, cfg: &OmniVoiceCo
             }
         }
         let engine_share = engine_agree as f64 / total_pairs as f64;
-        eprintln!("{id}/{name}: argmax {agree}/{total_pairs} ({:.1}%), engine fp16 {:.1}%, max {max:.4}", agree as f64 / total_pairs as f64 * 100.0, engine_share * 100.0);
+        eprintln!(
+            "{id}/{name}: argmax {agree}/{total_pairs} ({:.1}%), engine fp16 {:.1}%, max {max:.4}",
+            agree as f64 / total_pairs as f64 * 100.0,
+            engine_share * 100.0
+        );
         assert!(agree as f64 / total_pairs as f64 + 0.02 >= engine_share, "{id}/{name}: argmax below the engine fp16 floor");
         assert!(max < 0.1, "{id}/{name}: logit max {max}");
     }
@@ -176,7 +185,10 @@ fn check_forward(gpu: &Gpu, blas: &Blas, w: &OmniVoiceWeights, cfg: &OmniVoiceCo
     let conf32 = pair_values(&taps32["conf00"], target);
     let ours = compare(&conf, &conf32);
     let floor = compare(&conf16, &conf32);
-    eprintln!("{id}/guidance conf: ours max {:.4} mean {:.6} | fp16 engine max {:.4} mean {:.6}", ours.max_abs, ours.mean_abs, floor.max_abs, floor.mean_abs);
+    eprintln!(
+        "{id}/guidance conf: ours max {:.4} mean {:.6} | fp16 engine max {:.4} mean {:.6}",
+        ours.max_abs, ours.mean_abs, floor.max_abs, floor.mean_abs
+    );
     assert!(ours.max_abs <= 2.0 * floor.max_abs + 2e-2, "{id}: guidance confidence max");
     assert!(ours.mean_abs <= 2.0 * floor.mean_abs + 1e-5, "{id}: guidance confidence mean");
 
@@ -186,12 +198,15 @@ fn check_forward(gpu: &Gpu, blas: &Blas, w: &OmniVoiceWeights, cfg: &OmniVoiceCo
     eprintln!("{id}/guidance pick: ours {:.1}% | engine fp16 {:.1}%", share(&pick, &pick32) * 100.0, engine_pick * 100.0);
     assert!(share(&pick, &pick32) + 0.02 >= engine_pick, "{id}: guidance token below the fp16 floor");
 
-    let order32: Vec<usize> = taps32["order00"].iter().map(|&v| {
-        let flat = v as usize;
-        let c = flat / target;
-        let p = flat % target;
-        p * CODEBOOKS + c
-    }).collect();
+    let order32: Vec<usize> = taps32["order00"]
+        .iter()
+        .map(|&v| {
+            let flat = v as usize;
+            let c = flat / target;
+            let p = flat % target;
+            p * CODEBOOKS + c
+        })
+        .collect();
     let mut ours_order: Vec<usize> = (0..pairs).collect();
     ours_order.select_nth_unstable_by(order32.len() - 1, |&a, &b| {
         let sa = conf[a] - (a % CODEBOOKS) as f32 * 5.0;
@@ -216,7 +231,10 @@ fn check_forward(gpu: &Gpu, blas: &Blas, w: &OmniVoiceWeights, cfg: &OmniVoiceCo
             let want: Vec<i32> = want_topk[(c * target + p) * k..(c * target + p + 1) * k].iter().map(|&v| v as i32).collect();
             let at = (t - target + p) * width + c * vocab;
             let ut = p * width + c * vocab;
-            let mut guided: Vec<(f32, usize)> = (0..vocab).filter(|&v| v != cfg.audio_mask_id as usize).map(|v| ((1.0 + 2.5) * cond_logits[at + v] - 2.5 * uncond_logits[ut + v], v)).collect();
+            let mut guided: Vec<(f32, usize)> = (0..vocab)
+                .filter(|&v| v != cfg.audio_mask_id as usize)
+                .map(|v| ((1.0 + 2.5) * cond_logits[at + v] - 2.5 * uncond_logits[ut + v], v))
+                .collect();
             guided.select_nth_unstable_by(k - 1, |a, b| b.0.total_cmp(&a.0));
             let mut ours: Vec<i32> = guided[..k].iter().map(|&(_, id)| id as i32).collect();
             ours.sort_unstable();
@@ -269,7 +287,19 @@ fn the_quality_gate_holds() {
         let prompt_len = script["prompt_len"].as_u64().unwrap() as usize;
         let target_len = script["target_len"].as_u64().unwrap() as usize;
         let prompt = ints_2d(&script["prompt_ids"]);
-        let layout = build_layout(&bpe, CODEBOOKS, cfg.audio_mask_id as i32, script["text"].as_str().unwrap(), Some(ref_text), Some(lang), None, &prompt, prompt_len, target_len).unwrap();
+        let layout = build_layout(
+            &bpe,
+            CODEBOOKS,
+            cfg.audio_mask_id as i32,
+            script["text"].as_str().unwrap(),
+            Some(ref_text),
+            Some(lang),
+            None,
+            &prompt,
+            prompt_len,
+            target_len,
+        )
+        .unwrap();
         let params = Params {
             num_step: v["num_step"].as_u64().unwrap() as usize,
             guidance: v["guidance"].as_f64().unwrap() as f32,

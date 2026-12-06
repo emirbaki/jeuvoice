@@ -46,7 +46,13 @@ fn median_filter_width_7_against_a_simple_reference() {
             let mut w: Vec<f32> = (-3..=3)
                 .map(|o| {
                     let i = k + o;
-                    let i = if i < 0 { -i } else if i >= n { 2 * (n - 1) - i } else { i };
+                    let i = if i < 0 {
+                        -i
+                    } else if i >= n {
+                        2 * (n - 1) - i
+                    } else {
+                        i
+                    };
                     row[i as usize]
                 })
                 .collect();
@@ -117,8 +123,8 @@ fn place_times_on_text_tokens_in_order() {
 /// Prints the times, so run it with `--nocapture` in release.
 #[test]
 fn dtw_cpu_cost_of_one_window() {
-    use std::time::Instant;
     use jeuvoice_whisper::decode::dtw::MEDFILT_WIDTH;
+    use std::time::Instant;
     let (heads, tokens, audio) = (6usize, 130usize, 1500usize);
     // Values in [0, 1), like a softmax over the audio positions.
     let mut s = 12345u32;
@@ -173,7 +179,13 @@ fn median_filter_width_7_matches_a_sort_on_random_rows() {
                 let mut w: Vec<f32> = (-3..=3)
                     .map(|o| {
                         let i = k + o;
-                        let i = if i < 0 { -i } else if i >= ni { 2 * (ni - 1) - i } else { i };
+                        let i = if i < 0 {
+                            -i
+                        } else if i >= ni {
+                            2 * (ni - 1) - i
+                        } else {
+                            i
+                        };
                         row[i as usize]
                     })
                     .collect();
@@ -188,4 +200,3 @@ fn median_filter_width_7_matches_a_sort_on_random_rows() {
         }
     }
 }
-

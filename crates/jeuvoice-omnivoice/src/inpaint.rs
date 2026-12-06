@@ -117,14 +117,7 @@ pub fn pick_span(words: &[TimedWord], clicked: usize, frames: usize, pad_s: f64)
     };
     let text = words[first..=end].iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
     let frames = span_frames(words[first].start, words[end].end, pad_s, frames)?;
-    Some(SpanPick {
-        first,
-        last: end,
-        frames,
-        new_frames: estimate_frames_tr_consonants(&text),
-        tail,
-        text,
-    })
+    Some(SpanPick { first, last: end, frames, new_frames: estimate_frames_tr_consonants(&text), tail, text })
 }
 
 /// The frames of a rendered take: the samples without the [`PAD_S`] pad on each side, cut to
@@ -138,7 +131,7 @@ pub fn take_frames(samples: usize) -> usize {
 
 /// Wrap the flat ids of the audio encoder into a token row of `codebooks` codebooks.
 pub fn tokens_from_ids(codebooks: usize, ids: Vec<i32>) -> crate::Result<Tokens> {
-    if codebooks == 0 || ids.is_empty() || ids.len() % codebooks != 0 {
+    if codebooks == 0 || ids.is_empty() || !ids.len().is_multiple_of(codebooks) {
         return Err(crate::TtsError::Render(format!(
             "the audio encoder gave {} ids, which is not {codebooks} codebooks of whole frames",
             ids.len()
@@ -159,20 +152,14 @@ pub fn build_target(tokens: &Tokens, span: Range<usize>, new_frames: usize, tail
         return Err(TtsError::Render(format!("the inpaint span {}..{} is empty", span.start, span.end)));
     }
     if span.end > frames {
-        return Err(TtsError::Render(format!(
-            "the inpaint span {}..{} ends past the {frames} frames of the take",
-            span.start, span.end
-        )));
+        return Err(TtsError::Render(format!("the inpaint span {}..{} ends past the {frames} frames of the take", span.start, span.end)));
     }
     if new_frames == 0 {
         return Err(TtsError::Render("the new inpaint span needs at least one frame".into()));
     }
     let codebooks = tokens.codebooks;
     if tokens.ids.len() != codebooks * frames {
-        return Err(TtsError::Render(format!(
-            "the take has {} tokens, not {codebooks} codebooks of {frames} frames",
-            tokens.ids.len()
-        )));
+        return Err(TtsError::Render(format!("the take has {} tokens, not {codebooks} codebooks of {frames} frames", tokens.ids.len())));
     }
     let tail_frames = if tail { SILENCE_FRAMES } else { 0 };
     let left = span.start;
@@ -202,13 +189,7 @@ pub fn build_target(tokens: &Tokens, span: Range<usize>, new_frames: usize, tail
 ///
 /// The words are the words of the part in part seconds. The window always covers the span,
 /// and it covers the whole part when the part is short. `context_s` of 0 gives the whole part.
-pub fn context_window(
-    words: &[TimedWord],
-    span: Range<usize>,
-    frames: usize,
-    pad_s: f64,
-    context_s: f64,
-) -> Range<usize> {
+pub fn context_window(words: &[TimedWord], span: Range<usize>, frames: usize, pad_s: f64, context_s: f64) -> Range<usize> {
     if frames == 0 || span.start >= frames || context_s <= 0.0 {
         return 0..frames;
     }
@@ -492,7 +473,7 @@ mod tests {
         let tokens = known(8, 10);
         let target = build_target(&tokens, 4..10, 4, true).expect("a target");
         assert_eq!(target.tail_frames, SILENCE_FRAMES);
-        assert_eq!(target.len, 4 + 4 + 0 + SILENCE_FRAMES);
+        assert_eq!(target.len, (4 + 4) + SILENCE_FRAMES);
         assert_eq!(target.span, 4..8);
         for c in 0..SILENCE_CODEBOOKS {
             let row = &target.known[c * target.len..(c + 1) * target.len];
@@ -514,7 +495,7 @@ mod tests {
 
     #[test]
     fn the_tail_frames_leave_the_returned_tokens() {
-        let tokens = Tokens { codebooks: 2, len: 6, ids: (0..12).map(|i| i as i32).collect() };
+        let tokens = Tokens { codebooks: 2, len: 6, ids: (0..12).collect() };
         let cut = strip_tail(&tokens, 2);
         assert_eq!(cut.len, 4);
         assert_eq!(cut.ids, vec![0, 1, 2, 3, 6, 7, 8, 9], "each codebook loses its last two frames");
@@ -523,13 +504,7 @@ mod tests {
 
     /// A long part: twenty words of 0.5 s with a 0.1 s gap, so the part runs 11.9 s.
     fn long_words() -> Vec<TimedWord> {
-        (0..20)
-            .map(|i| TimedWord {
-                text: format!("w{i}"),
-                start: 0.2 + i as f64 * 0.6,
-                end: 0.7 + i as f64 * 0.6,
-            })
-            .collect()
+        (0..20).map(|i| TimedWord { text: format!("w{i}"), start: 0.2 + i as f64 * 0.6, end: 0.7 + i as f64 * 0.6 }).collect()
     }
 
     #[test]
@@ -648,9 +623,8 @@ mod tests {
         let out = splice_window(&part, &window, window_frames, rate);
         let natural = 0.3 * 440.0 * std::f32::consts::TAU / rate as f32;
         for seam in [range.start, range.end - 1] {
-            let around: f32 = (seam.saturating_sub(20)..(seam + 20).min(out.len()))
-                .map(|i| (out[i] - out[i + 1]).abs())
-                .fold(0.0, f32::max);
+            let around: f32 =
+                (seam.saturating_sub(20)..(seam + 20).min(out.len())).map(|i| (out[i] - out[i + 1]).abs()).fold(0.0, f32::max);
             assert!(around < natural * 3.0, "the seam at {seam} jumps {around} against {natural}");
         }
     }

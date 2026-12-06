@@ -112,10 +112,7 @@ impl Tensor {
         assert!(end <= self.shape[0], "rows: rows {start}..{end} passes the end ({} rows)", self.shape[0]);
         let row_bytes = self.strides[0] * self.dtype.size();
         let offset = self.offset + start * row_bytes;
-        assert!(
-            offset % crate::arena::ALIGN == 0,
-            "rows: row {start} is not 256-byte aligned (one row is {row_bytes} bytes)"
-        );
+        assert!(offset % crate::arena::ALIGN == 0, "rows: row {start} is not 256-byte aligned (one row is {row_bytes} bytes)");
         let mut shape = self.shape.clone();
         shape[0] = n;
         let bytes = n * row_bytes;

@@ -2,7 +2,7 @@
 
 use half::f16;
 use jeuvoice_gpu::blas::{Blas, Op};
-use jeuvoice_gpu::ops::{bias_add_rows, conv1d_im2col, conv1d_im2col_gen, conv_transpose_scatter, groupnorm_gelu, rvq_gather};
+use jeuvoice_gpu::ops::{bias_add_rows, conv_transpose_scatter, conv1d_im2col, conv1d_im2col_gen, groupnorm_gelu, rvq_gather};
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu};
 
 #[test]
@@ -83,7 +83,14 @@ fn nearest_code_matches_the_cpu_reference() {
     let codes: Vec<f16> = (0..n_codes * dim).map(|i| f16::from_f32(((i % 9) as f32 - 4.0) * 0.5)).collect();
     let h: Vec<f16> = (0..dim * t).map(|i| f16::from_f32(((i % 7) as f32 - 3.0) * 0.3)).collect();
     let norms: Vec<f32> = (0..n_codes)
-        .map(|c| (0..dim).map(|d| { let v = codes[c * dim + d].to_f32(); v * v }).sum())
+        .map(|c| {
+            (0..dim)
+                .map(|d| {
+                    let v = codes[c * dim + d].to_f32();
+                    v * v
+                })
+                .sum()
+        })
         .collect();
     let mut plan = ArenaPlan::new();
     let th = plan.add(jeuvoice_gpu::DType::F16, &[dim, t]);
@@ -244,11 +251,7 @@ fn conv1d_im2col_matches_the_cpu_reference() {
         for j in 0..7 {
             for pos in 0..t {
                 let src = pos as isize + (j as isize - 3) * dilation as isize;
-                let want = if src >= 0 && src < t as isize {
-                    x[ci * t + src as usize]
-                } else {
-                    f16::from_f32(0.0)
-                };
+                let want = if src >= 0 && src < t as isize { x[ci * t + src as usize] } else { f16::from_f32(0.0) };
                 assert_eq!(got[(ci * 7 + j) * t + pos], want, "ci {ci} j {j} pos {pos}");
             }
         }

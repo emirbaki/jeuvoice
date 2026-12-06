@@ -45,9 +45,7 @@ impl Stop {
             Self::Failed(why) if !why.is_empty() => {
                 crate::i18n::trf!("The render failed: {why}", "Seslendirme başarısız oldu: {why}")
             }
-            Self::Failed(_) => {
-                crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into()
-            }
+            Self::Failed(_) => crate::i18n::tr!("The render failed. Try again.", "Seslendirme başarısız oldu. Tekrar deneyin.").into(),
         }
     }
 }
@@ -82,12 +80,7 @@ impl TakeBuilder {
     /// Release the clone encoder, resolve the adapter and load the voice model.
     ///
     /// Returns the seconds of the load. Blocking: call on a worker.
-    pub(crate) fn prepare(
-        &self,
-        settings: &Settings,
-        store: &dyn TokenStore,
-        progress: &dyn Fn(&str),
-    ) -> Result<f64, String> {
+    pub(crate) fn prepare(&self, settings: &Settings, store: &dyn TokenStore, progress: &dyn Fn(&str)) -> Result<f64, String> {
         progress(crate::i18n::tr!("Preparing the voice model…", "Ses modeli hazırlanıyor…"));
         // The encoder and the main model share the card.
         crate::services::clone_prompt::release()?;
@@ -108,8 +101,11 @@ impl TakeBuilder {
     pub(crate) fn wire(&self, project: &Project, guidance: f32) -> Result<crate::services::engine_api::Preset, String> {
         let mut wire: crate::services::engine_api::Preset =
             serde_json::from_value(jeuvoice_core::preset::to_engine_json(&self.preset, None, None)).map_err(|_| {
-                crate::i18n::tr!("The preset is broken. Make it again in the preset editor.", "Hazır ayar bozuk. Hazır ayar düzenleyicide yeniden oluşturun.")
-                    .to_string()
+                crate::i18n::tr!(
+                    "The preset is broken. Make it again in the preset editor.",
+                    "Hazır ayar bozuk. Hazır ayar düzenleyicide yeniden oluşturun."
+                )
+                .to_string()
             })?;
         wire.guidance = guidance;
         wire.tr_rule = project.render.tr_rule;
@@ -152,28 +148,19 @@ impl TakeBuilder {
     /// Create the project folders and answer the audio folder.
     pub(crate) fn make_audio_dir(&self, project: &Project) -> Result<PathBuf, String> {
         let dir = self.audio_dir(project);
-        std::fs::create_dir_all(&dir).map_err(|_| crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").to_string())?;
+        std::fs::create_dir_all(&dir)
+            .map_err(|_| crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").to_string())?;
         Ok(dir)
     }
 
     /// Run one render job and wait for its result.
-    pub(crate) fn render(
-        &self,
-        req: &RenderRequest,
-        on_job: &dyn Fn(&JobId),
-        _progress: &dyn Fn(&str),
-    ) -> Result<RenderResult, Stop> {
+    pub(crate) fn render(&self, req: &RenderRequest, on_job: &dyn Fn(&JobId), _progress: &dyn Fn(&str)) -> Result<RenderResult, Stop> {
         let job = self.api.render(req).map_err(|e| Stop::Failed(e.to_string()))?;
         self.wait_result(&job, on_job)
     }
 
     /// Run one inpaint job and wait for its result.
-    pub(crate) fn inpaint(
-        &self,
-        req: &RenderRequest,
-        spec: &InpaintSpec,
-        on_job: &dyn Fn(&JobId),
-    ) -> Result<RenderResult, Stop> {
+    pub(crate) fn inpaint(&self, req: &RenderRequest, spec: &InpaintSpec, on_job: &dyn Fn(&JobId)) -> Result<RenderResult, Stop> {
         let job = self.api.inpaint(req, spec).map_err(|e| Stop::Failed(e.to_string()))?;
         self.wait_result(&job, on_job)
     }
@@ -207,12 +194,10 @@ impl TakeBuilder {
         let samples = join_parts(&items, pause as f32, pause as f32, RATE);
         let file = format!("p{para:02}_t{take_id}.wav");
         let path = audio_dir.join(&file);
-        write_wav_16(&path, &Audio { samples: samples.clone(), rate: RATE }).map_err(|_| {
-            crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").to_string()
-        })?;
-        let manifest = take_parts::save_take(&path, parts, pause, RATE).map_err(|_| {
-            crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").to_string()
-        })?;
+        write_wav_16(&path, &Audio { samples: samples.clone(), rate: RATE })
+            .map_err(|_| crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").to_string())?;
+        let manifest = take_parts::save_take(&path, parts, pause, RATE)
+            .map_err(|_| crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").to_string())?;
         Ok(BuiltTake { path, file, manifest, samples })
     }
 
@@ -247,9 +232,8 @@ impl TakeBuilder {
     /// Save the project and drop the engine's part folder.
     pub(crate) fn finish(&self, project: &Project) -> Result<(), String> {
         let dir = self.projects_dir.join(&project.name);
-        jeuvoice_core::project::save(project, &dir).map_err(|_| {
-            crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").to_string()
-        })?;
+        jeuvoice_core::project::save(project, &dir)
+            .map_err(|_| crate::i18n::tr!("The project folder could not be saved.", "Proje klasörü kaydedilemedi.").to_string())?;
         let _ = std::fs::remove_dir_all(dir.join(TAKE_PREFIX).join(".parts"));
         Ok(())
     }
@@ -290,15 +274,7 @@ pub(crate) enum Source {
     /// Take `para`'s joined WAV at `path`.
     Take { para: usize, take: Take, path: PathBuf },
     /// Take `para`'s rebuilt part: Whisper hears the part, then the old words are merged.
-    Part {
-        para: usize,
-        take: Take,
-        wave: Vec<f32>,
-        start: f64,
-        end: f64,
-        delta: f64,
-        old_words: Vec<Word>,
-    },
+    Part { para: usize, take: Take, wave: Vec<f32>, start: f64, end: f64, delta: f64, old_words: Vec<Word> },
 }
 
 /// The take parts of one engine render, as the project stores them.

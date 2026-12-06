@@ -15,13 +15,13 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use jeuvoice_omnivoice::compare::{stats, RATE};
+use jeuvoice_omnivoice::compare::{RATE, stats};
 use jeuvoice_omnivoice::config::{OmniVoiceConfig, default_cache_root, model_dir};
 use jeuvoice_omnivoice::decode::{Mode, Params};
 use jeuvoice_omnivoice::duration::TrLength;
 use jeuvoice_omnivoice::paths::{ADAPTER_DIR_NAME_TR2, adapter_dir_of, data_models_dir};
-use jeuvoice_omnivoice::service::{write_wav, PartRequest, Voice};
-use jeuvoice_omnivoice::text::{combine_text, style_ids, Bpe};
+use jeuvoice_omnivoice::service::{PartRequest, Voice, write_wav};
+use jeuvoice_omnivoice::text::{Bpe, combine_text, style_ids};
 
 /// The sentence of the comparison: short, Turkish and everyday.
 const TEXT: &str = "Bugün hava çok güzeldi ve parkta yürüdük.";
@@ -66,7 +66,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     println!("load {:.2} s", started.elapsed().as_secs_f64());
 
-    let req = PartRequest { text: TEXT, language: LANGUAGE, instruct: None, prompt: None, params, speed: 1.0, tr: TrLength { on: false, rate: None } };
+    let req = PartRequest {
+        text: TEXT,
+        language: LANGUAGE,
+        instruct: None,
+        prompt: None,
+        params,
+        speed: 1.0,
+        tr: TrLength { on: false, rate: None },
+    };
     let frames = voice.expected_frames(&req);
     println!("{mode}: {frames} frames from the no-prompt estimate ({} s)", frames as f64 / 25.0);
 

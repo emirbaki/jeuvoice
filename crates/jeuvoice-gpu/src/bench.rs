@@ -16,12 +16,7 @@ pub struct Timing {
 
 /// Run `f` `warmup` times (not timed: the first launches load code and fill caches),
 /// then `iters` times between two events. `f` only queues work on `gpu.stream()`.
-pub fn time_on_stream(
-    gpu: &Gpu,
-    warmup: usize,
-    iters: usize,
-    mut f: impl FnMut() -> Result<(), GpuError>,
-) -> Result<Timing, GpuError> {
+pub fn time_on_stream(gpu: &Gpu, warmup: usize, iters: usize, mut f: impl FnMut() -> Result<(), GpuError>) -> Result<Timing, GpuError> {
     assert!(iters > 0, "time_on_stream needs at least one timed call");
     for _ in 0..warmup {
         f()?;

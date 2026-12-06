@@ -27,11 +27,7 @@ use crate::train::state::training_root;
 /// The whole Train tab: a header, then the tile board or one open tile.
 pub fn view(s: &App) -> El {
     let p = crate::style::palette();
-    let adapters = model_step::known_adapters(
-        &s.voice.presets,
-        s.settings.local_adapter_dir.as_deref(),
-        &training_root(),
-    );
+    let adapters = model_step::known_adapters(&s.voice.presets, s.settings.local_adapter_dir.as_deref(), &training_root());
     let header = row()
         .w_full()
         .center_y()

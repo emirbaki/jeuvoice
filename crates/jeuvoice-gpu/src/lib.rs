@@ -17,8 +17,8 @@ pub mod ops;
 pub mod reference;
 mod tensor;
 
-pub use device::{DeviceInfo, Gpu};
 pub use arena::{Arena, ArenaPlan};
+pub use device::{DeviceInfo, Gpu};
 pub use error::GpuError;
 pub use graph::Graph;
 pub use tensor::{DType, DevSlice, Element, Tensor};
@@ -35,8 +35,6 @@ pub fn smoke_add(a: &[f32], b: &[f32]) -> Result<Vec<f32>, GpuError> {
     let b_dev = DeviceBuffer::from_host(stream, b)?;
     let mut out = DeviceBuffer::<f32>::zeroed(stream, a.len())?;
     // SAFETY: a 1-D launch with one thread for each element, as `add_f32` expects.
-    unsafe {
-        module.add_f32(stream, LaunchConfig::for_num_elems(a.len() as u32), &a_dev, &b_dev, &mut out)
-    }?;
+    unsafe { module.add_f32(stream, LaunchConfig::for_num_elems(a.len() as u32), &a_dev, &b_dev, &mut out) }?;
     Ok(out.to_host_vec(stream)?)
 }

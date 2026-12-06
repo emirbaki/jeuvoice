@@ -1,8 +1,8 @@
 // CPU-only tests of the compare and timing math. ([lib] test = false, so they live here.)
 
+use jeuvoice_gpu::DeviceInfo;
 use jeuvoice_gpu::bench::{Timing, pct_of_memory_limit, pct_of_tensor_limit};
 use jeuvoice_gpu::check::{Tol, assert_close, compare};
-use jeuvoice_gpu::DeviceInfo;
 
 fn card() -> DeviceInfo {
     DeviceInfo {

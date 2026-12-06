@@ -43,7 +43,16 @@ pub fn mel_frames(
     // SAFETY: one thread per value of the first `count` rows, and the last frame ends inside
     // `padded` (checked above).
     unsafe {
-        gpu.kernels()?.mel_frames_f32(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(count * size)), p.as_ptr(), h.as_ptr(), f.as_mut_ptr(), count, size, hop)
+        gpu.kernels()?.mel_frames_f32(
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(count * size)),
+            p.as_ptr(),
+            h.as_ptr(),
+            f.as_mut_ptr(),
+            count,
+            size,
+            hop,
+        )
     }?;
     Ok(())
 }
@@ -61,7 +70,9 @@ pub fn power_spectrum(gpu: &Gpu, arena: &Arena, spec: &Tensor, power: &Tensor) -
     }
     let (s, p) = (arena.slice::<f32>(spec), arena.slice::<f32>(power));
     // SAFETY: one thread per power value, shapes checked above, different tensors.
-    unsafe { gpu.kernels()?.power_f32(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n * bins)), s.as_ptr(), p.as_mut_ptr(), n, bins) }?;
+    unsafe {
+        gpu.kernels()?.power_f32(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n * bins)), s.as_ptr(), p.as_mut_ptr(), n, bins)
+    }?;
     Ok(())
 }
 
@@ -110,7 +121,17 @@ pub fn mel_window(gpu: &Gpu, src: &Arena, mel_t: &Tensor, max: &Tensor, start: u
     // SAFETY: one thread per output value. The kernel reads `mel_t` only below n_len. Both
     // arenas belong to this GPU.
     unsafe {
-        gpu.kernels()?.mel_window_f16(gpu.stream(), LaunchConfig::for_num_elems(grid_elems(n_mel * w)), m.as_ptr(), mx.as_ptr(), o.as_mut_ptr().cast(), n_len, n_mel, start, w)
+        gpu.kernels()?.mel_window_f16(
+            gpu.stream(),
+            LaunchConfig::for_num_elems(grid_elems(n_mel * w)),
+            m.as_ptr(),
+            mx.as_ptr(),
+            o.as_mut_ptr().cast(),
+            n_len,
+            n_mel,
+            start,
+            w,
+        )
     }?;
     Ok(())
 }

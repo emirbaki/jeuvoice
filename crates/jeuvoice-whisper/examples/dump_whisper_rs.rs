@@ -14,7 +14,7 @@ use std::path::Path;
 use std::time::Instant;
 
 use jeuvoice_core::audio::{decode, to_whisper};
-use jeuvoice_whisper::{model_path, RawSegment, TranscribeOptions, WhisperRs};
+use jeuvoice_whisper::{RawSegment, TranscribeOptions, WhisperRs, model_path};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();

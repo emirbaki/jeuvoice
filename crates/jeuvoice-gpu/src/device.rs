@@ -71,17 +71,9 @@ impl Gpu {
         // DDR memory moves data on both clock edges, so the factor 2.
         let mem_bandwidth_gbs = 2.0 * mem_khz as f64 * 1e3 * bus_bits as f64 / 8.0 / 1e9;
         // One FMA is two floating-point operations.
-        let fp16_tensor_tflops =
-            2.0 * sm_count as f64 * core_khz as f64 * 1e3 * fp16_fma_per_clock_per_sm(cc) / 1e12;
+        let fp16_tensor_tflops = 2.0 * sm_count as f64 * core_khz as f64 * 1e3 * fp16_fma_per_clock_per_sm(cc) / 1e12;
 
-        let info = DeviceInfo {
-            name: ctx.device_name()?,
-            cc,
-            sm_count,
-            total_vram: total as u64,
-            mem_bandwidth_gbs,
-            fp16_tensor_tflops,
-        };
+        let info = DeviceInfo { name: ctx.device_name()?, cc, sm_count, total_vram: total as u64, mem_bandwidth_gbs, fp16_tensor_tflops };
         // A private stream can be captured into a CUDA graph. The legacy default stream
         // cannot, and every JeuVoice launch already uses this one stream in order.
         let stream = ctx.new_stream()?;

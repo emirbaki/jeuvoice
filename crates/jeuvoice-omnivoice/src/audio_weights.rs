@@ -169,11 +169,7 @@ fn stacked_weights(host: &HashMap<String, Vec<f32>>) -> Vec<(String, Vec<f32>)> 
             bias[c] += b[c];
         }
     }
-    let mut out = vec![
-        ("rvq_embed".to_string(), embed),
-        ("rvq_weight".to_string(), weight),
-        ("rvq_bias".to_string(), bias),
-    ];
+    let mut out = vec![("rvq_embed".to_string(), embed), ("rvq_weight".to_string(), weight), ("rvq_bias".to_string(), bias)];
     for b in 0..STRIDES.len() {
         let (ci, co, s) = (CHANNELS[b], CHANNELS[b + 1], STRIDES[b]);
         let src = &host[&format!("acoustic_decoder.block.{b}.conv_t1.weight")];

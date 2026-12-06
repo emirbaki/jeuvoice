@@ -9,8 +9,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use jeuvoice_core::preset::{AdapterRef, Preset, save_preset_with_prompt};
 use crate::services::engine_api::{EngineApi, JobId};
+use jeuvoice_core::preset::{AdapterRef, Preset, save_preset_with_prompt};
 
 use crate::i18n::{tr, trf};
 use crate::state::{App, Tab};
@@ -23,7 +23,11 @@ pub const TEST_TEXT: &str = "Bugün size kısa bir hikâye anlatacağım. Bu hik
 /// The voice the tests render with: Sami when the app knows it, else the
 /// picked preset, else the built-in default.
 pub fn base_preset(voice: &VoiceTab) -> Preset {
-    voice.presets.iter().find(|p| p.name == jeuvoice_core::preset::BUILTIN_PRESET).cloned()
+    voice
+        .presets
+        .iter()
+        .find(|p| p.name == jeuvoice_core::preset::BUILTIN_PRESET)
+        .cloned()
         .or_else(|| voice.presets.iter().find(|p| p.name == voice.preset_name).cloned())
         .unwrap_or_else(jeuvoice_core::preset::default_preset)
 }
@@ -36,10 +40,10 @@ pub fn test_checkpoint(s: &mut App, ck: &str) {
     }
     // One voice job at a time: the Voice and Voices tabs use the same engine.
     if s.voice.is_busy() || s.voices.is_busy() {
-        s.train.notice = Some(tr!(
-            "The voice engine is busy. Wait until the current job ends.",
-            "Ses motoru meşgul. Şu anki iş bitene kadar bekleyin."
-        ).into());
+        s.train.notice = Some(
+            tr!("The voice engine is busy. Wait until the current job ends.", "Ses motoru meşgul. Şu anki iş bitene kadar bekleyin.")
+                .into(),
+        );
         return;
     }
     let Some(run) = s.train.run.clone() else {
@@ -47,7 +51,13 @@ pub fn test_checkpoint(s: &mut App, ck: &str) {
         return;
     };
     let Some(api) = s.train.engine_api.clone() else {
-        s.train.notice = Some(tr!("The voice engine is off. Open the Voice tab once to start it.", "Ses motoru kapalı. Başlatmak için Ses sekmesini bir kez açın.").into());
+        s.train.notice = Some(
+            tr!(
+                "The voice engine is off. Open the Voice tab once to start it.",
+                "Ses motoru kapalı. Başlatmak için Ses sekmesini bir kez açın."
+            )
+            .into(),
+        );
         return;
     };
     let preset = base_preset(&s.voice);
@@ -125,16 +135,8 @@ pub fn use_as_preset(s: &mut App, ck: &str) {
         },
         ..base.clone()
     };
-    let ref_wav = base
-        .ref_audio
-        .as_ref()
-        .map(|r| presets_dir.join(&base.name).join(r))
-        .filter(|p| p.is_file());
-    let ref_prompt = base
-        .ref_prompt
-        .as_ref()
-        .map(|r| presets_dir.join(&base.name).join(r))
-        .filter(|p| p.is_file());
+    let ref_wav = base.ref_audio.as_ref().map(|r| presets_dir.join(&base.name).join(r)).filter(|p| p.is_file());
+    let ref_prompt = base.ref_prompt.as_ref().map(|r| presets_dir.join(&base.name).join(r)).filter(|p| p.is_file());
     match save_preset_with_prompt(&presets_dir, &preset, ref_wav.as_deref(), ref_prompt.as_deref()) {
         Ok(()) => {
             s.voice.refresh_presets();
@@ -159,9 +161,8 @@ fn render_checkpoint(
     crate::services::clone_prompt::release()?;
     let load = api.load(&preset.model.base, Some(ck_dir), preset.adapter_strength(), "auto").map_err(|e| e.to_string())?;
     wait_test_job(api, &load)?;
-    let mut wire: crate::services::engine_api::Preset =
-        serde_json::from_value(jeuvoice_core::preset::to_engine_json(preset, None, None))
-            .map_err(|_| tr!("The preset is broken.", "Hazır ayar bozuk.").to_string())?;
+    let mut wire: crate::services::engine_api::Preset = serde_json::from_value(jeuvoice_core::preset::to_engine_json(preset, None, None))
+        .map_err(|_| tr!("The preset is broken.", "Hazır ayar bozuk.").to_string())?;
     wire.ref_audio = ref_audio;
     wire.ref_prompt = ref_prompt;
     wire.ref_text = preset.ref_text.clone();

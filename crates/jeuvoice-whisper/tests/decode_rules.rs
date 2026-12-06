@@ -1,8 +1,8 @@
 //! The token rules (`whisper_process_logits`), the sampler (`whisper_sample_token`) and the
 //! sequence score (`whisper_sequence_score`) of whisper.cpp, on made-up logits.
 
-use jeuvoice_whisper::decode::rules::{process_logits, Processed, RuleInput};
-use jeuvoice_whisper::decode::sample::{sample_token, sequence_score, Rng, TokenData};
+use jeuvoice_whisper::decode::rules::{Processed, RuleInput, process_logits};
+use jeuvoice_whisper::decode::sample::{Rng, TokenData, sample_token, sequence_score};
 use jeuvoice_whisper::decode::vocab::Vocab;
 
 fn vocab() -> Vocab {

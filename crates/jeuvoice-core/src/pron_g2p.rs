@@ -11,12 +11,8 @@ const EN_TSV: &str = include_str!("../data/pron_g2p_en.tsv");
 const IPA_TSV: &str = include_str!("../data/pron_g2p_ipa.tsv");
 const KNOWN_TSV: &str = include_str!("../data/pron_g2p_known.tsv");
 
-static KNOWN: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
-    KNOWN_TSV
-        .lines()
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .collect()
-});
+static KNOWN: LazyLock<HashSet<&'static str>> =
+    LazyLock::new(|| KNOWN_TSV.lines().filter(|line| !line.is_empty() && !line.starts_with('#')).collect());
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Lang {
@@ -129,14 +125,11 @@ fn entry(lang: Lang, key: &str) -> Option<Vec<&'static str>> {
 fn hint(key: &str) -> Option<Lang> {
     Some(match key {
         "michelangelo" | "leonardo" | "vinci" | "juventus" => Lang::It,
-        "barcelona" | "madrid" | "sevilla" | "javier" | "jose" | "jorge" | "juan"
-        | "carlos" | "felipe" => Lang::Es,
-        "versailles" | "notre" | "dame" | "bordeaux" | "renault" | "peugeot" | "citroen"
-        | "camus" | "rousseau" | "voltaire" | "hugo" | "jules" | "verne" | "jacques"
-        | "pierre" | "marie" | "louis" | "chopin" | "notre dame" => Lang::Fr,
-        "nietzsche" | "goethe" | "mozart" | "freud" | "einstein" | "zurich" | "leipzig"
-        | "schmidt" | "schumacher" | "volkswagen" | "porsche" | "mercedes" | "benz"
-        | "johannes" | "wolfgang" => Lang::De,
+        "barcelona" | "madrid" | "sevilla" | "javier" | "jose" | "jorge" | "juan" | "carlos" | "felipe" => Lang::Es,
+        "versailles" | "notre" | "dame" | "bordeaux" | "renault" | "peugeot" | "citroen" | "camus" | "rousseau" | "voltaire" | "hugo"
+        | "jules" | "verne" | "jacques" | "pierre" | "marie" | "louis" | "chopin" | "notre dame" => Lang::Fr,
+        "nietzsche" | "goethe" | "mozart" | "freud" | "einstein" | "zurich" | "leipzig" | "schmidt" | "schumacher" | "volkswagen"
+        | "porsche" | "mercedes" | "benz" | "johannes" | "wolfgang" => Lang::De,
         "beethoven" | "gemini" => Lang::En,
         _ => return None,
     })
@@ -147,45 +140,128 @@ fn pattern_score(word: &str, lang: Lang) -> i32 {
     let low = word.to_lowercase();
     let table: &[(&str, i32, bool)] = match lang {
         Lang::En => &[
-            ("th", 4, false), ("sh", 4, false), ("ch", 3, false), ("ee", 3, false),
-            ("oo", 3, false), ("ck", 3, false), ("ph", 3, false), ("gh", 2, false),
-            ("qu", 4, false), ("w", 2, false), ("x", 2, false), ("j", 2, false),
-            ("oi", 2, false), ("ay", 2, false), ("ey", 2, false), ("oy", 2, false),
+            ("th", 4, false),
+            ("sh", 4, false),
+            ("ch", 3, false),
+            ("ee", 3, false),
+            ("oo", 3, false),
+            ("ck", 3, false),
+            ("ph", 3, false),
+            ("gh", 2, false),
+            ("qu", 4, false),
+            ("w", 2, false),
+            ("x", 2, false),
+            ("j", 2, false),
+            ("oi", 2, false),
+            ("ay", 2, false),
+            ("ey", 2, false),
+            ("oy", 2, false),
         ],
         Lang::Fr => &[
-            ("eaux", 6, true), ("eau", 5, true), ("eux", 5, true), ("oux", 5, true),
-            ("ille", 5, true), ("ez", 5, true), ("ier", 4, true), ("ois", 4, true),
-            ("oit", 4, true), ("aise", 4, true), ("bourg", 4, true), ("agne", 4, true),
-            ("eille", 5, true), ("omme", 3, true), ("et", 3, true), ("er", 2, true),
-            ("é", 3, false), ("è", 3, false), ("ê", 3, false), ("ë", 3, false),
-            ("î", 3, false), ("ï", 3, false), ("ô", 3, false), ("û", 3, false),
-            ("ù", 3, false), ("ç", 3, false), ("œ", 5, false), ("à", 3, false),
+            ("eaux", 6, true),
+            ("eau", 5, true),
+            ("eux", 5, true),
+            ("oux", 5, true),
+            ("ille", 5, true),
+            ("ez", 5, true),
+            ("ier", 4, true),
+            ("ois", 4, true),
+            ("oit", 4, true),
+            ("aise", 4, true),
+            ("bourg", 4, true),
+            ("agne", 4, true),
+            ("eille", 5, true),
+            ("omme", 3, true),
+            ("et", 3, true),
+            ("er", 2, true),
+            ("é", 3, false),
+            ("è", 3, false),
+            ("ê", 3, false),
+            ("ë", 3, false),
+            ("î", 3, false),
+            ("ï", 3, false),
+            ("ô", 3, false),
+            ("û", 3, false),
+            ("ù", 3, false),
+            ("ç", 3, false),
+            ("œ", 5, false),
+            ("à", 3, false),
         ],
         Lang::De => &[
-            ("sch", 6, false), ("tsch", 7, false), ("stein", 5, true), ("berg", 4, true),
-            ("burg", 4, true), ("mann", 4, true), ("witz", 5, true), ("hausen", 5, true),
-            ("dorf", 4, true), ("feld", 4, true), ("wald", 4, true), ("bach", 4, true),
-            ("hof", 3, true), ("brück", 5, false), ("brunn", 4, false), ("ß", 6, false),
-            ("ä", 4, false), ("ö", 4, false), ("ü", 4, false), ("zwei", 5, false),
-            ("volks", 5, false), ("porsch", 6, false), ("mercedes", 5, false),
-            ("nietz", 6, false), ("goeth", 6, false), ("mozart", 5, false),
-            ("freud", 5, false), ("einstein", 6, false), ("schmidt", 6, false),
-            ("schumacher", 7, false), ("leipzig", 5, false), ("zurich", 4, false),
+            ("sch", 6, false),
+            ("tsch", 7, false),
+            ("stein", 5, true),
+            ("berg", 4, true),
+            ("burg", 4, true),
+            ("mann", 4, true),
+            ("witz", 5, true),
+            ("hausen", 5, true),
+            ("dorf", 4, true),
+            ("feld", 4, true),
+            ("wald", 4, true),
+            ("bach", 4, true),
+            ("hof", 3, true),
+            ("brück", 5, false),
+            ("brunn", 4, false),
+            ("ß", 6, false),
+            ("ä", 4, false),
+            ("ö", 4, false),
+            ("ü", 4, false),
+            ("zwei", 5, false),
+            ("volks", 5, false),
+            ("porsch", 6, false),
+            ("mercedes", 5, false),
+            ("nietz", 6, false),
+            ("goeth", 6, false),
+            ("mozart", 5, false),
+            ("freud", 5, false),
+            ("einstein", 6, false),
+            ("schmidt", 6, false),
+            ("schumacher", 7, false),
+            ("leipzig", 5, false),
+            ("zurich", 4, false),
         ],
         Lang::It => &[
-            ("ini", 4, true), ("etti", 5, true), ("ello", 4, true), ("ino", 3, true),
-            ("one", 3, true), ("zione", 6, true), ("aglia", 5, true), ("eggi", 5, true),
-            ("aggio", 5, true), ("ucci", 5, true), ("uzzi", 5, true), ("ardi", 4, true),
-            ("gli", 5, false), ("gn", 3, false), ("cc", 2, false), ("zz", 2, false),
-            ("michelangelo", 7, false), ("leonardo", 6, false), ("vinci", 6, false),
+            ("ini", 4, true),
+            ("etti", 5, true),
+            ("ello", 4, true),
+            ("ino", 3, true),
+            ("one", 3, true),
+            ("zione", 6, true),
+            ("aglia", 5, true),
+            ("eggi", 5, true),
+            ("aggio", 5, true),
+            ("ucci", 5, true),
+            ("uzzi", 5, true),
+            ("ardi", 4, true),
+            ("gli", 5, false),
+            ("gn", 3, false),
+            ("cc", 2, false),
+            ("zz", 2, false),
+            ("michelangelo", 7, false),
+            ("leonardo", 6, false),
+            ("vinci", 6, false),
             ("juventus", 6, false),
         ],
         Lang::Es => &[
-            ("ñ", 6, false), ("ll", 3, false), ("ez", 4, true), ("ito", 4, true),
-            ("illo", 5, true), ("ado", 4, true), ("ido", 4, true), ("dad", 4, true),
-            ("ción", 6, true), ("sión", 6, true), ("os", 2, true), ("as", 2, true),
-            ("es", 2, true), ("javier", 6, false), ("josé", 6, false), ("jorge", 6, false),
-            ("juan", 6, false), ("barcelona", 6, false),
+            ("ñ", 6, false),
+            ("ll", 3, false),
+            ("ez", 4, true),
+            ("ito", 4, true),
+            ("illo", 5, true),
+            ("ado", 4, true),
+            ("ido", 4, true),
+            ("dad", 4, true),
+            ("ción", 6, true),
+            ("sión", 6, true),
+            ("os", 2, true),
+            ("as", 2, true),
+            ("es", 2, true),
+            ("javier", 6, false),
+            ("josé", 6, false),
+            ("jorge", 6, false),
+            ("juan", 6, false),
+            ("barcelona", 6, false),
         ],
     };
     let mut score = 0;
@@ -245,11 +321,7 @@ pub fn suggest(word: &str) -> Option<String> {
         let part = parts.get(i).copied().unwrap_or(word);
         let text = match lang {
             Lang::En => {
-                if forms.len() > 1
-                    && part.len() >= 2
-                    && part.len() <= 3
-                    && part.chars().all(|c| c.is_ascii_uppercase())
-                {
+                if forms.len() > 1 && part.len() >= 2 && part.len() <= 3 && part.chars().all(|c| c.is_ascii_uppercase()) {
                     spell_acronym(part)
                 } else {
                     let part_key = query_key(part);
@@ -268,11 +340,32 @@ fn spell_acronym(part: &str) -> String {
     let mut out = Vec::new();
     for c in part.chars() {
         let name = match c {
-            'A' => "ey", 'B' => "bi", 'C' => "si", 'D' => "di", 'E' => "i", 'F' => "ef",
-            'G' => "ci", 'H' => "eyç", 'I' => "ay", 'J' => "cey", 'K' => "key", 'L' => "el",
-            'M' => "em", 'N' => "en", 'O' => "o", 'P' => "pi", 'Q' => "kü", 'R' => "ar",
-            'S' => "es", 'T' => "ti", 'U' => "yu", 'V' => "vi", 'W' => "dabılyu",
-            'X' => "eks", 'Y' => "vay", 'Z' => "zi",
+            'A' => "ey",
+            'B' => "bi",
+            'C' => "si",
+            'D' => "di",
+            'E' => "i",
+            'F' => "ef",
+            'G' => "ci",
+            'H' => "eyç",
+            'I' => "ay",
+            'J' => "cey",
+            'K' => "key",
+            'L' => "el",
+            'M' => "em",
+            'N' => "en",
+            'O' => "o",
+            'P' => "pi",
+            'Q' => "kü",
+            'R' => "ar",
+            'S' => "es",
+            'T' => "ti",
+            'U' => "yu",
+            'V' => "vi",
+            'W' => "dabılyu",
+            'X' => "eks",
+            'Y' => "vay",
+            'Z' => "zi",
             _ => continue,
         };
         out.push(name);
@@ -281,9 +374,7 @@ fn spell_acronym(part: &str) -> String {
 }
 
 const VOWEL_LETTERS: &str = "aeiouy";
-const VOWEL_PHONES: [&str; 15] = [
-    "AA", "AE", "AH", "AO", "AW", "AY", "EH", "ER", "EY", "IH", "IY", "OW", "OY", "UH", "UW",
-];
+const VOWEL_PHONES: [&str; 15] = ["AA", "AE", "AH", "AO", "AW", "AY", "EH", "ER", "EY", "IH", "IY", "OW", "OY", "UH", "UW"];
 
 #[derive(Clone)]
 struct VowelGroup {
@@ -315,12 +406,7 @@ fn vowel_groups(word: &str) -> Vec<VowelGroup> {
             while j < low.len() && is_vowel_letter(low[j]) {
                 j += 1;
             }
-            groups.push(VowelGroup {
-                text: low[i..j].iter().collect(),
-                start: i,
-                end: j,
-                magic: false,
-            });
+            groups.push(VowelGroup { text: low[i..j].iter().collect(), start: i, end: j, magic: false });
             i = j;
         } else {
             i += 1;
@@ -363,12 +449,7 @@ fn group_tr(text: &str) -> String {
 
 fn spelling_vowels(phones: &[&str], word: &str) -> HashMap<usize, String> {
     let groups = vowel_groups(word);
-    let idxs: Vec<usize> = phones
-        .iter()
-        .enumerate()
-        .filter(|(_, raw)| VOWEL_PHONES.contains(&phone_base(raw).0))
-        .map(|(i, _)| i)
-        .collect();
+    let idxs: Vec<usize> = phones.iter().enumerate().filter(|(_, raw)| VOWEL_PHONES.contains(&phone_base(raw).0)).map(|(i, _)| i).collect();
     if idxs.is_empty() || groups.is_empty() {
         return HashMap::new();
     }
@@ -379,18 +460,8 @@ fn spelling_vowels(phones: &[&str], word: &str) -> HashMap<usize, String> {
             let chars: Vec<char> = groups[k].text.chars().collect();
             if chars.len() > 1 {
                 let g = groups[k].clone();
-                let first = VowelGroup {
-                    text: chars[0].to_string(),
-                    start: g.start,
-                    end: g.start + 1,
-                    magic: false,
-                };
-                let rest = VowelGroup {
-                    text: chars[1..].iter().collect(),
-                    start: g.start + 1,
-                    end: g.end,
-                    magic: false,
-                };
+                let first = VowelGroup { text: chars[0].to_string(), start: g.start, end: g.start + 1, magic: false };
+                let rest = VowelGroup { text: chars[1..].iter().collect(), start: g.start + 1, end: g.end, magic: false };
                 groups.splice(k..k + 1, [first, rest]);
                 split = true;
                 break;
@@ -412,11 +483,14 @@ fn spelling_vowels(phones: &[&str], word: &str) -> HashMap<usize, String> {
             if single {
                 out.insert(i, g.text.clone());
             } else {
-                out.insert(i, if matches!(g.text.as_str(), "aa" | "ee" | "oo") {
-                    group_tr(&g.text)
-                } else {
-                    g.text.chars().next().unwrap_or('a').to_string()
-                });
+                out.insert(
+                    i,
+                    if matches!(g.text.as_str(), "aa" | "ee" | "oo") {
+                        group_tr(&g.text)
+                    } else {
+                        g.text.chars().next().unwrap_or('a').to_string()
+                    },
+                );
             }
         } else if base == "AE" {
             let nxt = phones.get(i + 1).copied().unwrap_or("");
@@ -453,14 +527,32 @@ fn arpabet_to_tr(phones: &str, word: &str, spelling: bool) -> String {
         }
         let initial = idx == 0;
         let text = match base {
-            "AA" => if low.contains('o') { "o" } else { "a" },
+            "AA" => {
+                if low.contains('o') {
+                    "o"
+                } else {
+                    "a"
+                }
+            }
             "AE" => "e",
-            "AH" => if stress == 1 || (stress == 0 && initial) { "a" } else { "ı" },
+            "AH" => {
+                if stress == 1 || (stress == 0 && initial) {
+                    "a"
+                } else {
+                    "ı"
+                }
+            }
             "AO" => "o",
             "AW" => "av",
             "AY" => "ay",
             "EH" => "e",
-            "ER" => if stress == 1 { "er" } else { "ır" },
+            "ER" => {
+                if stress == 1 {
+                    "er"
+                } else {
+                    "ır"
+                }
+            }
             "EY" => "ey",
             "IH" => "i",
             "IY" => "i",
@@ -480,7 +572,13 @@ fn arpabet_to_tr(phones: &str, word: &str, spelling: bool) -> String {
             "L" => "l",
             "M" => "m",
             "N" => "n",
-            "NG" => if low.contains("nk") { "n" } else { "ng" },
+            "NG" => {
+                if low.contains("nk") {
+                    "n"
+                } else {
+                    "ng"
+                }
+            }
             "P" => "p",
             "R" => "r",
             "S" => "s",
@@ -496,7 +594,7 @@ fn arpabet_to_tr(phones: &str, word: &str, spelling: bool) -> String {
                 } else {
                     "v"
                 }
-            },
+            }
             "Y" => "y",
             "Z" => "z",
             "ZH" => "j",
@@ -595,13 +693,31 @@ fn english_post(word: &str, text: &str) -> String {
 fn strip_ipa(ipa: &str) -> String {
     let mut s = ipa.trim().trim_matches('/').trim_matches('[').trim_matches(']').to_string();
     for (from, to) in [
-        ("t ʃ", "ʧ"), ("d ʒ", "ʤ"), ("t s", "ts"), ("d z", "dz"),
-        ("t͡ʃ", "ʧ"), ("tʃ", "ʧ"), ("d͡ʒ", "ʤ"), ("dʒ", "ʤ"),
-        ("t͡s", "ts"), ("d͡z", "dz"),
-        ("ɑ̃", "an"), ("ɛ̃", "en"), ("ɔ̃", "on"), ("œ̃", "ön"),
-        ("ã", "an"), ("ẽ", "en"), ("ĩ", "in"), ("õ", "on"), ("ũ", "un"),
-        ("ɚ", "ər"), ("ɝ", "ɜr"),
-        ("n̩", "ən"), ("l̩", "əl"), ("m̩", "əm"), ("r̩", "ər"),
+        ("t ʃ", "ʧ"),
+        ("d ʒ", "ʤ"),
+        ("t s", "ts"),
+        ("d z", "dz"),
+        ("t͡ʃ", "ʧ"),
+        ("tʃ", "ʧ"),
+        ("d͡ʒ", "ʤ"),
+        ("dʒ", "ʤ"),
+        ("t͡s", "ts"),
+        ("d͡z", "dz"),
+        ("ɑ̃", "an"),
+        ("ɛ̃", "en"),
+        ("ɔ̃", "on"),
+        ("œ̃", "ön"),
+        ("ã", "an"),
+        ("ẽ", "en"),
+        ("ĩ", "in"),
+        ("õ", "on"),
+        ("ũ", "un"),
+        ("ɚ", "ər"),
+        ("ɝ", "ɜr"),
+        ("n̩", "ən"),
+        ("l̩", "əl"),
+        ("m̩", "əm"),
+        ("r̩", "ər"),
     ] {
         s = s.replace(from, to);
     }
@@ -699,19 +815,82 @@ fn ipa_two(pair: &str) -> Option<&'static str> {
 
 fn ipa_char(c: char) -> &'static str {
     match c {
-        'p' => "p", 'b' => "b", 't' => "t", 'd' => "d", 'k' => "k", 'g' => "g",
-        'ɡ' => "g", 'f' => "f", 'v' => "v", 's' => "s", 'z' => "z", 'ʃ' => "ş",
-        'ʒ' => "j", 'm' => "m", 'n' => "n", 'ŋ' => "ng", 'ɲ' => "ny", 'ʎ' => "ly",
-        'l' => "l", 'ɫ' => "l", 'r' => "r", 'ɾ' => "r", 'ʁ' => "r", 'ʀ' => "r",
-        'ɹ' => "r", 'ɻ' => "r", 'j' => "y", 'w' => "v", 'ɥ' => "ü", 'ç' => "h",
-        'x' => "h", 'χ' => "h", 'ħ' => "h", 'θ' => "t", 'ð' => "d", 'ɸ' => "f",
-        'β' => "b", 'ɣ' => "g", 'ɟ' => "g", 'c' => "k", 'q' => "k", 'ʔ' => "",
-        'ʕ' => "", 'ʋ' => "v", 'ɕ' => "ş", 'ʑ' => "j", 'ʂ' => "ş", 'ʐ' => "j",
-        'i' => "i", 'y' => "ü", 'u' => "u", 'e' => "e", 'ø' => "ö", 'o' => "o",
-        'ə' => "e", 'ɛ' => "e", 'ɔ' => "o", 'a' => "a", 'ɑ' => "a", 'œ' => "ö",
-        'ɪ' => "i", 'ʊ' => "u", 'ʏ' => "ü", 'ɐ' => "a", 'æ' => "e", 'ʌ' => "a",
-        'ɒ' => "o", 'ɜ' => "er", 'ɞ' => "ö", 'ɨ' => "ı", 'ɯ' => "ı", 'ɤ' => "a",
-        'ɵ' => "ö", 'ɘ' => "e", 'ʧ' => "ç", 'ʤ' => "c",
+        'p' => "p",
+        'b' => "b",
+        't' => "t",
+        'd' => "d",
+        'k' => "k",
+        'g' => "g",
+        'ɡ' => "g",
+        'f' => "f",
+        'v' => "v",
+        's' => "s",
+        'z' => "z",
+        'ʃ' => "ş",
+        'ʒ' => "j",
+        'm' => "m",
+        'n' => "n",
+        'ŋ' => "ng",
+        'ɲ' => "ny",
+        'ʎ' => "ly",
+        'l' => "l",
+        'ɫ' => "l",
+        'r' => "r",
+        'ɾ' => "r",
+        'ʁ' => "r",
+        'ʀ' => "r",
+        'ɹ' => "r",
+        'ɻ' => "r",
+        'j' => "y",
+        'w' => "v",
+        'ɥ' => "ü",
+        'ç' => "h",
+        'x' => "h",
+        'χ' => "h",
+        'ħ' => "h",
+        'θ' => "t",
+        'ð' => "d",
+        'ɸ' => "f",
+        'β' => "b",
+        'ɣ' => "g",
+        'ɟ' => "g",
+        'c' => "k",
+        'q' => "k",
+        'ʔ' => "",
+        'ʕ' => "",
+        'ʋ' => "v",
+        'ɕ' => "ş",
+        'ʑ' => "j",
+        'ʂ' => "ş",
+        'ʐ' => "j",
+        'i' => "i",
+        'y' => "ü",
+        'u' => "u",
+        'e' => "e",
+        'ø' => "ö",
+        'o' => "o",
+        'ə' => "e",
+        'ɛ' => "e",
+        'ɔ' => "o",
+        'a' => "a",
+        'ɑ' => "a",
+        'œ' => "ö",
+        'ɪ' => "i",
+        'ʊ' => "u",
+        'ʏ' => "ü",
+        'ɐ' => "a",
+        'æ' => "e",
+        'ʌ' => "a",
+        'ɒ' => "o",
+        'ɜ' => "er",
+        'ɞ' => "ö",
+        'ɨ' => "ı",
+        'ɯ' => "ı",
+        'ɤ' => "a",
+        'ɵ' => "ö",
+        'ɘ' => "e",
+        'ʧ' => "ç",
+        'ʤ' => "c",
         _ => "",
     }
 }

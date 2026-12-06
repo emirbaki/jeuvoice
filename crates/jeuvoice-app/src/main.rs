@@ -1,4 +1,4 @@
-﻿//! JeuVoice desktop app: speech, transcription and training in one window.
+//! JeuVoice desktop app: speech, transcription and training in one window.
 
 // The release build is a GUI app: no console window behind the main window.
 // Debug builds keep the console for logs and panics.
@@ -10,20 +10,20 @@ mod i18n;
 mod marks;
 mod playback;
 mod runtime_paths;
-mod setup;
 mod services;
 mod settings;
 mod settings_tab;
+mod setup;
 mod state;
 mod style;
 mod train;
 mod transcribe;
 mod transcribe_tab;
+mod view;
 /// Voice tab pieces. The Voice tab (Task 11) plugs these into the window.
 #[allow(dead_code)]
 mod voice;
 mod voices;
-mod view;
 mod waveform;
 
 use std::sync::{Arc, Mutex};
@@ -278,4 +278,3 @@ mod tests {
         assert_eq!(loaded.on_gpu, Some(false));
     }
 }
-

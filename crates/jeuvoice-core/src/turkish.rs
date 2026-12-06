@@ -110,10 +110,7 @@ fn ordinal_word(w: &str) -> String {
 
 /// Digits as words one by one (for numbers too big for u64).
 fn digit_tokens(digits: &str) -> Vec<String> {
-    digits
-        .chars()
-        .map(|c| if c == '0' { "sıfır".to_string() } else { ONES[c as usize - '0' as usize].to_string() })
-        .collect()
+    digits.chars().map(|c| if c == '0' { "sıfır".to_string() } else { ONES[c as usize - '0' as usize].to_string() }).collect()
 }
 
 fn digits_to_tokens(digits: &str, ordinal: bool) -> Vec<String> {

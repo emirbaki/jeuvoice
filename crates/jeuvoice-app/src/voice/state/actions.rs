@@ -1,17 +1,11 @@
 //! Voice actions: Generate, retakes, word fixes and the burst loop.
 
-use super::*;
 use super::workers::{run_generate, run_inpaint_takes, run_retakes};
+use super::*;
 
 impl VoiceTab {
     /// Start a Generate run with the shared engine service and settings.
-    pub fn generate(
-        &mut self,
-        engine: &mut EngineService,
-        settings: &Settings,
-        store: Arc<dyn TokenStore>,
-        force_cpu: bool,
-    ) {
+    pub fn generate(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>, force_cpu: bool) {
         if !VOICE_SUPPORTED || self.is_busy() {
             return;
         }
@@ -19,13 +13,7 @@ impl VoiceTab {
     }
 
     /// The Generate body: queued when the engine is not there yet.
-    fn start_generate(
-        &mut self,
-        engine: &mut EngineService,
-        settings: &Settings,
-        store: Arc<dyn TokenStore>,
-        force_cpu: bool,
-    ) {
+    fn start_generate(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>, force_cpu: bool) {
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
             self.state = VoiceState::Starting(PendingAction::Generate);
             return;
@@ -42,8 +30,7 @@ impl VoiceTab {
         // The adapter may come from Hugging Face: resolve it in the worker, not
         // here, or the first download freezes the window.
         let preset_dir = self.deps.presets_dir.join(&preset.name);
-        let ref_audio =
-            preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        let ref_audio = preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
         let ref_prompt = preset.ref_prompt.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
         if project_fresh(&self.project, &script) {
             let mut terms = settings.terms.clone();
@@ -82,12 +69,22 @@ impl VoiceTab {
             let _ = events_tx.send(e);
             wake();
         };
-        self.state = VoiceState::Rendering {
-            kind: JobKind::Generate,
-            progress: crate::i18n::tr!("Starting…", "Başlıyor…").into(),
-        };
+        self.state = VoiceState::Rendering { kind: JobKind::Generate, progress: crate::i18n::tr!("Starting…", "Başlıyor…").into() };
         std::thread::spawn(move || {
-            run_generate(api, transcriber, preset, store, worker_settings, ref_audio, ref_prompt, project, projects_dir, language, use_gpu, say);
+            run_generate(
+                api,
+                transcriber,
+                preset,
+                store,
+                worker_settings,
+                ref_audio,
+                ref_prompt,
+                project,
+                projects_dir,
+                language,
+                use_gpu,
+                say,
+            );
         });
     }
 
@@ -104,7 +101,8 @@ impl VoiceTab {
             if self.retake_regions.is_empty() {
                 // No region: retake the whole paragraph of the takes panel.
                 let Some(regions) = self.whole_paragraph() else {
-                    self.notice = Some(crate::i18n::tr!("Drag a region on the wave first.", "Önce dalga üzerinde bir bölge sürükleyin.").into());
+                    self.notice =
+                        Some(crate::i18n::tr!("Drag a region on the wave first.", "Önce dalga üzerinde bir bölge sürükleyin.").into());
                     return;
                 };
                 self.retake_regions = regions.clone();
@@ -128,7 +126,8 @@ impl VoiceTab {
             }
         }
         if regions.is_empty() {
-            self.notice = Some(crate::i18n::tr!("Drag a region over spoken words.", "Konuşulan sözcüklerin üzerinde bir bölge sürükleyin.").into());
+            self.notice =
+                Some(crate::i18n::tr!("Drag a region over spoken words.", "Konuşulan sözcüklerin üzerinde bir bölge sürükleyin.").into());
             return;
         }
         self.retake_regions = regions.clone();
@@ -144,7 +143,8 @@ impl VoiceTab {
         if self.retake_regions.is_empty() {
             // A reopened project has takes but no region: use the whole panel paragraph.
             let Some(regions) = self.whole_paragraph() else {
-                self.notice = Some(crate::i18n::tr!("Drag a region on the wave first.", "Önce dalga üzerinde bir bölge sürükleyin.").into());
+                self.notice =
+                    Some(crate::i18n::tr!("Drag a region on the wave first.", "Önce dalga üzerinde bir bölge sürükleyin.").into());
                 return;
             };
             self.retake_regions = regions;
@@ -173,15 +173,18 @@ impl VoiceTab {
             return;
         };
         let wanted = jeuvoice_core::preset::canonical_preset_name(&project.preset);
-        let Some(preset) = self.presets.iter().find(|p| p.name == wanted).cloned().or_else(|| {
-            self.presets.iter().find(|p| p.name == self.preset_name).cloned()
-        }) else {
+        let Some(preset) = self
+            .presets
+            .iter()
+            .find(|p| p.name == wanted)
+            .cloned()
+            .or_else(|| self.presets.iter().find(|p| p.name == self.preset_name).cloned())
+        else {
             self.state = VoiceState::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
             return;
         };
         let preset_dir = self.deps.presets_dir.join(&preset.name);
-        let ref_audio =
-            preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        let ref_audio = preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
         let ref_prompt = preset.ref_prompt.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
         // The takes of a retake splice over their region, so the inpaint flag of an earlier run
         // must not turn "Use this take" into a full replacement.
@@ -215,7 +218,23 @@ impl VoiceTab {
         };
         self.active_para = regions.first().map(|&(p, _)| p);
         std::thread::spawn(move || {
-            run_retakes(api, transcriber, preset, store, worker_settings, ref_audio, ref_prompt, project, projects_dir, regions, language, use_gpu, count, stretch, say);
+            run_retakes(
+                api,
+                transcriber,
+                preset,
+                store,
+                worker_settings,
+                ref_audio,
+                ref_prompt,
+                project,
+                projects_dir,
+                regions,
+                language,
+                use_gpu,
+                count,
+                stretch,
+                say,
+            );
         });
     }
 
@@ -313,13 +332,7 @@ impl VoiceTab {
         if self.log_picks
             && let Some(project) = self.project.as_ref()
         {
-            autofix::log_pick(
-                &self.deps.picks_dir,
-                project,
-                &self.deps.projects_dir,
-                &pick,
-                autofix::PickChoice::Take(take_id),
-            );
+            autofix::log_pick(&self.deps.picks_dir, project, &self.deps.projects_dir, &pick, autofix::PickChoice::Take(take_id));
         }
         let local = self
             .project
@@ -360,10 +373,7 @@ impl VoiceTab {
             end,
         });
         let word = pick.word.clone();
-        self.notice = Some(crate::i18n::trf!(
-            "Took the {new_p:.2} take for {word}.",
-            "{word} için {new_p:.2} çekimi kullanıldı."
-        ));
+        self.notice = Some(crate::i18n::trf!("Took the {new_p:.2} take for {word}.", "{word} için {new_p:.2} çekimi kullanıldı."));
         self.burst_advance();
     }
 
@@ -384,13 +394,7 @@ impl VoiceTab {
     }
 
     /// Add the respell and retake the word's paragraph.
-    pub fn retake_word(
-        &mut self,
-        engine: &mut EngineService,
-        settings: &Settings,
-        store: Arc<dyn TokenStore>,
-        force_cpu: bool,
-    ) {
+    pub fn retake_word(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>, force_cpu: bool) {
         if self.is_busy() {
             return;
         }
@@ -406,9 +410,7 @@ impl VoiceTab {
         let key = script_word_at(&project, fix.index).unwrap_or_else(|| word.text.clone());
         let mut project = project;
         project.terms.respell.push((key, new_text));
-        self.adv_respell = TextEdit::new(
-            project.terms.respell.iter().map(|(o, n)| format!("{o}={n}")).collect::<Vec<_>>().join(", "),
-        );
+        self.adv_respell = TextEdit::new(project.terms.respell.iter().map(|(o, n)| format!("{o}={n}")).collect::<Vec<_>>().join(", "));
         self.project = Some(project);
         self.save_project_async();
         // The word's paragraph, in paragraph time.
@@ -437,13 +439,7 @@ impl VoiceTab {
     /// The inpaint path does the same work in place when it can: four takes of the word's span
     /// with every other token of the take kept. The paragraph retake stays the fallback, and
     /// the notice says why.
-    pub fn fix_stretch(
-        &mut self,
-        engine: &mut EngineService,
-        settings: &Settings,
-        store: Arc<dyn TokenStore>,
-        force_cpu: bool,
-    ) {
+    pub fn fix_stretch(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>, force_cpu: bool) {
         if self.is_busy() {
             return;
         }
@@ -468,13 +464,7 @@ impl VoiceTab {
     ///
     /// Every other token of the take stays as it was, so the take keeps its other words. Four
     /// seeds come back scored, and the best one is picked for "Use this take".
-    pub fn redo_word(
-        &mut self,
-        engine: &mut EngineService,
-        settings: &Settings,
-        store: Arc<dyn TokenStore>,
-        force_cpu: bool,
-    ) {
+    pub fn redo_word(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>, force_cpu: bool) {
         if self.is_busy() {
             return;
         }
@@ -501,13 +491,7 @@ impl VoiceTab {
     }
 
     /// Fix every flagged word of the open project.
-    pub fn fix_all_bursts(
-        &mut self,
-        engine: &mut EngineService,
-        settings: &Settings,
-        store: Arc<dyn TokenStore>,
-        force_cpu: bool,
-    ) {
+    pub fn fix_all_bursts(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>, force_cpu: bool) {
         if self.is_busy() {
             return;
         }
@@ -539,7 +523,8 @@ impl VoiceTab {
         }
         let Some(project) = self.project.clone() else { return };
         let Some(target) = Target::for_timeline(&project, index) else {
-            self.notice = Some(crate::i18n::tr!("Click a word in the timeline first.", "Önce zaman çizelgesinde bir sözcüğe tıklayın.").into());
+            self.notice =
+                Some(crate::i18n::tr!("Click a word in the timeline first.", "Önce zaman çizelgesinde bir sözcüğe tıklayın.").into());
             return;
         };
         self.burst_walk = None;
@@ -548,13 +533,7 @@ impl VoiceTab {
     }
 
     /// The automatic mode: fix every flagged word that passes the strong rule.
-    pub fn auto_fix_bursts(
-        &mut self,
-        engine: &mut EngineService,
-        settings: &Settings,
-        store: Arc<dyn TokenStore>,
-        force_cpu: bool,
-    ) {
+    pub fn auto_fix_bursts(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>, force_cpu: bool) {
         if self.is_busy() {
             return;
         }
@@ -575,10 +554,7 @@ impl VoiceTab {
 
     /// Put the picker on its current word and pick the best take.
     pub(super) fn show_burst_step(&mut self) {
-        let Some((step, count, pick)) = self
-            .burst_walk
-            .as_ref()
-            .and_then(|w| w.current().map(|p| (w.step, w.picks.len(), p.clone())))
+        let Some((step, count, pick)) = self.burst_walk.as_ref().and_then(|w| w.current().map(|p| (w.step, w.picks.len(), p.clone())))
         else {
             self.burst_walk = None;
             return;
@@ -641,19 +617,15 @@ impl VoiceTab {
     }
 
     /// Three more takes for the word in focus.
-    pub fn burst_try_more(
-        &mut self,
-        engine: &mut EngineService,
-        settings: &Settings,
-        store: Arc<dyn TokenStore>,
-        force_cpu: bool,
-    ) {
+    pub fn burst_try_more(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>, force_cpu: bool) {
         if self.is_busy() {
             return;
         }
-        let Some((pick, group)) = self.burst_walk.as_ref().and_then(|w| {
-            w.current().map(|p| (p.clone(), w.picks.get(w.step).map(|p| p.candidates.len() / 3).unwrap_or(0)))
-        }) else {
+        let Some((pick, group)) = self
+            .burst_walk
+            .as_ref()
+            .and_then(|w| w.current().map(|p| (p.clone(), w.picks.get(w.step).map(|p| p.candidates.len() / 3).unwrap_or(0))))
+        else {
             return;
         };
         let Some(project) = self.project.clone() else { return };
@@ -686,9 +658,13 @@ impl VoiceTab {
         };
         let Some(project) = self.project.clone() else { return };
         let wanted = jeuvoice_core::preset::canonical_preset_name(&project.preset);
-        let Some(preset) = self.presets.iter().find(|p| p.name == wanted).cloned().or_else(|| {
-            self.presets.iter().find(|p| p.name == self.preset_name).cloned()
-        }) else {
+        let Some(preset) = self
+            .presets
+            .iter()
+            .find(|p| p.name == wanted)
+            .cloned()
+            .or_else(|| self.presets.iter().find(|p| p.name == self.preset_name).cloned())
+        else {
             self.state = VoiceState::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
             return;
         };
@@ -770,9 +746,7 @@ impl VoiceTab {
         {
             let _ = api.cancel(job);
         }
-        self.state = VoiceState::Autofixing {
-            progress: crate::i18n::tr!("Stopping the fix…", "Düzeltme durduruluyor…").into(),
-        };
+        self.state = VoiceState::Autofixing { progress: crate::i18n::tr!("Stopping the fix…", "Düzeltme durduruluyor…").into() };
     }
 
     /// Put back the paragraph take from before change `i`.
@@ -833,7 +807,8 @@ impl VoiceTab {
     ///
     /// The plan fails in plain words when the timeline has no take or no word times, so the
     /// caller can fall back to the paragraph retake.
-    pub fn inpaint_plan(&self, i: usize) -> Result<InpaintPlan, String> {        let project = self.project.as_ref().ok_or_else(|| crate::i18n::tr!("Open a project first.", "Önce bir proje açın.").to_string())?;
+    pub fn inpaint_plan(&self, i: usize) -> Result<InpaintPlan, String> {
+        let project = self.project.as_ref().ok_or_else(|| crate::i18n::tr!("Open a project first.", "Önce bir proje açın.").to_string())?;
         let (para_no, local) = para_word_at(project, i).ok_or_else(|| {
             crate::i18n::tr!("Click a word in the timeline first.", "Önce zaman çizelgesinde bir sözcüğe tıklayın.").to_string()
         })?;
@@ -914,21 +889,17 @@ impl VoiceTab {
 
         // An old take has no part tokens: the engine encodes the whole WAV. The log line says
         // which take took this path.
-        eprintln!(
-            "the take {} has no part tokens: the whole WAV is encoded for the word fix",
-            path.display()
-        );
+        eprintln!("the take {} has no part tokens: the whole WAV is encoded for the word fix", path.display());
         let frames = take_frames(audio.samples.len());
         if frames == 0 {
-            return Err(crate::i18n::tr!("The take is too short to fix one word.", "Çekim tek sözcüğü düzeltmek için çok kısa.").to_string());
+            return Err(
+                crate::i18n::tr!("The take is too short to fix one word.", "Çekim tek sözcüğü düzeltmek için çok kısa.").to_string()
+            );
         }
         let words: Vec<TimedWord> = para.words.iter().map(|w| TimedWord { text: w.text.clone(), start: w.start, end: w.end }).collect();
         let pick = pick_span(&words, local, frames, PAD_S).ok_or_else(|| {
-            crate::i18n::tr!(
-                "The word has no time in the take. Transcribe it again.",
-                "Sözcüğün çekimde zamanı yok. Yeniden yazıya dökün."
-            )
-            .to_string()
+            crate::i18n::tr!("The word has no time in the take. Transcribe it again.", "Sözcüğün çekimde zamanı yok. Yeniden yazıya dökün.")
+                .to_string()
         })?;
         let language = take.parts.first().map(|p| p.language.clone()).unwrap_or_else(|| "tr".into());
         let part_index = take.parts.first().map(|p| p.index).unwrap_or(1);
@@ -971,9 +942,13 @@ impl VoiceTab {
         };
         let Some(project) = self.project.clone() else { return };
         let wanted = jeuvoice_core::preset::canonical_preset_name(&project.preset);
-        let Some(preset) = self.presets.iter().find(|p| p.name == wanted).cloned().or_else(|| {
-            self.presets.iter().find(|p| p.name == self.preset_name).cloned()
-        }) else {
+        let Some(preset) = self
+            .presets
+            .iter()
+            .find(|p| p.name == wanted)
+            .cloned()
+            .or_else(|| self.presets.iter().find(|p| p.name == self.preset_name).cloned())
+        else {
             self.state = VoiceState::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
             return;
         };
