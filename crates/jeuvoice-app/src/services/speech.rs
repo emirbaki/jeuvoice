@@ -578,7 +578,11 @@ fn run(inner: &Arc<Inner>, job: &Job) -> Outcome {
             }
             Outcome::Done(t)
         }
-        Err(e) => Outcome::Failed(e.to_string()),
+        Err(e) => {
+            // The user sees the plain sentence; the log keeps the cause.
+            eprintln!("the transcription failed: {}", e.detail());
+            Outcome::Failed(e.to_string())
+        }
     }
 }
 
@@ -639,6 +643,7 @@ fn load(inner: &Arc<Inner>, device: Device, job: &Job) -> ModelOutcome {
     let loaded = match (inner.loader)(device) {
         Ok(loaded) => loaded,
         Err(e) => {
+            eprintln!("the speech model did not load: {}", e.detail());
             inner.card.release(Family::Whisper);
             job.say_waiting(inner, None);
             return ModelOutcome::Failed(e.to_string());

@@ -212,6 +212,8 @@ pub fn free_bytes(dir: &Path) -> Option<u64> {
     }
 }
 
+// SAFETY: the function has the standard Win32 signature, and `free_bytes` passes a
+// null-ended UTF-16 path and three pointers to live `u64` values.
 #[cfg(windows)]
 unsafe extern "system" {
     fn GetDiskFreeSpaceExW(

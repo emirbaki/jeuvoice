@@ -103,6 +103,11 @@ const MESSAGES: &[(&str, &str)] = &[
         "Konuşma modeli indirilemedi. İnternet bağlantısını denetleyip Ayarlar sekmesinden tekrar deneyin.",
     ),
     ("A file could not be saved. Check the free disk space.", "Bir dosya kaydedilemedi. Boş disk alanını denetleyin."),
+    // jeuvoice-omnivoice
+    ("The model could not load: {}.", "Model yüklenemedi: {0}."),
+    ("The voice could not be rendered: {}.", "Seslendirilemedi: {0}."),
+    ("The render stopped at your request.", "Seslendirme isteğinizle durdu."),
+    ("The GPU failed: {}", "Ekran kartı hata verdi: {0}"),
     // services::engine_api and services::engine
     ("The voice engine stopped. Click Restart engine.", "Ses motoru durdu. Motoru yeniden başlat'a tıklayın."),
     ("This engine cannot prepare training data.", "Bu motor eğitim verisi hazırlayamaz."),

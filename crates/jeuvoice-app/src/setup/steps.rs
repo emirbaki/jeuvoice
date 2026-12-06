@@ -182,6 +182,8 @@ fn fs_space(dir: &Path) -> (u64, u64) {
     }
 }
 
+// SAFETY: the function has the standard Win32 signature, and every caller passes a
+// null-ended UTF-16 path and three pointers to live `u64` values.
 #[cfg(windows)]
 unsafe extern "system" {
     fn GetDiskFreeSpaceExW(
@@ -194,6 +196,8 @@ unsafe extern "system" {
 
 #[cfg(windows)]
 fn winapi_get_disk_free_space_ex(dir: *const u16, avail: *mut u64, total: *mut u64, free: *mut u64) -> i32 {
+    // SAFETY: `fs_space` passes a null-ended UTF-16 path and pointers to live `u64` values,
+    // which is what `GetDiskFreeSpaceExW` reads and writes.
     unsafe { GetDiskFreeSpaceExW(dir, avail, total, free) }
 }
 

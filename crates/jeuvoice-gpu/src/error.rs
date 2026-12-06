@@ -38,8 +38,8 @@ impl fmt::Display for GpuError {
                 needed.div_ceil(MB),
                 free / MB
             ),
-            Self::Driver(e) => write!(f, "The graphics card reported an error: {e}"),
-            Self::Blas(e) => write!(f, "The cuBLAS library failed: {e}"),
+            Self::Driver(e) => write!(f, "The graphics card reported an error: {e}."),
+            Self::Blas(e) => write!(f, "The cuBLAS library failed: {e}."),
             Self::Graph(e) => write!(
                 f,
                 "The graphics card could not record or replay GPU work ({e}). Check that the work does not wait for the card, allocate memory or use changing host pointers."
