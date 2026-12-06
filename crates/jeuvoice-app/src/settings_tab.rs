@@ -357,6 +357,7 @@ fn engine_block(app: &App) -> El {
     let (status, bad) = match state {
         EngineState::Off => (tr!("Voice engine: off", "Ses motoru: kapalı").to_string(), false),
         EngineState::Ready(h) => (tr!("Voice engine: ready ({})", "Ses motoru: hazır ({})", h.device), false),
+        EngineState::Restarting => (tr!("Voice engine: restarting…", "Ses motoru: yeniden başlatılıyor…").to_string(), false),
         EngineState::Failed(e) => {
             let e = crate::core_text::message(&e);
             (trf!("Voice engine: {e}", "Ses motoru: {e}"), true)

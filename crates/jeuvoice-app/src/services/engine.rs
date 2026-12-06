@@ -22,6 +22,8 @@ pub enum EngineState {
     #[default]
     Off,
     Ready(Health),
+    /// The old engine unloads on a worker, so the settings button returns at once.
+    Restarting,
     Failed(String),
 }
 
@@ -92,6 +94,8 @@ pub struct EngineService {
     /// The Rust engine, or the reason it did not start.
     voice: Mutex<Option<Result<Arc<dyn EngineApi>, String>>>,
     prep: Arc<PrepJobs>,
+    /// True while a restart unloads the old engine on a worker.
+    restarting: Arc<std::sync::atomic::AtomicBool>,
     /// A test double that answers instead of the engine (tests only).
     #[cfg(test)]
     test_api: Option<Arc<dyn EngineApi>>,
@@ -104,6 +108,7 @@ impl EngineService {
             gpu_missing: false,
             voice: Mutex::new(None),
             prep: Arc::new(PrepJobs::default()),
+            restarting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             #[cfg(test)]
             test_api: None,
         }
@@ -117,6 +122,9 @@ impl EngineService {
     /// Ready when the voice engine runs, Failed when it cannot start, Off before the first
     /// voice call. A build without the GPU kernels shows Failed after its first voice call.
     pub fn state(&self) -> EngineState {
+        if self.restarting.load(std::sync::atomic::Ordering::SeqCst) {
+            return EngineState::Restarting;
+        }
         if self.gpu_missing {
             return EngineState::Failed(crate::services::gpu::no_gpu_engine().into());
         }
@@ -162,11 +170,22 @@ impl EngineService {
     }
 
     /// Free the card and start the voice engine again on the next call.
+    ///
+    /// The unload can wait for a render that takes minutes, so it runs on a worker: the
+    /// settings button returns at once and the status says "restarting".
     pub fn restart(&mut self) {
         let old = self.voice.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(Ok(api)) = old {
-            let _ = api.unload();
-        }
+        let restarting = self.restarting.clone();
+        restarting.store(true, std::sync::atomic::Ordering::SeqCst);
+        let waker = self.waker.clone();
+        std::thread::spawn(move || {
+            if let Some(Ok(api)) = old {
+                let _ = api.unload();
+            }
+            restarting.store(false, std::sync::atomic::Ordering::SeqCst);
+            waker();
+        });
+        // Show the restarting status on this frame.
         (self.waker)();
     }
 
@@ -176,6 +195,13 @@ impl EngineService {
         self.test_api = Some(api);
     }
 
+    /// Install a ready engine whose unload takes `unload_delay` (tests only).
+    #[cfg(test)]
+    pub fn set_ready_slow_for_tests(&mut self, health: Health, unload_delay: std::time::Duration) {
+        *self.voice.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(Ok(Arc::new(FixedHealth { health, unload_delay }) as Arc<dyn EngineApi>));
+    }
+
     /// Set the state directly (tests only): `Ready` installs a fake voice engine with that
     /// health, `Failed` installs the reason.
     #[cfg(test)]
@@ -183,7 +209,10 @@ impl EngineService {
         let slot = match state {
             EngineState::Off => None,
             EngineState::Failed(why) => Some(Err(why)),
-            EngineState::Ready(health) => Some(Ok(Arc::new(FixedHealth(health)) as Arc<dyn EngineApi>)),
+            EngineState::Ready(health) => {
+                Some(Ok(Arc::new(FixedHealth { health, unload_delay: std::time::Duration::ZERO }) as Arc<dyn EngineApi>))
+            }
+            EngineState::Restarting => None,
         };
         *self.voice.lock().unwrap_or_else(|e| e.into_inner()) = slot;
     }
@@ -203,17 +232,22 @@ fn start_voice() -> Result<Arc<dyn EngineApi>, String> {
 
 /// A test voice engine with a fixed health.
 #[cfg(test)]
-struct FixedHealth(Health);
+struct FixedHealth {
+    health: Health,
+    /// How long `unload` takes, so a test can see the restart come back at once.
+    unload_delay: std::time::Duration,
+}
 
 #[cfg(test)]
 impl EngineApi for FixedHealth {
     fn health(&self) -> Result<Health, EngineError> {
-        Ok(self.0.clone())
+        Ok(self.health.clone())
     }
     fn load(&self, _m: &str, _a: Option<&str>, _s: f32, _d: &str) -> Result<JobId, EngineError> {
         Err(EngineError::Failed("test".into()))
     }
     fn unload(&self) -> Result<(), EngineError> {
+        std::thread::sleep(self.unload_delay);
         Ok(())
     }
     fn render(&self, _r: &RenderRequest) -> Result<JobId, EngineError> {
@@ -237,6 +271,26 @@ mod tests {
 
     fn service() -> EngineService {
         EngineService::new(Arc::new(|| {}))
+    }
+
+    fn health() -> Health {
+        Health {
+            ok: true,
+            backend: "omnivoice (Rust)".into(),
+            device: "cuda".into(),
+            vram_total_gb: Some(4.0),
+            model_loaded: true,
+            version: "test".into(),
+        }
+    }
+
+    /// Wait for the restart worker to finish, so the next assertion sees the new state.
+    fn wait_until_restarted(svc: &EngineService) {
+        let started = std::time::Instant::now();
+        while svc.state() == EngineState::Restarting {
+            assert!(started.elapsed() < std::time::Duration::from_secs(3), "the restart does not end");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
     }
 
     #[test]
@@ -291,18 +345,24 @@ mod tests {
     #[test]
     fn the_state_follows_the_voice_engine() {
         let mut svc = service();
-        let health = Health {
-            ok: true,
-            backend: "omnivoice (Rust)".into(),
-            device: "cuda".into(),
-            vram_total_gb: Some(4.0),
-            model_loaded: true,
-            version: "test".into(),
-        };
+        let health = health();
         assert_eq!(svc.state(), EngineState::Off, "no voice call yet");
         svc.set_state_for_tests(EngineState::Ready(health.clone()));
         assert_eq!(svc.state(), EngineState::Ready(health));
         svc.restart();
+        wait_until_restarted(&svc);
         assert_eq!(svc.state(), EngineState::Off, "a restart starts the engine again on the next call");
+    }
+
+    #[test]
+    fn a_restart_returns_at_once_and_shows_a_status() {
+        let mut svc = service();
+        svc.set_ready_slow_for_tests(health(), std::time::Duration::from_millis(300));
+        let started = std::time::Instant::now();
+        svc.restart();
+        assert!(started.elapsed() < std::time::Duration::from_millis(150), "the UI call waited for the unload");
+        assert_eq!(svc.state(), EngineState::Restarting, "the status shows the restart");
+        wait_until_restarted(&svc);
+        assert_eq!(svc.state(), EngineState::Off);
     }
 }
