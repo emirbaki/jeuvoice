@@ -16,6 +16,15 @@ use symphonia::core::probe::Hint;
 /// Sample rate that Whisper expects.
 pub const WHISPER_RATE: u32 = 16_000;
 
+/// The samples of a pause, as the join and the take manifest count them.
+///
+/// A negative pause is silence. A pause over five seconds is capped at five seconds, so the
+/// joined wave and the manifest offsets always agree.
+pub fn gap_samples(pause: f64, rate: u32) -> usize {
+    let samples = (pause.max(0.0) * f64::from(rate)) as usize;
+    samples.min(rate as usize * 5)
+}
+
 /// Mono audio.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Audio {

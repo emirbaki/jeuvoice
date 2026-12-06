@@ -6,7 +6,7 @@
 
 /// Join the parts with the pauses: `pause` inside a paragraph and `para_pause` between two.
 pub fn join_parts(rendered: &[(usize, Vec<f32>)], pause: f32, para_pause: f32, rate: u32) -> Vec<f32> {
-    let gap = |seconds: f32| ((seconds.max(0.0) * rate as f32) as usize).min(rate as usize * 5);
+    let gap = |seconds: f32| jeuvoice_core::audio::gap_samples(f64::from(seconds), rate);
     let mut out = Vec::new();
     for (i, (paragraph, wave)) in rendered.iter().enumerate() {
         if i > 0 {
