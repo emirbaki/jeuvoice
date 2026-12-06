@@ -1,0 +1,69 @@
+name: CI
+
+# The plain crates only. They build without the cuda-oxide tools, so this job runs
+# on a normal Windows runner. The GPU tests need a CUDA card; see the handoff for
+# the self-hosted job that would run them.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  plain:
+    name: Plain crates (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v4
+
+      # whisper.cpp is built by whisper-rs-sys with CMake and the MSVC C++ compiler.
+      - name: Set up the MSVC C++ compiler
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # The channel and the components come from rust-toolchain.toml.
+      - name: Install the pinned Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          rustflags: ""
+
+      - name: Install CMake and Ninja
+        uses: lukka/get-cmake@latest
+
+      # bindgen in whisper-rs-sys needs libclang. The runner has one, but pin the
+      # install so a runner image change cannot move the bindgen version.
+      - name: Install LLVM for libclang
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: "18.1.8"
+          directory: ${{ runner.temp }}\llvm
+
+      # libclang must use the MSVC target and the MSVC include folders, as
+      # scripts\cargo.cmd does on a development machine.
+      - name: Point bindgen at libclang and the MSVC headers
+        shell: pwsh
+        run: |
+          "LIBCLANG_PATH=${{ runner.temp }}\llvm\bin" >> $env:GITHUB_ENV
+          $includes = ($env:INCLUDE -split ';' | Where-Object { $_ } | ForEach-Object { "-isystem `"$_`"" }) -join ' '
+          "BINDGEN_EXTRA_CLANG_ARGS=--target=x86_64-pc-windows-msvc $includes" >> $env:GITHUB_ENV
+
+      - name: Cache the Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Check the formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy, warnings are errors
+        run: cargo clippy --all-targets -- -D warnings
+
+      # Default members only: --workspace would pull in jeuvoice-gpu, which needs
+      # the cuda-oxide backend and a nightly-only feature gate.
+      - name: Test the plain crates
+        run: cargo test
