@@ -513,8 +513,8 @@ impl TranscribeTab {
         };
     }
 
-    /// The shared sound player (the Voice tab plays through it too).
-    /// The shared sound player (the Voice tab plays through it too).
+    /// The shared sound player (the Voice tab plays through it too). The tests compare its state.
+    #[cfg(test)]
     pub(crate) fn player(&self) -> &SharedPlayer {
         &self.player
     }

@@ -58,10 +58,10 @@ pub fn detect_from(exe: &Path, data_dir: &Path) -> RuntimePaths {
 /// the resources are next to the exe.
 fn installed_resources(exe: &Path) -> PathBuf {
     let dir = exe.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."));
-    if dir.file_name().is_some_and(|n| n == "MacOS") {
-        if let Some(res) = dir.parent().map(|c| c.join("Resources")).filter(|r| r.is_dir()) {
-            return res;
-        }
+    if dir.file_name().is_some_and(|n| n == "MacOS")
+        && let Some(res) = dir.parent().map(|c| c.join("Resources")).filter(|r| r.is_dir())
+    {
+        return res;
     }
     dir
 }

@@ -242,6 +242,9 @@ fn lines(source: &str) -> Vec<String> {
     source.split_inclusive('\n').map(str::to_string).collect()
 }
 
+/// One split: its name, the (path, manifest row) pairs and its text.
+type BundleSplit<'a> = (&'a str, Vec<(PathBuf, Value)>, String);
+
 /// Build `<dir>/<name>.zip`: the marker, both configs, both manifests (with
 /// relative audio paths) and `audio.pack` — a tar of the WAVs under another
 /// suffix, because Kaggle unpacks every `.tar` in an upload.
@@ -250,7 +253,7 @@ fn lines(source: &str) -> Vec<String> {
 /// `dev.jsonl` from `/prep/manifest`. Each row takes its audio from
 /// `clips_dir/<id>.<ext>` first, then from its own absolute `audio_path`.
 pub fn build_bundle(dir: &Path, name: &str, clips_dir: &Path, manifests: &Path, cfg: &Value, data: &Value) -> Result<PathBuf, BundleError> {
-    let mut splits: Vec<(&str, Vec<(PathBuf, Value)>, String)> = Vec::new();
+    let mut splits: Vec<BundleSplit> = Vec::new();
     for split in ["train", "dev"] {
         let text = std::fs::read_to_string(manifests.join(format!("{split}.jsonl")))
             .map_err(|e| BundleError::ManifestRead { split: split.into(), detail: e.to_string() })?;

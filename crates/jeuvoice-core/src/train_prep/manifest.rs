@@ -88,15 +88,8 @@ pub fn prep_manifest(
 fn round_half_even(x: f64) -> f64 {
     let f = x.floor();
     let d = x - f;
-    if d > 0.5 {
-        f + 1.0
-    } else if d < 0.5 {
-        f
-    } else if (f as i64) % 2 == 0 {
-        f
-    } else {
-        f + 1.0
-    }
+    // Ties go to the even side; only a tie with an odd floor rounds up.
+    if d > 0.5 || (d == 0.5 && (f as i64) % 2 != 0) { f + 1.0 } else { f }
 }
 
 /// One line, exactly as `json.dumps(row, ensure_ascii=False)` writes it.

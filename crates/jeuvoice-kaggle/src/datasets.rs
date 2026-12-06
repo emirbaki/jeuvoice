@@ -134,22 +134,21 @@ fn wait_dataset_ready(k: &Kaggle, owner_slug: &str, slug: &str) -> Result<(), Ka
     let start = std::time::Instant::now();
     let timeout = std::time::Duration::from_secs(10 * 60);
     loop {
-        match post_api(
+        if let Ok(v) = post_api(
             k,
             "datasets.DatasetApiService",
             "GetDatasetStatus",
             &serde_json::json!({"ownerSlug": owner_slug, "datasetSlug": slug}),
         ) {
-            Ok(v) => match v.get("status").and_then(|s| s.as_str()) {
+            match v.get("status").and_then(|s| s.as_str()) {
                 Some("READY") => return Ok(()),
                 Some("FAILED") | Some("DELETED") => {
                     return Err(KaggleError::Refused("Kaggle could not prepare the dataset. Try again.".into()));
                 }
                 _ => {}
-            },
-            // Transient trouble: the version may simply not exist yet.
-            Err(_) => {}
+            }
         }
+        // A failed call is usually a version that does not exist yet: look again.
         if start.elapsed() > timeout {
             return Err(KaggleError::Refused("Kaggle is still preparing the dataset. Wait a minute and start again.".into()));
         }
@@ -188,7 +187,7 @@ fn upload_blob(k: &Kaggle, path: &PathBuf, progress: &mut dyn FnMut(u64)) -> Res
         .and_then(|u| u.as_str())
         .filter(|u| !u.is_empty())
         .ok_or_else(|| KaggleError::Refused("Kaggle gave a bad answer.".into()))?;
-    put_file(&url, path, size, progress).map_err(|e| KaggleError::Refused(format!("The upload of {name} failed: {e}. Try again.")))?;
+    put_file(url, path, size, progress).map_err(|e| KaggleError::Refused(format!("The upload of {name} failed: {e}. Try again.")))?;
     Ok(token.into())
 }
 

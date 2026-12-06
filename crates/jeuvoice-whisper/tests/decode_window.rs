@@ -276,7 +276,7 @@ fn low_entropy_fails_every_temperature_and_keeps_the_last() {
     let v = vocab();
     // 40 times the same token: entropy of the last 32 tokens is far below 2.4.
     let mut script = vec![v.beg];
-    script.extend(std::iter::repeat(10).take(40));
+    script.extend(std::iter::repeat_n(10, 40));
     script.push(v.beg + 395);
     let mut m = Scripted::new(&v).script(0, 0, script, STRONG);
     let (t, _) = run(&mut m, N8, "tr");

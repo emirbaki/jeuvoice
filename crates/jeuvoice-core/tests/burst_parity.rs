@@ -35,7 +35,7 @@ fn rust_matches_python_on_real_words() {
     let bytes = std::fs::read(dir.join("audio.i16")).expect("the fixture audio");
     let manifest: Fixture = serde_json::from_slice(&std::fs::read(dir.join("fixture.json")).expect("the fixture manifest"))
         .expect("the fixture manifest reads");
-    let all: Vec<f32> = bytes.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
+    let all: Vec<f32> = bytes.as_chunks::<2>().0.iter().map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
     let detector = BurstDetector::embedded();
     assert!((manifest.threshold - detector.threshold()).abs() < 1e-6);
 

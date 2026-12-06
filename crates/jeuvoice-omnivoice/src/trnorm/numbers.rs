@@ -65,11 +65,10 @@ pub(crate) fn harmonize_suffix(stem: &str, suffix: &str) -> String {
     if !stem_ends_vowel && s.len() >= 2 && starts_with(&s, "ysnm") {
         let c0 = s[0];
         let c1 = s[1];
-        if c0 == 'y' && VOWELS.contains(c1) {
-            s.remove(0);
-        } else if c0 == 's' && "ıiuü".contains(c1) {
-            s.remove(0);
-        } else if c0 == 'n' && "ıiuü".contains(c1) && s.get(2) == Some(&'n') {
+        if (c0 == 'y' && VOWELS.contains(c1))
+            || (c0 == 's' && "ıiuü".contains(c1))
+            || (c0 == 'n' && "ıiuü".contains(c1) && s.get(2) == Some(&'n'))
+        {
             s.remove(0);
         } else if (c0 == 'm' || c0 == 'n') && !VOWELS.contains(c1) && !(s[0] == 'n' && c1 == 'c')
             || (c0 == 'm' || c0 == 'n') && "ıiuü".contains(c1) && s.get(2) == Some(&'z')

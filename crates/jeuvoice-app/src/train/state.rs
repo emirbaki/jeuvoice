@@ -396,7 +396,7 @@ impl TrainData {
         for p in paths {
             if p.is_dir() {
                 let mut found: Vec<PathBuf> = Vec::new();
-                if let Ok(entries) = std::fs::read_dir(&p) {
+                if let Ok(entries) = std::fs::read_dir(p) {
                     for e in entries.flatten() {
                         let path = e.path();
                         if path.is_file() && has_media_ext(&path) {
@@ -761,11 +761,11 @@ impl TrainData {
     /// Copy the settings into the edit fields.
     pub(crate) fn sync_settings_fields(&mut self) {
         let s = &self.project.settings;
-        self.steps_field = TextEdit::new(&s.steps.to_string());
-        self.lora_r_field = TextEdit::new(&s.lora_r.to_string());
-        self.lora_alpha_field = TextEdit::new(&s.lora_alpha.to_string());
-        self.batch_field = TextEdit::new(&s.batch_tokens.to_string());
-        self.save_steps_field = TextEdit::new(&s.save_steps.to_string());
+        self.steps_field = TextEdit::new(s.steps.to_string());
+        self.lora_r_field = TextEdit::new(s.lora_r.to_string());
+        self.lora_alpha_field = TextEdit::new(s.lora_alpha.to_string());
+        self.batch_field = TextEdit::new(s.batch_tokens.to_string());
+        self.save_steps_field = TextEdit::new(s.save_steps.to_string());
     }
 
     /// Parse the edit fields back into the settings.

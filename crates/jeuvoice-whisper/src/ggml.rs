@@ -140,7 +140,7 @@ impl GgmlModel {
         let n_mel = r.len(1 << 12)?;
         let n_fft = r.len(1 << 16)?;
         let raw = r.bytes(n_mel * n_fft * 4)?;
-        let filters = raw.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().expect("4 bytes"))).collect();
+        let filters = raw.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
 
         r.what = "vocab";
         let n_vocab = r.len(1 << 20)?;
@@ -245,8 +245,8 @@ impl GgmlModel {
     pub fn read_f32(&self, t: &GgmlTensor) -> Result<Vec<f32>, WhisperError> {
         let b = self.raw(t)?;
         Ok(match t.dtype {
-            GgmlType::F32 => b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().expect("4 bytes"))).collect(),
-            GgmlType::F16 => b.chunks_exact(2).map(|c| f16::from_le_bytes(c.try_into().expect("2 bytes")).to_f32()).collect(),
+            GgmlType::F32 => b.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect(),
+            GgmlType::F16 => b.as_chunks::<2>().0.iter().map(|c| f16::from_le_bytes(*c).to_f32()).collect(),
         })
     }
 
@@ -254,8 +254,8 @@ impl GgmlModel {
     pub fn read_f16(&self, t: &GgmlTensor) -> Result<Vec<f16>, WhisperError> {
         let b = self.raw(t)?;
         Ok(match t.dtype {
-            GgmlType::F16 => b.chunks_exact(2).map(|c| f16::from_le_bytes(c.try_into().expect("2 bytes"))).collect(),
-            GgmlType::F32 => b.chunks_exact(4).map(|c| f16::from_f32(f32::from_le_bytes(c.try_into().expect("4 bytes")))).collect(),
+            GgmlType::F16 => b.as_chunks::<2>().0.iter().map(|c| f16::from_le_bytes(*c)).collect(),
+            GgmlType::F32 => b.as_chunks::<4>().0.iter().map(|c| f16::from_f32(f32::from_le_bytes(*c))).collect(),
         })
     }
 }

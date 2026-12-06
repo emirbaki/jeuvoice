@@ -68,7 +68,7 @@ pub fn from_bytes(bytes: &[u8]) -> Result<Tokens, String> {
     if bytes.len() > need {
         return Err(format!("the token file has {} bytes, but {codebooks} codebooks by {frames} frames need {need}", bytes.len()));
     }
-    let ids = bytes[HEADER_BYTES..need].chunks_exact(4).map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    let ids = bytes[HEADER_BYTES..need].as_chunks::<4>().0.iter().map(|c| i32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
     Ok(Tokens { codebooks, len: frames, ids })
 }
 
@@ -91,7 +91,7 @@ mod tests {
     use super::*;
 
     fn tokens() -> Tokens {
-        Tokens { codebooks: 8, len: 3, ids: (0..24).map(|i| (i * 11 % 1024) as i32).collect() }
+        Tokens { codebooks: 8, len: 3, ids: (0..24).map(|i| i * 11 % 1024).collect() }
     }
 
     #[test]

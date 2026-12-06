@@ -214,18 +214,19 @@ fn state_name(state: &crate::train::run::RunState) -> &'static str {
 
 fn estimate(s: &TrainData, now: u64) -> String {
     let steps = s.project.settings.steps;
-    if let (Some((step, _)), Some(run)) = (s.losses.last(), &s.run) {
-        if *step > 0 && *step < steps {
-            let elapsed = now.saturating_sub(run.started_at).max(1);
-            let left = elapsed as f32 / *step as f32 * (steps - *step) as f32;
-            let mins = (left / 60.0).round() as u64;
-            if mins < 1 {
-                return tr!("under a minute left", "bir dakikadan az kaldı").into();
-            } else if mins < 60 {
-                return trf!("about {mins} min left", "yaklaşık {mins} dk kaldı");
-            } else {
-                return tr!("about {} h {:02} min left", "yaklaşık {} sa {:02} dk kaldı", mins / 60, mins % 60);
-            }
+    if let (Some((step, _)), Some(run)) = (s.losses.last(), &s.run)
+        && *step > 0
+        && *step < steps
+    {
+        let elapsed = now.saturating_sub(run.started_at).max(1);
+        let left = elapsed as f32 / *step as f32 * (steps - *step) as f32;
+        let mins = (left / 60.0).round() as u64;
+        if mins < 1 {
+            return tr!("under a minute left", "bir dakikadan az kaldı").into();
+        } else if mins < 60 {
+            return trf!("about {mins} min left", "yaklaşık {mins} dk kaldı");
+        } else {
+            return tr!("about {} h {:02} min left", "yaklaşık {} sa {:02} dk kaldı", mins / 60, mins % 60);
         }
     }
     kaggle_estimate(steps)

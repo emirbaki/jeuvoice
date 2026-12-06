@@ -143,7 +143,7 @@ fn eval_step(line: &str) -> Option<u32> {
 fn eval_loss(line: &str) -> Option<f32> {
     let lower = line.to_lowercase();
     let i = lower.find("eval loss")?;
-    lower[i..].split(':').nth(1).and_then(|v| v.trim().split_whitespace().next()).and_then(|v| v.parse().ok())
+    lower[i..].split(':').nth(1).and_then(|v| v.split_whitespace().next()).and_then(|v| v.parse().ok())
 }
 
 fn generic_point(line: &str) -> Option<(u32, f32)> {
@@ -200,8 +200,13 @@ pub struct BuiltBundle {
     pub run_id: String,
 }
 
+/// The output of one Kaggle run: the downloaded file names and the (step, loss) points.
+type CollectedOutputs = (Vec<String>, Vec<(u32, f32)>);
+
 /// Manifests, staged WAVs, the zip and the notebook text. Shared by the start
 /// worker and "Download bundle only".
+// The inputs are the worker's fixed set; a struct would only move the argument list.
+#[allow(clippy::too_many_arguments)]
 pub fn build_bundle_flow(
     project_dir: &Path,
     run_name: &str,
@@ -377,7 +382,7 @@ fn collect_outputs(
     kernel: &KernelRef,
     events: &std::sync::mpsc::Sender<RunEvent>,
     waker: &rune::Waker,
-) -> Result<(Vec<String>, Vec<(u32, f32)>), String> {
+) -> Result<CollectedOutputs, String> {
     let say_dl = |done: u64, total: u64| {
         let _ = events.send(RunEvent::DownloadProgress(done, total));
         waker();

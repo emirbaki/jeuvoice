@@ -77,7 +77,7 @@ fn jeuvoice_gpu_free_reference(path: &std::path::Path) -> std::collections::Hash
     st.tensors()
         .into_iter()
         .map(|(name, v)| {
-            let vals = v.data().chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
+            let vals = v.data().as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect();
             (name, (v.shape().to_vec(), vals))
         })
         .collect()

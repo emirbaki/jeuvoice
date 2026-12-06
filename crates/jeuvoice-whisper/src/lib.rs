@@ -92,10 +92,8 @@ impl WhisperRs {
     /// Load the model. If the GPU load fails, load on the CPU and set `on_gpu` to false.
     pub fn load(model: &Path, use_gpu: bool) -> Result<Self, WhisperError> {
         let path = model.to_string_lossy();
-        if use_gpu {
-            if let Ok(ctx) = WhisperContext::new_with_params(&*path, context_params(true)) {
-                return Ok(Self { ctx, on_gpu: true });
-            }
+        if use_gpu && let Ok(ctx) = WhisperContext::new_with_params(&*path, context_params(true)) {
+            return Ok(Self { ctx, on_gpu: true });
         }
         let ctx = WhisperContext::new_with_params(&*path, context_params(false)).map_err(|e| WhisperError::ModelLoad(e.to_string()))?;
         Ok(Self { ctx, on_gpu: false })

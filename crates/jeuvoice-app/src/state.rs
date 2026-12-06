@@ -520,15 +520,13 @@ impl App {
         changed |= s.voice.poll();
         // The recent list reads its folder when the tab appears, not every frame.
         changed |= s.voice.sync_recent(s.tab == Tab::Voice);
-        if matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {
-            if s.voices.has_pending() {
-                match s.voices.take_pending() {
-                    Some((_, Some(name))) => s.voices_listen(&name),
-                    Some((more, None)) => s.voices_try(more),
-                    None => {}
-                }
-                changed = true;
+        if matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) && s.voices.has_pending() {
+            match s.voices.take_pending() {
+                Some((_, Some(name))) => s.voices_listen(&name),
+                Some((more, None)) => s.voices_try(more),
+                None => {}
             }
+            changed = true;
         }
         if s.voices.has_pending()
             && let crate::services::engine::EngineState::Failed(why) = s.transcribe.engine_state()

@@ -88,5 +88,6 @@ fn times_match_whisper_rs() {
         assert!(bad.is_empty(), "{clip}: {} of {n} tokens differ:\n{}", bad.len(), bad.join("\n"));
         eprintln!("{clip}: all {n} token times equal");
     }
-    assert!(THOLD_PT == 0.01 && THOLD_PTSUM == 0.01);
+    // The thresholds match the Python fixture; this is a compile-time guard against drift.
+    const _: () = assert!(THOLD_PT == 0.01 && THOLD_PTSUM == 0.01);
 }

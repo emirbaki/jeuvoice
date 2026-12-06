@@ -88,7 +88,7 @@ fn sentences(text: &str) -> Vec<String> {
         if !is_split(c) {
             continue;
         }
-        let abbreviation = c == '.' && current.trim().split_whitespace().next_back().is_some_and(|word| ABBREVIATIONS.contains(&word));
+        let abbreviation = c == '.' && current.split_whitespace().next_back().is_some_and(|word| ABBREVIATIONS.contains(&word));
         if !abbreviation {
             done.push(std::mem::take(&mut current));
         }
@@ -129,9 +129,7 @@ pub fn split_text(text: &str, chunk_len: usize) -> Vec<String> {
             if let Some(last) = kept.last_mut() {
                 last.push_str(&chunk);
             }
-        } else if chunk.chars().count() >= MIN_CHUNK_LEN {
-            kept.push(chunk);
-        } else if kept.is_empty() {
+        } else if chunk.chars().count() >= MIN_CHUNK_LEN || kept.is_empty() {
             kept.push(chunk);
         } else if let Some(last) = kept.last_mut() {
             last.push_str(&chunk);
@@ -352,7 +350,7 @@ mod tests {
     fn one_chunk_and_no_chunk_join_to_themselves() {
         assert!(cross_fade(&[], 24_000).is_empty());
         let one = vec![0.1f32; 480];
-        assert_eq!(cross_fade(&[one.clone()], 24_000), one);
+        assert_eq!(cross_fade(std::slice::from_ref(&one), 24_000), one);
     }
 
     #[test]

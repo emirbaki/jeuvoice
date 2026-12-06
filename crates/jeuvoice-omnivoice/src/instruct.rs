@@ -96,7 +96,7 @@ pub fn resolve_instruct(instruct: Option<&str>, text: &str) -> Result<Option<Str
     }
 
     let mut normalised = Vec::new();
-    for item in instruct.split(|c| c == ',' || c == '，').map(str::trim).filter(|s| !s.is_empty()) {
+    for item in instruct.split([',', '，']).map(str::trim).filter(|s| !s.is_empty()) {
         let lower = item.to_lowercase();
         if !known(&lower) {
             return Err(format!("The instruction item '{item}' is not supported."));

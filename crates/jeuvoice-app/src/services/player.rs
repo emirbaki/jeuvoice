@@ -60,10 +60,10 @@ impl SharedPlayer {
 
     /// Stop what `owner` plays and forget its audio. The device stays open for the next play.
     pub fn clear(&mut self, owner: PlayerOwner) {
-        if self.owner == Some(owner) {
-            if let Some(pb) = self.playback.as_mut() {
-                pb.clear();
-            }
+        if self.owner == Some(owner)
+            && let Some(pb) = self.playback.as_mut()
+        {
+            pb.clear();
         }
     }
 
@@ -104,7 +104,8 @@ impl SharedPlayer {
         }
     }
 
-    /// The playback level, 0 to 1.
+    /// The playback level, 0 to 1. The voice tests use this to check the shared level.
+    #[cfg(test)]
     pub fn gain(&self) -> f32 {
         self.gain
     }

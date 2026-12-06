@@ -113,12 +113,11 @@ fn pause_counts(text: &str) -> (usize, usize) {
     for (i, &c) in chars.iter().enumerate() {
         match c {
             ',' | ';' | ':' => commas += 1,
-            '.' | '!' | '?' | '…' => {
+            '.' | '!' | '?' | '…'
                 // One run of end marks is one sentence end.
-                if chars.get(i + 1).is_none_or(|next| next.is_whitespace()) {
+                if chars.get(i + 1).is_none_or(|next| next.is_whitespace()) => {
                     ends += 1;
                 }
-            }
             _ => {}
         }
     }

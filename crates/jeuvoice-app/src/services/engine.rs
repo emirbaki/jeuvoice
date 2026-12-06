@@ -17,17 +17,12 @@ use crate::services::engine_api::{EngineApi, EngineError, Health, JobId, JobStat
 use crate::services::prep_jobs::{PrepJobs, WithPrep};
 
 /// What the voice engine is doing now.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub enum EngineState {
+    #[default]
     Off,
     Ready(Health),
     Failed(String),
-}
-
-impl Default for EngineState {
-    fn default() -> Self {
-        Self::Off
-    }
 }
 
 /// The sentence for a build without the GPU kernels.

@@ -661,8 +661,3 @@ pub fn code_of(input: &str) -> Option<&'static str> {
     let key = raw.to_lowercase();
     NAMES.binary_search_by(|(name, _)| name.cmp(&key.as_str())).ok().map(|i| NAMES[i].1)
 }
-
-/// The number of languages the model lists.
-pub fn count() -> usize {
-    NAMES.len()
-}

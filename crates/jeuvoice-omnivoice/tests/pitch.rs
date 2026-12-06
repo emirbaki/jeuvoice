@@ -23,7 +23,7 @@ fn reference(path: &Path) -> HashMap<String, Vec<f32>> {
     let mut out = HashMap::new();
     for name in tensors.names() {
         let t = tensors.tensor(name).unwrap_or_else(|e| panic!("{}:{name}: {e}", path.display()));
-        let v: Vec<f32> = t.data().chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        let v: Vec<f32> = t.data().as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         out.insert(name.to_string(), v);
     }
     out

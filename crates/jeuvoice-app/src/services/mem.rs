@@ -4,6 +4,7 @@
 //! laptop must not swap or fail a render to save a reload.
 
 /// The free physical memory in gigabytes, or `None` when the platform cannot say.
+#[cfg(any(feature = "cuda-kernels", test))]
 #[cfg(windows)]
 pub fn free_ram_gb() -> Option<f64> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
@@ -19,6 +20,7 @@ pub fn free_ram_gb() -> Option<f64> {
     }
 }
 
+#[cfg(any(feature = "cuda-kernels", test))]
 #[cfg(not(windows))]
 pub fn free_ram_gb() -> Option<f64> {
     None
@@ -31,7 +33,7 @@ mod tests {
     #[test]
     fn the_free_memory_reads_a_sane_value() {
         if let Some(gb) = free_ram_gb() {
-            assert!(gb >= 0.0 && gb < 10_000.0, "free RAM {gb} GB");
+            assert!((0.0..10_000.0).contains(&gb), "free RAM {gb} GB");
         }
     }
 }

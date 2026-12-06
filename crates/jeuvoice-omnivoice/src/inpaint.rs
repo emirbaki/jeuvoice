@@ -131,7 +131,7 @@ pub fn take_frames(samples: usize) -> usize {
 
 /// Wrap the flat ids of the audio encoder into a token row of `codebooks` codebooks.
 pub fn tokens_from_ids(codebooks: usize, ids: Vec<i32>) -> crate::Result<Tokens> {
-    if codebooks == 0 || ids.is_empty() || ids.len() % codebooks != 0 {
+    if codebooks == 0 || ids.is_empty() || !ids.len().is_multiple_of(codebooks) {
         return Err(crate::TtsError::Render(format!(
             "the audio encoder gave {} ids, which is not {codebooks} codebooks of whole frames",
             ids.len()
@@ -473,7 +473,7 @@ mod tests {
         let tokens = known(8, 10);
         let target = build_target(&tokens, 4..10, 4, true).expect("a target");
         assert_eq!(target.tail_frames, SILENCE_FRAMES);
-        assert_eq!(target.len, 4 + 4 + 0 + SILENCE_FRAMES);
+        assert_eq!(target.len, (4 + 4) + SILENCE_FRAMES);
         assert_eq!(target.span, 4..8);
         for c in 0..SILENCE_CODEBOOKS {
             let row = &target.known[c * target.len..(c + 1) * target.len];
@@ -495,7 +495,7 @@ mod tests {
 
     #[test]
     fn the_tail_frames_leave_the_returned_tokens() {
-        let tokens = Tokens { codebooks: 2, len: 6, ids: (0..12).map(|i| i as i32).collect() };
+        let tokens = Tokens { codebooks: 2, len: 6, ids: (0..12).collect() };
         let cut = strip_tail(&tokens, 2);
         assert_eq!(cut.len, 4);
         assert_eq!(cut.ids, vec![0, 1, 2, 3, 6, 7, 8, 9], "each codebook loses its last two frames");

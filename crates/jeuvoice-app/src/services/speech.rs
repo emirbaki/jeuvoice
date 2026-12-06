@@ -570,12 +570,11 @@ fn run(inner: &Arc<Inner>, job: &Job) -> Outcome {
     }
     match result {
         Ok(t) => {
-            if let Kind::File(path) = &job.kind {
-                if let Some(dir) = &inner.cache_dir
-                    && let Err(e) = cache::save(dir, path, &job.opts.language, &t)
-                {
-                    inner.event(ServiceEvent::Notice(e));
-                }
+            if let Kind::File(path) = &job.kind
+                && let Some(dir) = &inner.cache_dir
+                && let Err(e) = cache::save(dir, path, &job.opts.language, &t)
+            {
+                inner.event(ServiceEvent::Notice(e));
             }
             Outcome::Done(t)
         }
@@ -822,9 +821,8 @@ mod tests {
                 Ok(()) => Ok(Transcript::default()),
                 Err(_) => Err(WhisperError::Transcribe("the test never let go".into())),
             }
-            .map(|t| {
+            .inspect(|_| {
                 progress(1.0);
-                t
             })
         }
     }

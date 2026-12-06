@@ -414,10 +414,13 @@ mod tests {
         }
     }
 
+    /// One recorded render: seed, clip path and prompt path.
+    type SeenRender = (u64, Option<String>, Option<String>);
+
     /// Records the seeds, clip paths and prompt paths of the renders it sees.
     struct Spy {
         inner: FakeEngineApi,
-        seen: Mutex<Vec<(u64, Option<String>, Option<String>)>>,
+        seen: Mutex<Vec<SeenRender>>,
     }
 
     impl EngineApi for Spy {
@@ -623,10 +626,13 @@ mod tests {
         assert!(PresetEditor::name_problem("Ece", &presets).is_none());
     }
 
+    /// One recorded load: model, adapter, strength and device.
+    type SeenLoad = (String, Option<String>, f32, String);
+
     /// Records the load calls.
     struct LoadSpy {
         inner: FakeEngineApi,
-        loads: Mutex<Vec<(String, Option<String>, f32, String)>>,
+        loads: Mutex<Vec<SeenLoad>>,
     }
 
     impl EngineApi for LoadSpy {

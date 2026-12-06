@@ -164,7 +164,7 @@ fn an_old_install_keeps_its_tr2_adapter() {
     assert_eq!(adapter_dir(&models), Some(tr3.clone()), "tr3 wins when both are there");
 
     // A tr2 download with its files at the repo root works as well.
-    std::fs::remove_dir_all(&models.join(ADAPTER_DIR_NAME_TR2)).unwrap();
+    std::fs::remove_dir_all(models.join(ADAPTER_DIR_NAME_TR2)).unwrap();
     let root = models.join(ADAPTER_DIR_NAME_TR2);
     write(&root);
     std::fs::remove_dir_all(&tr3).unwrap();

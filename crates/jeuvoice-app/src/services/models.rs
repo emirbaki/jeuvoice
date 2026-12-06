@@ -4,7 +4,7 @@
 //! ([`EngineApi::fetch_adapter`]). `Settings.local_adapter_dir` overrides every remote
 //! adapter, for development with a local checkpoint.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::services::engine_api::EngineApi;
@@ -60,8 +60,8 @@ pub fn resolve_adapter(adapter: &AdapterRef, settings: &Settings, ctx: &ResolveC
     }
 }
 
-fn check_dir(dir: &PathBuf, missing: &str) -> Result<PathBuf, String> {
-    if dir.is_dir() { Ok(dir.clone()) } else { Err(format!("{} ({})", missing, dir.display())) }
+fn check_dir(dir: &Path, missing: &str) -> Result<PathBuf, String> {
+    if dir.is_dir() { Ok(dir.to_path_buf()) } else { Err(format!("{} ({})", missing, dir.display())) }
 }
 
 #[cfg(test)]

@@ -51,6 +51,8 @@ use crate::style::{green, orange, red};
 /// word.
 /// `marks` pairs word indexes with marks: a word can have more than one. A `Missing` mark sits
 /// on the heard word right after the gap and draws a red bar before it.
+// The view inputs are all display values; grouping them would not shorten the call.
+#[allow(clippy::too_many_arguments)]
 pub fn waveform<S: 'static>(
     key: &str,
     v: &WaveView,

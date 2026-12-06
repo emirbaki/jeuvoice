@@ -35,10 +35,10 @@ pub fn frame_count(n: usize) -> usize {
 pub fn padded(samples: &[f32]) -> Vec<f32> {
     let n = samples.len();
     let mut p = vec![0.0f32; n + TAIL + 2 * PAD];
-    for i in 0..PAD {
+    for (i, slot) in p.iter_mut().take(PAD).enumerate() {
         // p[i] = samples[PAD - i]
         if let Some(&v) = samples.get(PAD - i) {
-            p[i] = v;
+            *slot = v;
         }
     }
     p[PAD..PAD + n].copy_from_slice(samples);

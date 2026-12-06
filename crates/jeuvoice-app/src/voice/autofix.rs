@@ -135,6 +135,8 @@ impl Target {
     }
 }
 
+// The `Done` payload is one event per run; boxing would touch every constructor.
+#[allow(clippy::large_enum_variant)]
 pub enum AutofixEvent {
     Progress(String),
     /// The engine job in hand, so the tab can cancel it.
@@ -310,10 +312,10 @@ pub fn run(
         let shown = n + 1;
         let word = target.word.clone();
         say(AutofixEvent::Progress(crate::i18n::trf!("Fixing {shown} of {total}: {word}…", "{shown}/{total} düzeltiliyor: {word}…")));
-        if !works.contains_key(&target.para) {
+        if let std::collections::hash_map::Entry::Vacant(e) = works.entry(target.para) {
             match load_work(&project, &audio_dir, target.para, &detector, pause) {
                 Ok(w) => {
-                    works.insert(target.para, w);
+                    e.insert(w);
                 }
                 Err(e) => return fail(e),
             }
@@ -1176,7 +1178,7 @@ fn prune_picks(dir: &Path, cap: u64, keep: &[PathBuf]) {
     if total <= cap {
         return;
     }
-    files.sort_by(|a, b| a.0.cmp(&b.0));
+    files.sort_by_key(|a| a.0);
     for (_, size, path) in files {
         if total <= cap {
             break;
@@ -1193,12 +1195,6 @@ fn prune_picks(dir: &Path, cap: u64, keep: &[PathBuf]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
-
-    use jeuvoice_core::project::TakePart;
-
-    use crate::services::jobs::{JobEnd, wait_job};
-    use crate::voice::state::write_wav_16;
 
     fn word(text: &str, start: f64, end: f64) -> Word {
         Word { text: text.into(), start, end, prob: 1.0 }
@@ -1211,7 +1207,7 @@ mod tests {
     #[test]
     fn the_picker_ranks_the_lowest_band0_first() {
         let candidate = |take, band0, prob| PickCandidate { take, prob, band0, seed: 101, features: Vec::new() };
-        let mut list = vec![candidate(2, -6.0, 0.9), candidate(3, -9.0, 0.8), candidate(4, -7.0, 0.2)];
+        let mut list = [candidate(2, -6.0, 0.9), candidate(3, -9.0, 0.8), candidate(4, -7.0, 0.2)];
         list.sort_by(rank_cmp);
         assert_eq!(list.iter().map(|c| c.take).collect::<Vec<_>>(), vec![3, 4, 2], "the lowest band 0 first");
         assert_eq!(rank_key(&list[0]), (-9.0, 0.8));

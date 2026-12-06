@@ -66,7 +66,7 @@ fn comma_steps(steps: u32) -> String {
     let digits: Vec<char> = steps.to_string().chars().collect();
     let mut out = String::with_capacity(digits.len() + 2);
     for (i, c) in digits.iter().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(*c);
@@ -196,6 +196,8 @@ fn runpod_card() -> El {
 }
 
 /// A target card: text on the left, the Use button on the right.
+// Eight short display inputs; a struct would only move the argument list.
+#[allow(clippy::too_many_arguments)]
 fn card(title: &str, sub: &str, key: &str, status_key: &str, button_key: &str, on: bool, enabled: bool, target: TrainTarget) -> El {
     let t = crate::style::theme();
     row()

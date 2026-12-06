@@ -245,7 +245,6 @@ pub(super) fn run_inpaint_takes(
         Err(e) => return fail(e),
     };
     let ov = project.render.overrides.get(&plan.para).cloned().unwrap_or_default();
-    let mut next_id = pipeline::next_take_id(&project);
     // Render every candidate first, then transcribe them all: Whisper and the voice model do not
     // fit on the card together, so a transcription after each candidate swapped the card twice.
     let mut rendered: Vec<Source> = Vec::new();
@@ -256,9 +255,8 @@ pub(super) fn run_inpaint_takes(
         Err(e) => return fail(crate::core_text::audio_error(&e)),
     };
     let old_words = project.paragraphs.iter().find(|p| p.index == plan.para).map(|p| p.words.clone()).unwrap_or_default();
-    for _ in 0..count {
-        let take_id = next_id;
-        next_id += 1;
+    let first_id = pipeline::next_take_id(&project);
+    for take_id in first_id..first_id + count as u32 {
         let base = ov.seed.unwrap_or_else(|| project.render.base_seed + 1000 * take_id as u64);
         let guidance = ov.guidance.unwrap_or(project.render.guidance);
         let req = match builder.render_request(&project, Some(vec![plan.para]), base, guidance) {

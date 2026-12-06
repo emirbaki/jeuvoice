@@ -65,7 +65,9 @@ fn the_two_modules_to_save_tables_replace_the_base_ones() {
 }
 
 /// A two-layer toy model: the two replaced tables and the seven LoRA pairs of each layer.
-fn toy() -> (Vec<(String, Vec<usize>)>, Vec<(String, Vec<usize>)>) {
+type ToyTensors = Vec<(String, Vec<usize>)>;
+
+fn toy() -> (ToyTensors, ToyTensors) {
     let mut base = vec![
         ("llm.embed_tokens.weight".to_string(), vec![100, 8]),
         ("llm.norm.weight".to_string(), vec![8]),

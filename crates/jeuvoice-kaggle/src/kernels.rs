@@ -200,7 +200,7 @@ pub(crate) fn download_output(
                 std::fs::create_dir_all(parent)
                     .map_err(|e| KaggleError::Io(format!("The file {} could not be saved: {e}", to.display())))?;
             }
-            download_file(&url, &to, progress)?;
+            download_file(url, &to, progress)?;
             written.push(to);
         }
         if out.next_page_token.is_empty() {

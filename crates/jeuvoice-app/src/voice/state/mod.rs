@@ -98,7 +98,7 @@ fn recent_projects(root: &Path) -> Vec<RecentProject> {
         let Some(name) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else { continue };
         found.push((modified, dir, name));
     }
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|a| std::cmp::Reverse(a.0));
     let now = SystemTime::now();
     found
         .into_iter()
@@ -120,6 +120,8 @@ pub enum JobKind {
 /// A single value decides whether the tab is busy, so two flags can never disagree. Modes
 /// that outlive a job, such as the stretch session, the burst walk and the full-take flag,
 /// stay as data next to this state.
+// The `Starting`/`Autofixing` payloads are one-shot state; boxing would complicate every match.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum VoiceState {
     /// Nothing runs and the tab has no result yet.
@@ -193,6 +195,8 @@ pub struct VoiceTimeline {
 }
 
 /// News from the Generate and retake workers.
+// The large `Preload`/`Done` payloads cross one channel per event; boxing them buys nothing.
+#[allow(clippy::large_enum_variant)]
 enum VoiceEvent {
     /// The background voice load ended.
     Preloaded(Preload),
@@ -321,6 +325,8 @@ pub struct InpaintPlan {
 }
 
 /// One voice action that waited for the engine. It runs later as itself, never as Generate.
+// Each variant is one queued action; boxing only adds an allocation on every dequeue.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug)]
 pub enum PendingAction {
     Generate,

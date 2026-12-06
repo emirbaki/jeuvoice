@@ -138,10 +138,10 @@ impl Bpe {
             let mut best: Option<(u32, usize)> = None;
             for i in 0..parts.len() - 1 {
                 let key = format!("{} {}", parts[i], parts[i + 1]);
-                if let Some(&rank) = self.ranks.get(&key) {
-                    if best.is_none_or(|(best_rank, _)| rank < best_rank) {
-                        best = Some((rank, i));
-                    }
+                if let Some(&rank) = self.ranks.get(&key)
+                    && best.is_none_or(|(best_rank, _)| rank < best_rank)
+                {
+                    best = Some((rank, i));
                 }
             }
             let Some((_, at)) = best else { break };

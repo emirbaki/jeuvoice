@@ -211,6 +211,8 @@ pub struct Tokens {
 /// more `log_softmax`. The two inner normalisers are the same constant for every value of the
 /// row, and the outer `log_softmax` removes it, so the result is `log_softmax((1+g)c - g·u)`
 /// exactly, without the two extra exponentials.
+// Only the unit tests call this CPU reference; the GPU decode has its own kernel.
+#[cfg(test)]
 fn guided_peak(c: &[f32], u: &[f32], guidance: f32, mask_id: usize, y: &mut [f32]) -> (f32, usize) {
     // The mask id is part of the normaliser: the engine masks it *after* the log_softmax, so
     // its value moves every row's confidence, and with it the order of the positions.
@@ -238,14 +240,17 @@ fn guided_peak(c: &[f32], u: &[f32], guidance: f32, mask_id: usize, y: &mut [f32
 /// A small seeded generator for the product mode: xorshift64* and the Gumbel transform. The
 /// engine draws from torch's global Philox stream, which cannot be reproduced; the seed only
 /// makes our product mode repeatable.
+#[cfg(any(feature = "cuda-kernels", test))]
 struct Rng(u64);
 
 /// The stream for a seed. Xorshift cannot start from zero, so zero becomes one and every other
 /// seed is used as written. The earlier `seed | 1` made seeds 42 and 43 the same stream.
+#[cfg(any(feature = "cuda-kernels", test))]
 fn rng_for(seed: u64) -> Rng {
     Rng(seed.max(1))
 }
 
+#[cfg(any(feature = "cuda-kernels", test))]
 impl Rng {
     fn next_u32(&mut self) -> u32 {
         let mut x = self.0;
@@ -321,6 +326,7 @@ fn sample_row_inner<F: FnMut(usize) -> f32>(
 
 /// One row of the product mode: the token from the top-k filtered distribution with Gumbel
 /// noise, and the confidence of the unfiltered distribution for the position score.
+#[cfg(any(feature = "cuda-kernels", test))]
 fn sample_row(c: &[f32], u: &[f32], guidance: f32, mask_id: usize, temperature: f32, y: &mut [f32], rng: &mut Rng) -> (f32, i32) {
     sample_row_inner(c, u, guidance, mask_id, temperature, y, |_| rng.gumbel())
 }

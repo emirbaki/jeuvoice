@@ -241,7 +241,7 @@ fn reopening_the_project_restores_everything() {
         false,
     );
     assert_eq!(reopened.sources().len(), 1);
-    assert_eq!(reopened.clips().len(), 1 * 3);
+    assert_eq!(reopened.clips().len(), 3);
     assert!(reopened.clips().iter().all(|c| !c.clip.text.is_empty()));
     assert_eq!(reopened.sources()[0].weight, 2, "the weight survived the round trip");
 }

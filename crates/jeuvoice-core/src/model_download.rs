@@ -203,7 +203,7 @@ pub fn free_bytes(dir: &Path) -> Option<u64> {
         // SAFETY: `wide` is a null-ended UTF-16 path, and the three pointers go to live u64
         // values for the call.
         let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut avail, &mut total, &mut free) };
-        return (ok != 0).then_some(avail);
+        (ok != 0).then_some(avail)
     }
     #[cfg(not(windows))]
     {
@@ -383,7 +383,8 @@ fn download_one(
 
     // The request comes first: a failed start leaves no `.part` file behind.
     let body = hub.open_file(MODEL_REPO, revision, file, token, have)?;
-    let mut out = std::fs::OpenOptions::new().create(true).write(true).open(&part).map_err(|e| ModelError::Save(e.to_string()))?;
+    let mut out =
+        std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(&part).map_err(|e| ModelError::Save(e.to_string()))?;
     if body.restarted {
         out.set_len(0).map_err(|e| ModelError::Save(e.to_string()))?;
         have = 0;

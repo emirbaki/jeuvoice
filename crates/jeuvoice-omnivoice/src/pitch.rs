@@ -230,7 +230,7 @@ fn resample(wave: &[f32], num: usize) -> Vec<f32> {
     let m2 = m / 2 + 1;
     out_spec[..m2].copy_from_slice(&spectrum[..m2]);
     // scipy unites or splits the unpaired Nyquist bin when the lengths differ.
-    if m % 2 == 0 && num != n_x {
+    if m.is_multiple_of(2) && num != n_x {
         if num < n_x {
             out_spec[m / 2] *= 2.0;
         } else {
@@ -239,7 +239,7 @@ fn resample(wave: &[f32], num: usize) -> Vec<f32> {
     }
     // The DC and the Nyquist bins carry no imaginary part for a real input.
     out_spec[0].im = 0.0;
-    if num % 2 == 0 {
+    if num.is_multiple_of(2) {
         out_spec[num / 2].im = 0.0;
     }
     let scale = n_x as f64 / num as f64;
