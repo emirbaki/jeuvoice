@@ -359,6 +359,7 @@ struct Rig {
         let mut app = App::new(deps);
         test_preset(&tmp.path().join("presets"));
         app.voice.set_dirs(tmp.path().join("presets"), tmp.path().join("projects"));
+        app.voice.deps.picks_dir = tmp.path().join("picks");
         app.voice.engine_api = Some(engine);
         App::setup(&mut app, Arc::new(|| {}));
         let mut rt = Runtime::new(app, view, size, Env { system_dark: true, scale: 2.0 });
@@ -1606,7 +1607,7 @@ fn fix_all_bursts_marks_the_word_fixes_it_and_reverts_it() {
     assert_eq!((stats.words, stats.candidates), (1, 3), "{stats:?}");
     let (n, count, pick) = rig.rt.state.voice.burst_heading().expect("a picker word");
     assert_eq!((n, count), (1, 1));
-    assert_eq!(pick.scores.len(), 3, "three scored takes");
+    assert_eq!(pick.candidates.len(), 3, "three scored takes");
     assert_eq!(rig.rt.state.voice.autofix_changes.len(), 0, "nothing is applied yet");
     let project = rig.rt.state.voice.project.as_ref().expect("a project");
     assert_eq!(project.paragraphs[0].takes.len(), 4, "the old take and three candidates");
@@ -1614,6 +1615,10 @@ fn fix_all_bursts_marks_the_word_fixes_it_and_reverts_it() {
     rig.tap("voice-burst-use");
     rig.until("the picker moves on", |s| s.voice.burst_walk.is_none());
     assert_eq!(rig.rt.state.voice.autofix_changes.len(), 1, "one changed word");
+    let log = rig.dir().join("picks").join("burst_picks.jsonl");
+    let text = std::fs::read_to_string(&log).expect("the pick is logged");
+    assert_eq!(text.lines().count(), 1, "one pick line");
+    assert!(text.contains("\"word\":\"bir\""), "{text}");
     let project = rig.rt.state.voice.project.as_ref().expect("a project");
     assert_ne!(project.paragraphs[0].base_take, 0, "a candidate is in use");
     assert!(rig.on_screen("voice-autofix-revert-0"));
@@ -1636,4 +1641,17 @@ fn the_burst_fix_setting_is_off_by_default() {
     rig.until("the timeline is ready", |s| s.voice.timeline.is_some());
     rig.tap("voice-advanced");
     assert!(rig.on_screen("voice-auto-fix"));
+}
+
+#[test]
+fn the_pick_log_setting_is_on_by_default_and_shows_in_advanced() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    assert!(rig.rt.state.settings.burst_save_picks, "the pick log is on by default");
+    rig.rt.update(|s, _| s.set_burst_save_picks(false));
+    assert!(!rig.rt.state.settings.burst_save_picks);
+    rig.paste_script("Bir paragraf.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.is_some());
+    rig.tap("voice-advanced");
+    assert!(rig.on_screen("voice-save-picks"));
 }

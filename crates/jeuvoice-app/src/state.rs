@@ -97,6 +97,9 @@ impl App {
             transcriber: deps.transcriber.clone(),
             presets_dir: jeuvoice_core::preset::default_presets_dir().unwrap_or_else(std::env::temp_dir),
             projects_dir: projects_root(),
+            picks_dir: directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
+                .map(|d| d.data_dir().to_path_buf())
+                .unwrap_or_else(std::env::temp_dir),
         });
         let voices = crate::voices::state::VoicesTab::new(
             jeuvoice_core::preset::default_presets_dir().unwrap_or_else(std::env::temp_dir),
@@ -385,6 +388,14 @@ impl App {
     pub(crate) fn set_voice_auto_fix(&mut self, on: bool) {
         if self.settings.voice_auto_fix != on {
             self.settings.voice_auto_fix = on;
+            self.save_settings();
+        }
+    }
+
+    /// Save the "Save my picks for training" switch.
+    pub(crate) fn set_burst_save_picks(&mut self, on: bool) {
+        if self.settings.burst_save_picks != on {
+            self.settings.burst_save_picks = on;
             self.save_settings();
         }
     }

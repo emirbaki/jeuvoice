@@ -20,9 +20,13 @@ pub const MODEL_JSON: &str = include_str!("../assets/burst_detector_mel_v1.json"
 /// A candidate must drop the probability by this much when it stays above the threshold.
 pub const KEEP_DROP: f32 = 0.15;
 
-/// The automatic burst fix keeps a candidate only with this drop and a score under the
-/// threshold. The user's 2026-12-06 report: two candidates and a 0.15 drop picked weak takes.
-pub const STRONG_DROP: f32 = 0.25;
+/// The automatic burst fix keeps a candidate only when its word's band-0 max sits this many
+/// dB under the original word. The user's bursts are mostly a low-band energy peak.
+pub const BAND0_DROP_DB: f32 = 3.0;
+
+/// The index of mel band 0's maximum in the 129 features: the max block starts after the 40
+/// means and the 40 standard deviations.
+pub const MEL_BAND0_MAX: usize = 80;
 
 #[derive(Deserialize)]
 struct ModelJson {
@@ -272,7 +276,11 @@ impl BurstDetector {
 
     /// The burst probability of one word in a prepared take.
     pub fn probability(&self, take: &TakeFeatures, word: &WordScore) -> f32 {
-        let features = self.features(take, word);
+        self.probability_of(&self.features(take, word))
+    }
+
+    /// The burst probability of an already computed 129-feature row.
+    pub fn probability_of(&self, features: &[f32]) -> f32 {
         if features.len() != self.coef.len() {
             return 0.0;
         }
@@ -417,10 +425,11 @@ pub fn keep_candidate(old_p: f32, new_p: f32, threshold: f32, text_matches: bool
     text_matches && (new_p < threshold || old_p - new_p >= KEEP_DROP)
 }
 
-/// The stronger rule of the automatic burst fix: the score must be under the threshold and
-/// must have dropped by at least [`STRONG_DROP`]. A wrong word is never kept.
-pub fn keep_strong(old_p: f32, new_p: f32, threshold: f32, text_matches: bool) -> bool {
-    text_matches && new_p < threshold && old_p - new_p >= STRONG_DROP
+/// The stronger rule of the automatic burst fix: the candidate word's band-0 max must be the
+/// lowest of its candidates and sit at least [`BAND0_DROP_DB`] under the original word. A
+/// wrong word is never kept.
+pub fn keep_band(old_db: f32, new_db: f32, lowest: bool, text_matches: bool) -> bool {
+    text_matches && lowest && old_db - new_db >= BAND0_DROP_DB
 }
 
 fn hz_to_mel(f: f64) -> f64 {
@@ -564,10 +573,11 @@ mod tests {
     }
 
     #[test]
-    fn the_strong_rule_needs_both_a_low_score_and_a_drop() {
-        assert!(keep_strong(0.95, 0.60, 0.7748, true), "under the threshold and 0.35 down");
-        assert!(!keep_strong(0.95, 0.72, 0.7748, true), "under the threshold but only 0.23 down is not enough");
-        assert!(!keep_strong(0.95, 0.60, 0.7748, false), "a wrong word is never kept");
-        assert!(!keep_strong(0.99, 0.79, 0.7748, true), "a 0.2 drop stays over the threshold");
+    fn the_band_rule_needs_three_db_under_and_the_lowest() {
+        assert!(keep_band(-5.0, -9.0, true, true), "4 dB under and the lowest candidate");
+        assert!(keep_band(-5.0, -8.0, true, true), "exactly 3 dB under is enough");
+        assert!(!keep_band(-5.0, -7.5, true, true), "2.5 dB under is not enough");
+        assert!(!keep_band(-5.0, -9.0, false, true), "not the lowest candidate");
+        assert!(!keep_band(-5.0, -9.0, true, false), "a wrong word is never kept");
     }
 }
