@@ -62,12 +62,23 @@ impl Arena {
     /// plan needs more than the free video memory.
     pub fn new(gpu: &Gpu, plan: &ArenaPlan) -> Result<Arena, GpuError> {
         let needed = plan.total_bytes().max(ALIGN) as u64;
-        let free = gpu.free_vram()?;
-        if needed > free {
-            return Err(GpuError::OutOfMemory { needed, free });
+        // A card can hold memory for a moment after a free: the desktop or a model that just
+        // went can report the memory late. Retry a short while before failing, so a transient
+        // shortage does not fail a whole render.
+        let mut free = 0;
+        for attempt in 0..10 {
+            free = gpu.free_vram()?;
+            if needed <= free {
+                let buf = DeviceBuffer::<u8>::zeroed(gpu.stream(), needed as usize)?;
+                return Ok(Arena { buf, stream: Arc::clone(gpu.stream()) });
+            }
+            if attempt < 9 {
+                // Let the stream settle, then give the driver a moment to return the memory.
+                let _ = gpu.stream().synchronize();
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
         }
-        let buf = DeviceBuffer::<u8>::zeroed(gpu.stream(), needed as usize)?;
-        Ok(Arena { buf, stream: Arc::clone(gpu.stream()) })
+        Err(GpuError::OutOfMemory { needed, free })
     }
 
     /// As `slice`, but the offset may fall off the 256-byte alignment: for a tensor that a
