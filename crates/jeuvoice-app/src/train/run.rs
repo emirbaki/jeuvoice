@@ -457,19 +457,13 @@ fn stage_clips(clips: &[ClipRef], audio_src: &Path) -> Result<(), String> {
 }
 
 fn wait_engine_job(engine: &Arc<dyn crate::services::engine_api::EngineApi>, job: &crate::services::engine_api::JobId) -> Result<(), String> {
-    loop {
-        match engine.job(job) {
-            Ok(s) => match s.state {
-                crate::services::engine_api::JobState::Done => return Ok(()),
-                crate::services::engine_api::JobState::Failed => {
-                    return Err(s.error.unwrap_or_else(|| crate::i18n::tr!("Preparing the data failed. Try again.", "Veri hazırlanamadı. Tekrar deneyin.").into()));
-                }
-                crate::services::engine_api::JobState::Cancelled => return Err(crate::i18n::tr!("Preparing the data stopped.", "Veri hazırlama durdu.").into()),
-                _ => std::thread::sleep(Duration::from_millis(500)),
-            },
-            Err(e) => return Err(e.to_string()),
-        }
-    }
+    crate::services::jobs::wait_status_with(
+        engine,
+        job,
+        crate::i18n::tr!("Preparing the data failed. Try again.", "Veri hazırlanamadı. Tekrar deneyin.").into(),
+        crate::i18n::tr!("Preparing the data stopped.", "Veri hazırlama durdu.").into(),
+    )
+    .map(|_| ())
 }
 
 /// `runs/<name>/run.json`.

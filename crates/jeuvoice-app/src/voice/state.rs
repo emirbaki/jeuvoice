@@ -27,6 +27,7 @@ use jeuvoice_whisper::{TranscribeOptions, Transcriber};
 use rune::{FileDialogOptions, TextEdit, Tx, Waker};
 
 use crate::services::engine::EngineService;
+use crate::services::jobs::{JobEnd, wait_job};
 use crate::services::models::{ResolveCtx, resolve_adapter};
 use crate::services::player::{PlayerOwner, SharedPlayer};
 use crate::settings::{Settings, TokenStore, default_terms};
@@ -3129,44 +3130,6 @@ fn transcribe_inpaints(
         done.push((para, take));
     }
     Ok(done)
-}
-
-/// How a waited engine job ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum JobEnd {
-    Done,
-    Cancelled,
-    Failed,
-}
-
-/// Wait for an engine job and say how it ended.
-pub(crate) fn wait_job(api: &Arc<dyn EngineApi>, job: &JobId, timeout: Duration) -> JobEnd {
-    let start = std::time::Instant::now();
-    let mut read_errors = 0;
-    loop {
-        match api.job(job) {
-            Ok(s) => {
-                read_errors = 0;
-                match s.state {
-                    crate::services::engine_api::JobState::Done => return JobEnd::Done,
-                    crate::services::engine_api::JobState::Cancelled => return JobEnd::Cancelled,
-                    crate::services::engine_api::JobState::Failed => return JobEnd::Failed,
-                    _ => {}
-                }
-            }
-            // A truncated read must not fail a minutes-long job.
-            Err(_) => {
-                read_errors += 1;
-                if read_errors >= 5 {
-                    return JobEnd::Failed;
-                }
-            }
-        }
-        if start.elapsed() >= timeout {
-            return JobEnd::Failed;
-        }
-        std::thread::sleep(Duration::from_millis(500));
-    }
 }
 
 /// The samples of a part WAV the engine wrote, or `None` when the file does not read.

@@ -31,7 +31,8 @@ use jeuvoice_whisper::{TranscribeOptions, Transcriber};
 use serde::Serialize;
 
 use crate::services::engine_api::{EngineApi, JobId};
-use crate::voice::state::{JobEnd, read_part, resolved_adapter, wait_job, write_wav_16};
+use crate::services::jobs::{JobEnd, wait_job};
+use crate::voice::state::{read_part, resolved_adapter, write_wav_16};
 use crate::voice::take_parts::{self, NewPart, TakeParts};
 
 const RATE: u32 = 24_000;

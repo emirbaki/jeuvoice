@@ -524,7 +524,12 @@ impl TrainData {
                 token,
                 out_dir,
             }) {
-                Ok(job) => match wait_job(&api, &job) {
+                Ok(job) => match crate::services::jobs::wait_status_with(
+                    &api,
+                    &job,
+                    crate::i18n::tr!("Preparing the data failed. Try again.", "Veri hazırlanamadı. Tekrar deneyin.").into(),
+                    crate::i18n::tr!("Preparing the data stopped.", "Veri hazırlama durdu.").into(),
+                ) {
                     Ok(status) => match parse_prep_clips(&status) {
                         Some(clips) => TrainEvent::HfDone { source: name, clips },
                         None => TrainEvent::HfFailed { source: name, reason: crate::i18n::tr!("The dataset gave no clips.", "Veri kümesinden klip çıkmadı.").into() },
@@ -1300,7 +1305,12 @@ impl TrainData {
         let out_dir = self.dir.join("clean").join(&source);
         std::thread::spawn(move || {
             let event = match api.prep_clean(&pairs, &out_dir) {
-                Ok(job) => match wait_job(&api, &job) {
+                Ok(job) => match crate::services::jobs::wait_status_with(
+                    &api,
+                    &job,
+                    crate::i18n::tr!("Preparing the data failed. Try again.", "Veri hazırlanamadı. Tekrar deneyin.").into(),
+                    crate::i18n::tr!("Preparing the data stopped.", "Veri hazırlama durdu.").into(),
+                ) {
                     Ok(status) => match parse_prep_clips(&status) {
                         Some(clips) => TrainEvent::Cleaned { source, clips },
                         None => TrainEvent::CleanFailed { source, reason: crate::i18n::tr!("The cleaning gave no clips.", "Temizlikten klip çıkmadı.").into() },
@@ -1384,21 +1394,4 @@ pub(crate) fn unique_name(sources: &[Source], base: &str) -> String {
         }
     }
     unreachable!()
-}
-
-/// Wait for an engine prep job. `true` while it finishes; the error is plain.
-fn wait_job(api: &Arc<dyn EngineApi>, job: &crate::services::engine_api::JobId) -> Result<crate::services::engine_api::JobStatus, String> {
-    loop {
-        match api.job(job) {
-            Ok(s) => match s.state {
-                crate::services::engine_api::JobState::Done => return Ok(s),
-                crate::services::engine_api::JobState::Failed => {
-                    return Err(s.error.unwrap_or_else(|| crate::i18n::tr!("Preparing the data failed. Try again.", "Veri hazırlanamadı. Tekrar deneyin.").into()));
-                }
-                crate::services::engine_api::JobState::Cancelled => return Err(crate::i18n::tr!("Preparing the data stopped.", "Veri hazırlama durdu.").into()),
-                _ => std::thread::sleep(std::time::Duration::from_millis(200)),
-            },
-            Err(e) => return Err(e.to_string()),
-        }
-    }
 }
