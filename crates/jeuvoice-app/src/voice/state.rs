@@ -993,6 +993,9 @@ impl VoiceTab {
         if let Some(pb) = player.player(PlayerOwner::Voice) {
             pb.seek(0.0);
             pb.play();
+            // A take sounds through the same player: the bar shows Pause.
+            self.transport = VoiceTransport::Playing;
+            self.was_playing = true;
         }
     }
 
@@ -1571,6 +1574,9 @@ impl VoiceTab {
         if let Some(pb) = player.player(PlayerOwner::Voice) {
             pb.seek(0.0);
             pb.play();
+            // The burst sounds through the same player: the bar shows Pause.
+            self.transport = VoiceTransport::Playing;
+            self.was_playing = true;
         }
     }
 
