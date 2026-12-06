@@ -24,7 +24,7 @@ use jeuvoice_kaggle::{KaggleAuth, KeyStore};
 use rune::{TextEdit, Waker};
 
 use crate::services::player::{PlayerOwner, SharedPlayer};
-use crate::services::speech::{JobTicket, SpeechJob, SpeechService};
+use crate::services::speech::{JobTicket, SpeechJobHandle, WhisperService};
 use crate::settings::{HF_TOKEN_KEY, Settings, TokenStore};
 use crate::train::run::{KaggleClient, RunEvent, RunRecord, RunState};
 use crate::transcribe_tab::MEDIA;
@@ -187,8 +187,8 @@ pub struct TrainData {
     cleaning: HashSet<String>,
     /// Whether the poll loop runs now (set on Start, cleared at the end).
     polling: bool,
-    tickets: HashMap<JobTicket, (String, String)>,
-    speech: SpeechService,
+    tickets: HashMap<JobTicket, (String, String, SpeechJobHandle)>,
+    speech: Arc<WhisperService>,
     player: SharedPlayer,
     events_tx: mpsc::Sender<TrainEvent>,
     events: mpsc::Receiver<TrainEvent>,
@@ -199,8 +199,7 @@ impl TrainData {
     pub fn new(
         name: &str,
         dir: PathBuf,
-        transcriber: Arc<dyn jeuvoice_whisper::Transcriber>,
-        ensure_model: Option<crate::services::speech::EnsureModel>,
+        whisper: Arc<WhisperService>,
         token_store: Arc<dyn TokenStore>,
         kaggle_store: Arc<dyn KeyStore>,
         sound: bool,
@@ -258,7 +257,7 @@ impl TrainData {
             cleaning: HashSet::new(),
             polling: false,
             tickets: HashMap::new(),
-            speech: SpeechService::new(transcriber, ensure_model, None),
+            speech: whisper,
             player: SharedPlayer::new(sound),
             events_tx,
             events,
@@ -1143,23 +1142,30 @@ impl TrainData {
     /// view changed.
     pub(crate) fn poll(&mut self, settings: &Settings, tx: &mut rune::Tx) -> bool {
         let mut changed = self.poll_run(tx);
-        for e in self.speech.drain_events() {
-            changed = true;
-            if let crate::services::speech::ServiceEvent::Notice(n) = e {
-                self.notice = Some(n);
-            }
-        }
         while let Ok(e) = self.events.try_recv() {
             changed = true;
             self.take_event(e, settings);
         }
-        for (ticket, u) in self.speech.poll() {
-            changed = true;
-            let Some((source, id)) = self.tickets.remove(&ticket) else { continue };
-            match u {
-                Update::Progress(_) => {
-                    self.tickets.insert(ticket, (source, id));
+        let mut finished = Vec::new();
+        let mut results = Vec::new();
+        {
+            for (ticket, (source, id, handle)) in &mut self.tickets {
+                for u in handle.drain() {
+                    changed = true;
+                    if matches!(u, Update::Progress(_)) {
+                        continue;
+                    }
+                    finished.push(*ticket);
+                    results.push((source.clone(), id.clone(), u));
                 }
+            }
+        }
+        for ticket in finished {
+            self.tickets.remove(&ticket);
+        }
+        for (source, id, u) in results {
+            match u {
+                Update::Progress(_) => {}
                 Update::Done(t) => {
                     let text = t.words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" ");
                     self.pending.remove(&id);
@@ -1190,8 +1196,8 @@ impl TrainData {
             TrainEvent::Decoded { source, id, samples } => {
                 let opts =
                     jeuvoice_whisper::TranscribeOptions { language: settings.whisper_language.clone(), use_gpu: settings.use_gpu };
-                let ticket = self.speech.submit(SpeechJob::Samples { samples_16k: samples, tag: 0, opts });
-                self.tickets.insert(ticket, (source, id));
+                let handle = self.speech.submit_samples(samples, opts);
+                self.tickets.insert(handle.ticket(), (source, id, handle));
                 self.set_status_quiet();
             }
             TrainEvent::DecodeFailed { source, id, reason } => {
@@ -1331,7 +1337,7 @@ impl TrainData {
     }
 
     fn set_status_quiet(&mut self) {
-        for (source, id) in self.tickets.values() {
+        for (source, id, _) in self.tickets.values() {
             if self.pending.contains(id)
                 && let Some(s) = self.statuses.get_mut(source)
                 && matches!(s, SourceStatus::Working(_))

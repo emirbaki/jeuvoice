@@ -70,8 +70,9 @@ impl Rig {
         let counting = Arc::new(Counting::new());
         let kaggle = Arc::new(KaggleMem::new());
         let tmp = tempfile::tempdir().unwrap();
+        let whisper = crate::services::speech::WhisperService::for_tests(counting.clone());
         let deps = Deps {
-            transcriber: counting.clone(),
+            whisper: whisper.clone(),
             ensure_model: None,
             cache_dir: None,
             sound: false,
@@ -85,8 +86,7 @@ impl Rig {
         app.train = TrainData::new(
             "Test training",
             tmp.path().join("training"),
-            counting.clone(),
-            None,
+            whisper,
             Arc::new(MemStore::default()),
             kaggle.clone(),
             false,
@@ -243,7 +243,7 @@ fn reopening_the_project_restores_everything() {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    let reopened = TrainData::new("Test training", dir, rig.counting.clone(), None, Arc::new(MemStore::default()), rig.kaggle.clone(), false);
+    let reopened = TrainData::new("Test training", dir, crate::services::speech::WhisperService::for_tests(rig.counting.clone()), Arc::new(MemStore::default()), rig.kaggle.clone(), false);
     assert_eq!(reopened.sources().len(), 1);
     assert_eq!(reopened.clips().len(), 1 * 3);
     assert!(reopened.clips().iter().all(|c| !c.clip.text.is_empty()));
@@ -256,8 +256,7 @@ fn a_broken_training_project_opens_the_backup() {
     let mut train = TrainData::new(
         "My training",
         dir.path().to_path_buf(),
-        Arc::new(FakeTranscriber(heard())),
-        None,
+        crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(heard()))),
         Arc::new(MemStore::default()),
         Arc::new(KaggleMem::new()),
         false,
@@ -277,8 +276,7 @@ fn a_broken_training_project_opens_the_backup() {
     let reopened = TrainData::new(
         "My training",
         dir.path().to_path_buf(),
-        Arc::new(FakeTranscriber(heard())),
-        None,
+        crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(heard()))),
         Arc::new(MemStore::default()),
         Arc::new(KaggleMem::new()),
         false,
@@ -296,7 +294,7 @@ fn fixture() -> App {
     use jeuvoice_core::train::{Clip, Source, SourceKind, StartFrom, TrainSettings};
 
     let deps = Deps {
-        transcriber: Arc::new(FakeTranscriber(heard())),
+        whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(heard()))),
         ensure_model: None,
         cache_dir: None,
         sound: false,
@@ -312,8 +310,7 @@ fn fixture() -> App {
     let mut train = TrainData::new(
         "My training",
         tmp.path().to_path_buf(),
-        Arc::new(FakeTranscriber(heard())),
-        None,
+        crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(heard()))),
         Arc::new(MemStore::default()),
         Arc::new(KaggleMem::new()),
         false,
@@ -693,8 +690,7 @@ fn a_saved_running_run_resumes_after_a_restart() {
     let mut fresh = TrainData::new(
         "Test training",
         dir,
-        rig.counting.clone(),
-        None,
+        crate::services::speech::WhisperService::for_tests(rig.counting.clone()),
         Arc::new(MemStore::default()),
         rig.kaggle.clone(),
         false,

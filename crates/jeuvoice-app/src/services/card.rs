@@ -42,10 +42,27 @@ pub trait CardFamily: Send + Sync {
     fn holds_card(&self) -> bool;
     /// Free the memory and wait until the model is dropped.
     fn unload(&self) -> Result<(), String>;
+    /// True while work runs that must finish before this family can let go. The Whisper
+    /// worker reads it to wait for a render instead of failing, and the voice load reads it
+    /// the same way.
+    fn busy(&self) -> bool {
+        false
+    }
 }
 
 /// How long the owner waits for a family to let go of the card.
 const WAIT_LIMIT: Duration = Duration::from_secs(5);
+
+/// What a non-blocking [`CardOwner::try_acquire`] found.
+#[derive(Debug)]
+pub enum CardTry {
+    /// The family may load.
+    Ok,
+    /// Another acquire holds the turn. Try again in a moment.
+    Busy,
+    /// A family holds the card and did not let go now. The text says why.
+    Refused(String),
+}
 
 /// How often the owner looks again while it waits.
 const POLL: Duration = Duration::from_millis(20);
@@ -88,6 +105,39 @@ impl CardOwner {
     /// each one is free. A family that does not let go gives a plain error.
     pub fn acquire(&self, family: Family) -> Result<(), String> {
         let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
+        self.acquire_locked(family, &mut |_| {})
+    }
+
+    /// `acquire` with a callback for the user. It runs for each family that must let go
+    /// before `family` can load, so a waiting tab can say why it waits.
+    #[cfg_attr(not(feature = "cuda-kernels"), allow(dead_code))]
+    pub fn acquire_waiting(&self, family: Family, on_wait: &mut dyn FnMut(Family)) -> Result<(), String> {
+        let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
+        self.acquire_locked(family, on_wait)
+    }
+
+    /// `acquire`, but it does not wait for another `acquire` to finish. `Busy` means one
+    /// holds the turn now. The Whisper worker polls this, so a waiting transcription never
+    /// blocks the voice load that asks for the card.
+    pub fn try_acquire(&self, family: Family) -> CardTry {
+        let Ok(_turn) = self.turn.try_lock() else { return CardTry::Busy };
+        match self.acquire_locked(family, &mut |_| {}) {
+            Ok(()) => CardTry::Ok,
+            Err(e) => CardTry::Refused(e),
+        }
+    }
+
+    /// True when a family other than `family` runs work that must finish first.
+    pub fn others_busy(&self, family: Family) -> bool {
+        self.families
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .any(|f| f.family() != family && f.busy())
+    }
+
+    /// The rule, with the turn already held by the caller.
+    fn acquire_locked(&self, family: Family, on_wait: &mut dyn FnMut(Family)) -> Result<(), String> {
         // A copy of the list, so a family can register while an unload runs.
         let others: Vec<Arc<dyn CardFamily>> = self
             .families
@@ -101,6 +151,7 @@ impl CardOwner {
             if !other.holds_card() {
                 continue;
             }
+            on_wait(other.family());
             other.unload()?;
             self.wait_free(other.as_ref())?;
         }

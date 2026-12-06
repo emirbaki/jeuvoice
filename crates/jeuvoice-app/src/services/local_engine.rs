@@ -487,27 +487,42 @@ fn worker_loop(
                     s.state = JobState::Running;
                     s.message = crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into();
                 });
-                // One model family on the card: Whisper and the encoder go first.
+                // One model family on the card: Whisper and the encoder go first. A running
+                // transcription finishes first; the job says why it waits.
                 let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    card.acquire(Family::Voice).map_err(|e| e.to_string()).and_then(|()| {
-                        voice
-                            .as_mut()
-                            .ok_or_else(|| "The Rust voice engine did not start.".to_string())?
-                            .load(&model, adapter.as_deref(), adapter_scale)
-                    })
-                    .and_then(|()| {
-                        if warm_up.load(Ordering::SeqCst) {
-                            let started = std::time::Instant::now();
-                            let result = voice
+                    let mut on_wait = |family: Family| {
+                        if family == Family::Whisper {
+                            update(&table, &job, |s| {
+                                s.state = JobState::Running;
+                                s.message = crate::i18n::tr!(
+                                    "Waiting for the transcription to finish…",
+                                    "Yazıya çevirmenin bitmesi bekleniyor…"
+                                )
+                                .into();
+                            });
+                        }
+                    };
+                    card.acquire_waiting(Family::Voice, &mut on_wait)
+                        .map_err(|e| e.to_string())
+                        .and_then(|()| {
+                            voice
                                 .as_mut()
                                 .ok_or_else(|| "The Rust voice engine did not start.".to_string())?
-                                .warm_up();
-                            eprintln!("the voice warms up in {:.1} s", started.elapsed().as_secs_f64());
-                            result
-                        } else {
-                            Ok(())
-                        }
-                    })
+                                .load(&model, adapter.as_deref(), adapter_scale)
+                        })
+                        .and_then(|()| {
+                            if warm_up.load(Ordering::SeqCst) {
+                                let started = std::time::Instant::now();
+                                let result = voice
+                                    .as_mut()
+                                    .ok_or_else(|| "The Rust voice engine did not start.".to_string())?
+                                    .warm_up();
+                                eprintln!("the voice warms up in {:.1} s", started.elapsed().as_secs_f64());
+                                result
+                            } else {
+                                Ok(())
+                            }
+                        })
                 }));
                 let loaded = match loaded {
                     Ok(loaded) => loaded,
@@ -923,6 +938,10 @@ impl CardFamily for VoiceCard {
             )
             .to_string()
         })
+    }
+
+    fn busy(&self) -> bool {
+        self.busy.load(Ordering::SeqCst)
     }
 }
 

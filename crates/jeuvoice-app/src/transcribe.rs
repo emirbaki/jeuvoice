@@ -23,7 +23,7 @@ use rune::{FileDialogOptions, Latest, TextEdit, Tx, Waker};
 use crate::cache;
 use crate::services::engine::EngineService;
 use crate::services::player::{PlayerOwner, SharedPlayer};
-use crate::services::speech::{JobTicket, ServiceEvent, SpeechJob, SpeechService};
+use crate::services::speech::{JobTicket, ServiceEvent, SpeechJobHandle};
 use crate::settings::Settings;
 use crate::state::Deps;
 use crate::waveform::WaveView;
@@ -110,6 +110,8 @@ pub struct TranscribeTab {
     pub loaded: Option<Loaded>,
     /// The speech model download of the running item, in percent (`Some(None)`: size unknown).
     pub download: Option<Option<u8>>,
+    /// Why the running item waits for the card (the voice model has it).
+    pub waiting: Option<String>,
     /// The last thing to tell the user: a file saved, or an error that belongs to no file row.
     pub notice: Option<String>,
     pub model: ModelStatus,
@@ -117,8 +119,7 @@ pub struct TranscribeTab {
     pub model_error: Option<String>,
     /// The download from the Settings tab runs. No job starts until it ends.
     model_busy: bool,
-    tickets: HashMap<JobTicket, usize>,
-    speech: SpeechService,
+    tickets: HashMap<JobTicket, (usize, SpeechJobHandle)>,
     player: SharedPlayer,
     engine: EngineService,
     pub(crate) deps: Deps,
@@ -155,12 +156,12 @@ impl TranscribeTab {
             word_field: TextEdit::new(""),
             loaded: None,
             download: None,
+            waiting: None,
             notice: None,
             model: ModelStatus { ready: true, on_gpu: None },
             model_error: None,
             model_busy: false,
             tickets: HashMap::new(),
-            speech: SpeechService::new(deps.transcriber.clone(), deps.ensure_model.clone(), deps.cache_dir.clone()),
             player: SharedPlayer::new(deps.sound),
             engine: EngineService::new(Arc::new(|| {})),
             deps,
@@ -178,7 +179,7 @@ impl TranscribeTab {
 
     pub(crate) fn setup(&mut self, waker: Waker) {
         self.refresh_model();
-        self.speech.setup(waker.clone());
+        self.deps.whisper.setup(waker.clone());
         self.engine.set_waker(waker.clone());
         self.decode.set_waker(waker.clone());
         self.waker = waker;
@@ -201,10 +202,14 @@ impl TranscribeTab {
         self.download.is_some() || self.model_busy || self.job_running()
     }
 
-    /// The GPU choice changed: load the model again for the next job. A running job keeps its
-    /// copy, so the model goes when nothing runs (`poll`).
+    /// The GPU choice changed: load the model again for the next job. The service keys the
+    /// model by device, so the next job reloads anyway; this frees the card now.
     pub(crate) fn drop_loaded_model(&mut self) {
-        self.speech.drop_loaded_model();
+        if let Some(m) = &self.deps.model {
+            m.unload();
+        }
+        self.deps.whisper.forget_model();
+        self.refresh_model();
     }
 
     /// Download the model on a worker and show the progress. Does nothing while a download or
@@ -538,27 +543,25 @@ impl TranscribeTab {
     /// voice engine holds a small GPU, Whisper runs on the CPU — and the engine unloads
     /// first when no Voice job runs, so Whisper gets the whole card.
     fn start_next(&mut self, settings: &Settings) -> bool {
-        if !self.speech.ready() {
-            return false;
-        }
         if self.job_running() || self.model_busy || self.lookups > 0 {
             return false;
         }
         let Some(i) = self.queue.take_next() else { return false };
         let opts = TranscribeOptions { language: settings.whisper_language.clone(), use_gpu: settings.use_gpu };
-        let ticket = self.speech.submit(SpeechJob::File { path: self.queue.items[i].0.clone(), opts });
-        self.tickets.insert(ticket, i);
+        let handle = self.deps.whisper.submit_file(self.queue.items[i].0.clone(), opts);
+        self.tickets.insert(handle.ticket(), (i, handle));
         true
     }
 
     pub(crate) fn poll(&mut self, tx: &mut Tx, settings: &Settings) -> bool {
         let mut changed = false;
         // Service news first: a job sends all its download events before its first update.
-        for e in self.speech.drain_events() {
+        for e in self.deps.whisper.drain_events() {
             changed = true;
             match e {
                 ServiceEvent::Download(pct) => self.download = Some(pct),
                 ServiceEvent::Notice(n) => self.notice = Some(n),
+                ServiceEvent::Waiting(why) => self.waiting = why,
             }
         }
         // Events first: a job sends all its download events before its first progress update.
@@ -584,18 +587,34 @@ impl TranscribeTab {
                 }
             }
         }
-        for (ticket, u) in self.speech.poll() {
-            changed = true;
-            self.download = None;
-            let finished = !matches!(u, Update::Progress(_));
-            if let Some(&i) = self.tickets.get(&ticket) {
-                self.queue.apply(i, u);
-                if finished {
-                    self.tickets.remove(&ticket);
-                    self.select_if_none(i);
-                    self.refresh_model();
+        let mut finished = Vec::new();
+        let mut done_rows = Vec::new();
+        let mut any = false;
+        {
+            let queue = &mut self.queue;
+            for (ticket, (i, handle)) in &mut self.tickets {
+                for u in handle.drain() {
+                    any = true;
+                    let last = !matches!(u, Update::Progress(_));
+                    queue.apply(*i, u);
+                    if last {
+                        finished.push(*ticket);
+                        done_rows.push(*i);
+                    }
                 }
             }
+        }
+        if any {
+            changed = true;
+            self.download = None;
+            self.waiting = None;
+        }
+        for i in done_rows {
+            self.select_if_none(i);
+        }
+        for ticket in finished {
+            self.tickets.remove(&ticket);
+            self.refresh_model();
         }
         if let Some(answer) = self.decode.take() {
             changed = true;
@@ -605,13 +624,6 @@ impl TranscribeTab {
             changed = true;
             self.script = self.script_field.text.clone();
             self.refresh_diff();
-        }
-        if self.speech.take_unload_pending() && !self.job_running() {
-            if let Some(m) = &self.deps.model {
-                m.unload();
-            }
-            self.refresh_model();
-            changed = true;
         }
         changed |= self.start_next(settings);
         changed |= self.follow_playback(tx);

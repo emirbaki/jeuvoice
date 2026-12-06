@@ -102,10 +102,10 @@ impl Rig {
     fn sized(engine: Arc<Gate>, size: (f32, f32)) -> Self {
         let tmp = tempfile::tempdir().unwrap();
         let deps = Deps {
-            transcriber: Arc::new(FakeTranscriber(Transcript {
+            whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Transcript {
                 language: "tr".into(),
                 words: vec![Word { text: "merhaba".into(), start: 0.0, end: 0.5, prob: 1.0 }],
-            })),
+            }))),
             ensure_model: None,
             cache_dir: None,
             sound: false,

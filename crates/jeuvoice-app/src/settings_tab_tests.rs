@@ -56,7 +56,7 @@ impl Rig {
         model.on_disk.store(on_disk, Ordering::SeqCst);
         let store = Arc::new(MemStore::default());
         let deps = Deps {
-            transcriber,
+            whisper: crate::services::speech::WhisperService::for_tests(transcriber),
             ensure_model,
             cache_dir: None,
             sound: false,
@@ -343,7 +343,7 @@ fn snap_settings_tr() {
 fn snap_settings_to(name: &str, view: fn(&App, &mut rune::Cx<App>) -> rune::El) {
     fn fixture() -> App {
         let deps = Deps {
-            transcriber: Arc::new(FakeTranscriber(Transcript::default())),
+            whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Transcript::default()))),
             ensure_model: None,
             cache_dir: None,
             sound: false,

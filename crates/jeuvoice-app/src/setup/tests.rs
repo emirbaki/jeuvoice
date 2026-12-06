@@ -291,7 +291,7 @@ fn the_setup_card_is_centered() {
     use crate::state::{App, Deps, Tab};
 
     let deps = Deps {
-        transcriber: Arc::new(FakeTranscriber(Default::default())),
+        whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))),
         ensure_model: None,
         cache_dir: None,
         sound: false,
@@ -343,7 +343,7 @@ fn snap_setup_to(name: &str, view: fn(&crate::state::App, &mut rune::Cx<crate::s
 
     fn fixture() -> App {
         let deps = Deps {
-            transcriber: Arc::new(FakeTranscriber(Default::default())),
+            whisper: crate::services::speech::WhisperService::for_tests(Arc::new(FakeTranscriber(Default::default()))),
             ensure_model: None,
             cache_dir: None,
             sound: false,

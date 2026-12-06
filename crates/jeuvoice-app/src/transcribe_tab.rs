@@ -53,7 +53,10 @@ fn status(s: &TranscribeTab, state: &ItemState) -> String {
         ItemState::Running(p) => match s.download {
             Some(Some(pct)) => trf!("Downloading the speech model… {pct}%", "Konuşma modeli indiriliyor… %{pct}"),
             Some(None) => tr!("Downloading the speech model…", "Konuşma modeli indiriliyor…").into(),
-            None => tr!("Transcribing… {}%", "Yazıya dökülüyor… %{}", (p * 100.0).round() as u32),
+            None => match &s.waiting {
+                Some(why) => why.clone(),
+                None => tr!("Transcribing… {}%", "Yazıya dökülüyor… %{}", (p * 100.0).round() as u32),
+            },
         },
         ItemState::Done(_) => tr!("Done", "Bitti").into(),
         ItemState::Failed(e) => crate::core_text::queue_failure(e),

@@ -3,10 +3,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use jeuvoice_whisper::Transcriber;
 use rune::{TextEdit, Tx, Waker};
 
 use crate::settings::{Settings, TokenStore};
+use crate::services::speech::WhisperService;
 use crate::setup::{SetupDriver, SetupState};
 use crate::train::state::{TrainData, training_root};
 use crate::transcribe::TranscribeTab;
@@ -30,12 +30,14 @@ pub trait ModelHost: Send + Sync {
     /// `Some(on GPU)` once the model is loaded, `None` before.
     fn loaded_on_gpu(&self) -> Option<bool>;
     /// Drop the loaded model. The next transcription loads it again.
+    #[allow(dead_code)]
     fn unload(&self);
 }
 
 /// What the app runs on. `main` passes the real ones, tests pass fakes.
 pub struct Deps {
-    pub transcriber: Arc<dyn Transcriber>,
+    /// The one Whisper service: the Transcribe, Train and Voice tabs and autofix use it.
+    pub whisper: Arc<WhisperService>,
     /// `None` when the transcriber needs no model file (tests).
     pub ensure_model: Option<EnsureModel>,
     /// The transcript cache folder. `None` turns the cache off.
@@ -96,7 +98,7 @@ impl App {
         let token_store = deps.token_store.clone();
         let adapter = settings.local_adapter_dir.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         let voice = crate::voice::state::VoiceTab::new(VoiceDeps {
-            transcriber: deps.transcriber.clone(),
+            transcriber: deps.whisper.clone(),
             presets_dir: jeuvoice_core::preset::default_presets_dir().unwrap_or_else(std::env::temp_dir),
             projects_dir: projects_root(),
             picks_dir: directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
@@ -108,15 +110,14 @@ impl App {
             directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
                 .map(|d| d.data_dir().join("voice-tries"))
                 .unwrap_or_else(|| std::env::temp_dir().join("jeuvoice-voice-tries")),
-            deps.transcriber.clone(),
+            deps.whisper.clone(),
         );
         let training_dir = training_root().join("My training");
         let kaggle_store: Arc<dyn jeuvoice_kaggle::KeyStore> = std::sync::Arc::new(jeuvoice_kaggle::KeyringStore);
         let train = TrainData::new(
             "My training",
             training_dir,
-            deps.transcriber.clone(),
-            deps.ensure_model.clone(),
+            deps.whisper.clone(),
             token_store.clone(),
             kaggle_store.clone(),
             deps.sound,

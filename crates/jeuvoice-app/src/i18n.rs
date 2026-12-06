@@ -125,7 +125,7 @@ mod tests {
     fn app() -> rune::Runtime<crate::state::App> {
         use std::sync::Arc;
         let deps = crate::state::Deps {
-            transcriber: Arc::new(jeuvoice_whisper::FakeTranscriber(Default::default())),
+            whisper: crate::services::speech::WhisperService::for_tests(Arc::new(jeuvoice_whisper::FakeTranscriber(Default::default()))),
             ensure_model: None,
             cache_dir: None,
             sound: false,
