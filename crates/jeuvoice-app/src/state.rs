@@ -81,6 +81,8 @@ pub struct App {
     kaggle_store: Arc<dyn jeuvoice_kaggle::KeyStore>,
     /// What the last token/adapter save did.
     pub files_status: Option<String>,
+    /// What the last Report problem press did.
+    pub report_status: Option<String>,
     /// The graphics card the app can use. `Missing` means CPU mode.
     pub gpu: crate::services::gpu::GpuProbe,
     /// Probe the card in `setup` (off in tests, which have no setup paths).
@@ -97,7 +99,7 @@ impl App {
         crate::i18n::set_lang(crate::i18n::Lang::from_code(&settings.ui_language));
         let token_store = deps.token_store.clone();
         let adapter = settings.local_adapter_dir.as_ref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-        let voice = crate::voice::state::VoiceTab::new(VoiceDeps {
+        let mut voice = crate::voice::state::VoiceTab::new(VoiceDeps {
             transcriber: deps.whisper.clone(),
             presets_dir: jeuvoice_core::preset::default_presets_dir().unwrap_or_else(std::env::temp_dir),
             projects_dir: projects_root(),
@@ -105,6 +107,9 @@ impl App {
                 .map(|d| d.data_dir().to_path_buf())
                 .unwrap_or_else(std::env::temp_dir),
         });
+        voice.export_format = settings.export.format;
+        voice.export_loudness = settings.export.loudness;
+        voice.export_subtitles = settings.export.subtitles;
         let voices = crate::voices::state::VoicesTab::new(
             jeuvoice_core::preset::default_presets_dir().unwrap_or_else(std::env::temp_dir),
             directories::ProjectDirs::from("com", "Jeu", "JeuVoice")
@@ -139,6 +144,7 @@ impl App {
             profile_key_field: TextEdit::new(""),
             kaggle_store,
             files_status: None,
+            report_status: None,
             gpu: crate::services::gpu::GpuProbe::Unknown,
             probe_gpu,
             gpu_rx: None,
@@ -188,6 +194,53 @@ impl App {
         if self.settings_error.is_none() {
             self.files_status = Some(crate::i18n::tr!("Saved the adapter folder.", "Adaptör klasörü kaydedildi.").into());
         }
+    }
+
+    /// The export format choice, remembered in the settings.
+    pub fn set_export_format(&mut self, format: crate::settings::ExportFormat) {
+        self.voice.export_format = format;
+        self.settings.export.format = format;
+        self.save_settings();
+    }
+
+    /// The loudness choice, remembered in the settings.
+    pub fn set_export_loudness(&mut self, loudness: crate::settings::ExportLoudness) {
+        self.voice.export_loudness = loudness;
+        self.settings.export.loudness = loudness;
+        self.save_settings();
+    }
+
+    /// Write the subtitle sidecar with the audio export, remembered in the settings.
+    pub fn set_export_subtitles(&mut self, on: bool) {
+        self.voice.export_subtitles = on;
+        self.settings.export.subtitles = on;
+        self.save_settings();
+    }
+
+    /// Copy a short report and open the log folder.
+    pub fn report_problem(&mut self) {
+        let text = crate::logging::report_text();
+        let copied = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text));
+        let opened = crate::logging::open_log_folder();
+        self.report_status = Some(match (copied, opened) {
+            (Ok(()), Ok(())) => {
+                crate::i18n::tr!("The report is copied. The log folder is open.", "Rapor kopyalandı. Günlük klasörü açıldı.").to_string()
+            }
+            (Ok(()), Err(e)) => {
+                crate::i18n::trf!(
+                    "The report is copied. The log folder could not open: {e}",
+                    "Rapor kopyalandı. Günlük klasörü açılamadı: {e}"
+                )
+            }
+            (Err(e), Ok(())) => crate::i18n::trf!(
+                "The log folder is open. The report could not be copied: {e}",
+                "Günlük klasörü açıldı. Rapor kopyalanamadı: {e}"
+            ),
+            (Err(e), Err(open)) => crate::i18n::trf!(
+                "The report could not be copied: {e}. The log folder could not open: {open}",
+                "Rapor kopyalanamadı: {e}. Günlük klasörü açılamadı: {open}"
+            ),
+        });
     }
 
     /// Save the profile form as a new Kaggle key profile. The first one becomes active.

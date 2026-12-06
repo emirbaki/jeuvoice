@@ -173,6 +173,12 @@ fn cpu_mode_shows_the_no_gpu_message() {
 }
 
 #[test]
+fn the_settings_page_has_the_report_button() {
+    let rig = Rig::new(true);
+    assert!(rig.on_screen("report-problem"), "Settings offers the Report problem button");
+}
+
+#[test]
 fn the_voice_engine_shows_its_state_with_a_restart_button() {
     let rig = Rig::new(true);
     // The Train tab asks for the engine on each frame, so the state is known at once.

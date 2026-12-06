@@ -68,13 +68,15 @@ pub fn view(s: &App) -> El {
         .child(token_block(s))
         .child(section(tr!("Kaggle profiles", "Kaggle profilleri")))
         .child(profiles_block(s));
+    let support = col().w_full().gap(space::S2).child(support_block(s));
     let left = col()
         .grow(1.0)
         .min_w(0.0)
         .gap(space::S3)
         .child(tile("settings-tile-ui", tr!("Interface language", "Arayüz dili"), ui_language_picker(&s.settings.ui_language)))
         .child(tile("settings-tile-speech", tr!("Speech", "Konuşma"), speech))
-        .child(tile("settings-tile-gpu", tr!("Graphics card", "Ekran kartı"), gpu));
+        .child(tile("settings-tile-gpu", tr!("Graphics card", "Ekran kartı"), gpu))
+        .child(tile("settings-tile-support", tr!("Help", "Yardım"), support));
     let right = col()
         .grow(1.0)
         .min_w(0.0)
@@ -221,6 +223,25 @@ fn model_block(s: &TranscribeTab) -> El {
     }
     if let Some(e) = &s.model_error {
         block = block.child(text(crate::core_text::message(e)).key("model-error").font(type_::LABEL).color(red()).wrap());
+    }
+    block
+}
+
+/// The Report problem button: copy the report and open the log folder.
+fn support_block(s: &App) -> El {
+    let t = crate::style::theme();
+    let mut block =
+        col().gap(space::S2).child(button("report-problem", tr!("Report problem", "Sorun bildir"), true, |s, _| s.report_problem())).child(
+            text(tr!(
+                "Copies the app version, the system, the graphics card and the last 200 log lines. The log folder opens too.",
+                "Uygulama sürümünü, sistemi, ekran kartını ve son 200 günlük satırını kopyalar. Günlük klasörü de açılır."
+            ))
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .wrap(),
+        );
+    if let Some(status) = &s.report_status {
+        block = block.child(text(crate::core_text::message(status)).key("report-status").font(type_::LABEL).color(t.text).wrap());
     }
     block
 }

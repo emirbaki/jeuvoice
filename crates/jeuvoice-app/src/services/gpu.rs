@@ -35,13 +35,19 @@ pub fn no_gpu_engine() -> &'static str {
     )
 }
 
-/// Ask `nvidia-smi` for the card (Windows) or report Apple Silicon (macOS).
-/// A GUI app may start with a PATH that misses the tool, so the well-known
-/// full paths are tried too.
-pub fn probe(runner: &dyn CommandRunner) -> GpuProbe {
+/// The card details for the startup log and the report.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GpuDetails {
+    pub name: String,
+    pub vram_gb: f64,
+    pub driver: String,
+}
+
+/// The first card plus its driver, or `None` when no card answers.
+pub fn probe_details(runner: &dyn CommandRunner) -> Option<GpuDetails> {
     if cfg!(target_os = "macos") {
         let _ = runner;
-        return GpuProbe::AppleSilicon;
+        return Some(GpuDetails { name: "Apple Silicon".into(), vram_gb: 0.0, driver: "Apple".into() });
     }
     let args = vec!["--query-gpu=name,memory.total,driver_version".to_string(), "--format=csv".to_string()];
     for cmd in nvidia_smi_commands() {
@@ -49,11 +55,36 @@ pub fn probe(runner: &dyn CommandRunner) -> GpuProbe {
         if !out.status {
             continue;
         }
-        if let Some((name, vram_gb)) = parse_nvidia_smi(&String::from_utf8_lossy(&out.stdout)) {
-            return GpuProbe::Nvidia { name, vram_gb };
+        if let Some(card) = parse_nvidia_smi_details(&String::from_utf8_lossy(&out.stdout)) {
+            return Some(card);
         }
     }
-    GpuProbe::Missing
+    None
+}
+
+/// The first card in `nvidia-smi --format=csv` output with its driver, or `None`.
+pub fn parse_nvidia_smi_details(stdout: &str) -> Option<GpuDetails> {
+    stdout.lines().find_map(|line| {
+        let mut parts = line.split(',').map(str::trim);
+        let name = parts.next()?;
+        if name.is_empty() || name.eq_ignore_ascii_case("name") {
+            return None;
+        }
+        let mib: f64 = parts.next()?.split_whitespace().next()?.parse().ok()?;
+        let driver = parts.next()?.to_string();
+        Some(GpuDetails { name: name.to_string(), vram_gb: mib / 1024.0, driver })
+    })
+}
+
+/// Ask `nvidia-smi` for the card (Windows) or report Apple Silicon (macOS).
+/// A GUI app may start with a PATH that misses the tool, so the well-known
+/// full paths are tried too.
+pub fn probe(runner: &dyn CommandRunner) -> GpuProbe {
+    match probe_details(runner) {
+        Some(GpuDetails { name, vram_gb, .. }) if !cfg!(target_os = "macos") => GpuProbe::Nvidia { name, vram_gb },
+        Some(_) => GpuProbe::AppleSilicon,
+        None => GpuProbe::Missing,
+    }
 }
 
 /// `nvidia-smi` as the PATH finds it, then the two usual driver folders.
@@ -70,6 +101,7 @@ fn nvidia_smi_commands() -> Vec<&'static str> {
 /// The first card in `nvidia-smi --format=csv` output, or `None`. A driver
 /// sometimes prints a warning line before the header; parse every line and
 /// take the first real data line.
+#[cfg(test)]
 pub fn parse_nvidia_smi(stdout: &str) -> Option<(String, f64)> {
     stdout.lines().find_map(|line| {
         let mut parts = line.split(',').map(str::trim);

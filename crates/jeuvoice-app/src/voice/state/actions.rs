@@ -903,7 +903,7 @@ impl VoiceTab {
 
         // An old take has no part tokens: the engine encodes the whole WAV. The log line says
         // which take took this path.
-        eprintln!("the take {} has no part tokens: the whole WAV is encoded for the word fix", path.display());
+        log::info!("the take {} has no part tokens: the whole WAV is encoded for the word fix", path.display());
         let frames = take_frames(audio.samples.len());
         if frames == 0 {
             return Err(

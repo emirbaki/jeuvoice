@@ -322,7 +322,7 @@ impl LocalEngine {
                 let voice = match make_voice() {
                     Ok(v) => Some(v),
                     Err(e) => {
-                        eprintln!("the Rust voice engine did not start: {e}");
+                        log::error!("the Rust voice engine did not start: {e}");
                         None
                     }
                 };
@@ -531,7 +531,7 @@ fn worker_loop(
                             if warm_up.load(Ordering::SeqCst) {
                                 let started = std::time::Instant::now();
                                 let result = voice.as_mut().ok_or_else(|| "The Rust voice engine did not start.".to_string())?.warm_up();
-                                eprintln!("the voice warms up in {:.1} s", started.elapsed().as_secs_f64());
+                                log::info!("the voice warms up in {:.1} s", started.elapsed().as_secs_f64());
                                 result
                             } else {
                                 Ok(())
@@ -557,7 +557,7 @@ fn worker_loop(
                             s.message = String::new();
                             s.result = Some(serde_json::json!({"model": model, "device": "cuda"}));
                         });
-                        eprintln!("the voice model loads in {:.1} s", started.elapsed().as_secs_f64());
+                        log::info!("the voice model loads in {:.1} s", started.elapsed().as_secs_f64());
                     }
                     Err(e) => {
                         card.release(Family::Voice);
@@ -1093,7 +1093,7 @@ impl LocalVoice for RustVoice {
             && host.key() == key
             && let Ok(voice) = jeuvoice_omnivoice::service::Voice::load_from_host(&dir, host)
         {
-            eprintln!("the voice model loads from host RAM in {:.1} s", started.elapsed().as_secs_f64());
+            log::info!("the voice model loads from host RAM in {:.1} s", started.elapsed().as_secs_f64());
             self.voice = Some(voice);
             return Ok(());
         }
@@ -1106,9 +1106,9 @@ impl LocalVoice for RustVoice {
             jeuvoice_omnivoice::service::Voice::load_cached(&dir, adapter, adapter_scale, cache_on.then_some(cache.as_path()), keep_host)
                 .map_err(|e| e.to_string())?;
         if !keep_host {
-            eprintln!("the host weight copy is skipped: free RAM is under 6 GB");
+            log::warn!("the host weight copy is skipped: free RAM is under 6 GB");
         }
-        eprintln!(
+        log::info!(
             "the voice model loads in {:.1} s{}",
             started.elapsed().as_secs_f64(),
             host.as_ref().map(|h| format!(", {} MB in host RAM", h.bytes() / (1024 * 1024))).unwrap_or_default()

@@ -343,3 +343,13 @@ impl OpusDecoder {
         Ok(self.buffer[start * ch..frames * ch].chunks(ch).map(|f| f.iter().sum::<f32>() / ch as f32 * self.gain).collect())
     }
 }
+
+/// Write mono audio as a 16-bit WAV at its own sample rate.
+pub fn write_wav_16(path: &Path, audio: &Audio) -> std::io::Result<()> {
+    let spec = hound::WavSpec { channels: 1, sample_rate: audio.rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut w = hound::WavWriter::create(path, spec).map_err(std::io::Error::other)?;
+    for s in &audio.samples {
+        w.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).map_err(std::io::Error::other)?;
+    }
+    w.finalize().map_err(std::io::Error::other)
+}

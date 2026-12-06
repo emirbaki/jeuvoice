@@ -1,4 +1,4 @@
-use jeuvoice_core::subtitles::{to_srt, to_txt, to_vtt};
+use jeuvoice_core::subtitles::{script_texts, to_srt, to_srt_scripted, to_txt, to_vtt, to_vtt_scripted};
 use jeuvoice_core::transcript::{Transcript, Word};
 
 fn w(text: &str, start: f64, end: f64) -> Word {
@@ -14,7 +14,8 @@ fn two_sentences() -> Transcript {
 
 #[test]
 fn srt_of_two_sentences() {
-    let expected = "1\n00:00:00,000 --> 00:00:00,600\nMerhaba.\n\n2\n00:00:01,500 --> 00:00:03,000\nBugün oyun konuşuyoruz.\n\n";
+    // The first cue grows to the 0.8 s minimum for reading time.
+    let expected = "1\n00:00:00,000 --> 00:00:00,800\nMerhaba.\n\n2\n00:00:01,500 --> 00:00:03,000\nBugün oyun konuşuyoruz.\n\n";
     assert_eq!(to_srt(&two_sentences()), expected);
 }
 
@@ -85,4 +86,64 @@ x
 fn empty_transcript_gives_empty_srt() {
     assert_eq!(to_srt(&Transcript::default()), "");
     assert_eq!(to_vtt(&Transcript::default()), "WEBVTT\n\n");
+}
+
+#[test]
+fn a_pause_or_a_sentence_end_starts_a_new_cue() {
+    let pause = Transcript { language: "tr".into(), words: vec![w("Bir", 0.0, 0.4), w("iki", 0.4, 0.8), w("üç", 1.5, 1.9)] };
+    assert_eq!(to_txt(&pause), "Bir iki\nüç\n");
+
+    let sentence = Transcript { language: "tr".into(), words: vec![w("Bir.", 0.0, 0.5), w("İki", 0.6, 1.0)] };
+    assert_eq!(to_txt(&sentence), "Bir.\nİki\n");
+}
+
+#[test]
+fn a_cue_is_capped_at_six_seconds() {
+    let words = (0..30).map(|i| w("kelime", i as f64 * 0.4, i as f64 * 0.4 + 0.4)).collect();
+    let srt = to_srt(&Transcript { language: "tr".into(), words });
+    for block in srt.trim_end().split("\n\n") {
+        let lines: Vec<&str> = block.lines().collect();
+        let (a, b) = lines[1].split_once(" --> ").unwrap();
+        assert!(secs(b) - secs(a) <= 6.0, "cue longer than six seconds: {block}");
+    }
+}
+
+#[test]
+fn the_time_format_is_srt_with_comma_and_vtt_with_dot() {
+    let t = Transcript { language: "tr".into(), words: vec![w("Bir", 1.234, 2.0)] };
+    assert!(to_srt(&t).contains("00:00:01,234 --> 00:00:02,000"));
+    assert!(to_vtt(&t).contains("00:00:01.234 --> 00:00:02.000"));
+    assert!(!to_vtt(&t).contains(','));
+}
+
+#[test]
+fn a_short_cue_grows_but_the_last_cue_may_stay_short() {
+    let t = Transcript { language: "tr".into(), words: vec![w("Bir", 0.0, 0.2), w("İki", 1.0, 1.2)] };
+    let srt = to_srt(&t);
+    let first = srt.split("\n\n").next().unwrap();
+    let (a, b) = first.lines().nth(1).unwrap().split_once(" --> ").unwrap();
+    assert!((secs(b) - secs(a) - 0.8).abs() < 0.001, "the first cue is 0.8 s: {first}");
+    let last = srt.trim_end().split("\n\n").last().unwrap();
+    let (a, b) = last.lines().nth(1).unwrap().split_once(" --> ").unwrap();
+    assert!((secs(b) - secs(a) - 0.2).abs() < 0.001, "the last cue keeps its short end: {last}");
+}
+
+#[test]
+fn the_script_spelling_wins_where_the_words_match() {
+    let t = Transcript {
+        language: "tr".into(),
+        words: vec![w("joel", 0.0, 0.4), w("ve", 0.4, 0.6), w("ellie", 0.6, 1.0), w("geldi", 1.0, 1.4)],
+    };
+    let script = "Joel ve Ellie geldi.";
+    assert_eq!(script_texts(script, &t), ["Joel", "ve", "Ellie", "geldi."]);
+    assert!(to_srt_scripted(&t, script).contains("Joel ve Ellie geldi."));
+    assert!(to_vtt_scripted(&t, script).contains("Joel ve Ellie geldi."));
+}
+
+#[test]
+fn a_changed_word_keeps_the_heard_text() {
+    let t = Transcript { language: "tr".into(), words: vec![w("joel", 0.0, 0.4), w("köpek", 0.4, 0.8), w("gördü", 0.8, 1.2)] };
+    let srt = to_srt_scripted(&t, "Joel kedi gördü.");
+    assert!(srt.contains("köpek"), "the heard word stays: {srt}");
+    assert!(!srt.contains("kedi"), "the changed script word does not replace the heard one: {srt}");
 }

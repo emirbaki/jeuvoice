@@ -620,7 +620,7 @@ fn ensure_model(inner: &Arc<Inner>, device: Device, job: &Job) -> ModelOutcome {
                         continue;
                     }
                     // A family that will not let go at all: transcribe on the CPU, as before.
-                    eprintln!("the graphics card is not free, so whisper.cpp runs on the CPU: {e}");
+                    log::warn!("the graphics card is not free, so whisper.cpp runs on the CPU: {e}");
                     return load(inner, Device::Cpu, job);
                 }
             }

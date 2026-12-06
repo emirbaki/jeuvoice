@@ -12,7 +12,7 @@ use jeuvoice_whisper::{FakeTranscriber, TranscribeOptions, Transcriber, WhisperE
 use rune::{Env, FileDialogKind, Runtime};
 
 use crate::services::player::PlayerOwner;
-use crate::settings::MemStore;
+use crate::settings::{ExportFormat, ExportLoudness, MemStore, Settings};
 use crate::state::{App, Deps};
 use crate::view::view;
 use crate::voice::autofix::BurstFlag;
@@ -756,6 +756,7 @@ fn export_wav_matches_the_timeline() {
     rig.tap("voice-generate");
     rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
     let samples = rig.rt.state.voice.timeline.as_ref().unwrap().audio.samples.len();
+    rig.rt.state.voice.export_subtitles = false;
     rig.tap("voice-export-wav");
     assert_eq!(rig.rt.file_dialog().map(|(k, _)| k), Some(FileDialogKind::Save));
     let to = rig.dir().join("out.wav");
@@ -765,6 +766,27 @@ fn export_wav_matches_the_timeline() {
     let mut reader = hound::WavReader::open(&to).unwrap();
     assert_eq!(reader.spec().sample_rate, 24_000);
     assert_eq!(reader.samples::<i16>().count(), samples);
+}
+
+#[test]
+fn the_export_choices_are_saved() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Bir cümle.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+
+    rig.tap("voice-export-options");
+    assert!(rig.on_screen("voice-export-format-mp3"), "the export panel shows its format choices");
+    rig.tap("voice-export-format-mp3");
+    rig.tap("voice-export-loudness-minus14");
+    rig.tap("voice-export-subtitles");
+
+    let export = rig.rt.state.settings.export;
+    assert_eq!(export.format, ExportFormat::Mp3);
+    assert_eq!(export.loudness, ExportLoudness::Minus14);
+    assert!(!export.subtitles, "the switch turned the sidecar off");
+    let saved = Settings::load_from(&rig.dir().join("config").join("settings.json"));
+    assert_eq!(saved.export, export, "the choices survive a reload");
 }
 
 #[test]
