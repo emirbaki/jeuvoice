@@ -38,8 +38,9 @@ Merged by `D:\MLProjelerim\tts_lab\scripts\merge_pron_foreign.py`.
 The 2026-12-06 review approved every row. It edited 27 merged rows and added 100
 converter rows. The file now has 309 rows. `user-review` wins a conflict, then the user
 table, ahenk, seslen, chatterbox. User-review rows are user-authored; they carry no
-third-party license. All reviewed rows apply automatically now. The 10 names in
-`pron_builtin.tsv` still come first.
+third-party license. Only rows whose source is `user-review` apply automatically. A row
+from ahenk, seslen, chatterbox or the converter is a suggestion: the user accepts it in
+the panel. The 10 names in `pron_builtin.tsv` still come first.
 
 The merge tool is `D:\MLProjelerim\tts_lab\scripts\merge_pron_foreign.py`; the review
 apply tool is `D:\MLProjelerim\tts_lab\scripts\apply_pron_review.py`.
@@ -93,6 +94,7 @@ accuracy.
 
 1. the user dictionary (applied automatically),
 2. `pron_builtin.tsv` (user-approved, applied automatically),
-3. `pron_foreign_open.tsv` (reviewed, applied automatically),
+3. `pron_foreign_open.tsv` rows whose source is `user-review` (applied automatically);
+   the other rows are suggestions that wait for the user,
 4. `pron_g2p::suggest` (suggestion, waits for the user),
 5. the old English letter rules (suggestion, waits for the user).

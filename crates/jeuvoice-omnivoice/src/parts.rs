@@ -158,6 +158,9 @@ pub fn plan_parts(script: &str, en_terms: &[String], quote_terms: &[String], res
 /// As [`plan_parts`], and the project's pronunciation dictionary applies to the written
 /// sentence before the clean. The user dictionary, the built-in table and the circumflex
 /// restore then reach the engine through the same path as every other text rule.
+///
+/// The pronunciation layer does not touch a quote term or an English term. The engine reads
+/// those words as they are written, so a dictionary row cannot break the quote.
 pub fn plan_parts_pron(
     script: &str,
     en_terms: &[String],
@@ -168,7 +171,9 @@ pub fn plan_parts_pron(
     let mut parts = Vec::new();
     for (paragraph, group) in split_paragraphs(script) {
         for (language, sentence) in split_by_language(&group, en_terms) {
-            let sentence = jeuvoice_core::pronounce::apply(&sentence, pronounce);
+            let mut protect = term_spans(&sentence, en_terms);
+            protect.extend(term_spans(&sentence, quote_terms));
+            let sentence = jeuvoice_core::pronounce::apply_protected(&sentence, pronounce, &protect);
             let mut text = clean(&sentence, &language, quote_terms);
             for (old, new) in respell {
                 text = apply_respell(&text, old, new, &language);
@@ -177,6 +182,38 @@ pub fn plan_parts_pron(
         }
     }
     parts
+}
+
+/// The byte ranges of `text` that hold one of `terms`, case-insensitive and on word edges.
+fn term_spans(text: &str, terms: &[String]) -> Vec<(usize, usize)> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut spans = Vec::new();
+    for term in terms {
+        let needle: Vec<char> = term.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect();
+        if needle.is_empty() {
+            continue;
+        }
+        let mut i = 0;
+        while i + needle.len() <= chars.len() {
+            let matched = needle
+                .iter()
+                .enumerate()
+                .all(|(k, want)| chars[i + k].1.to_lowercase().eq(std::iter::once(*want)));
+            if matched {
+                let before_ok = i == 0 || !chars[i - 1].1.is_alphanumeric();
+                let after_ok = chars.get(i + needle.len()).is_none_or(|(_, c)| !c.is_alphanumeric());
+                if before_ok && after_ok {
+                    let start = chars[i].0;
+                    let end = chars.get(i + needle.len()).map_or(text.len(), |(at, _)| *at);
+                    spans.push((start, end));
+                    i += needle.len();
+                    continue;
+                }
+            }
+            i += 1;
+        }
+    }
+    spans
 }
 
 /// The seed of one part, as the engine sets it: the base seed counts up per part only when
@@ -261,6 +298,28 @@ mod tests {
         // The pronunciation layer gives Betovın'ın hikâyesi, then the engine's clean
         // lowercases and drops the Turkish apostrophe.
         assert_eq!(parts[0].text, "betovının hikâyesi");
+    }
+
+    #[test]
+    fn a_quote_term_is_not_rewritten_by_the_pronunciation_layer() {
+        // The `mixed` case of tests/parts.rs. The open list holds `Last of Us`; without the
+        // protection the phrase becomes `last of as` and the quote rule finds nothing.
+        let terms = en(&["The Last of Us"]);
+        let parts = plan_parts(
+            "Joel sabah tünele giriyor. The Last of Us'ta bu sahne herkesin aklında kaldı.",
+            &terms,
+            &terms,
+            &[],
+        );
+        assert_eq!(parts[1].text, "\"The Last of Us\"'ta bu sahne herkesin aklında kaldı.");
+
+        // A user dictionary row is protected inside the term too. Outside it, it applies.
+        let terms = en(&["The Last of Us"]);
+        let pronounce = vec![("Us".to_string(), "as".to_string())];
+        let parts = plan_parts_pron("The Last of Us'ta Us harika.", &terms, &terms, &[], &pronounce);
+        assert_eq!(parts[0].text, "\"The Last of Us\"'ta as harika.");
+        let parts = plan_parts_pron("The Last of Us'ta Us harika.", &[], &[], &[], &pronounce);
+        assert_eq!(parts[0].text, "the last of asta as harika.");
     }
 
     #[test]
