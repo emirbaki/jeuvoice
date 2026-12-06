@@ -10,7 +10,7 @@ use crate::settings::{Settings, TokenStore};
 use crate::setup::{SetupDriver, SetupState};
 use crate::train::state::{TrainData, training_root};
 use crate::transcribe::TranscribeTab;
-use crate::voice::state::{VoiceDeps, projects_root};
+use crate::voice::state::{PendingAction, VoiceDeps, projects_root};
 
 pub use crate::services::speech::EnsureModel;
 
@@ -371,8 +371,10 @@ impl App {
         voice.generate(transcribe.engine_mut(), &settings, store, cpu);
     }
 
-    /// Fix every flagged burst word of the open project with the shared engine service.
-    pub(crate) fn autofix_voice(&mut self) {
+    /// Run the one voice action that waited for the engine, as itself.
+    fn resume_voice_pending(&mut self) {
+        let Some(action) = self.voice.pending.take() else { return };
+        self.voice.status = crate::voice::state::VoiceStatus::Ready;
         let small = matches!(
             &self.gpu,
             crate::services::gpu::GpuProbe::Nvidia { vram_gb, .. } if *vram_gb < 8.0
@@ -380,8 +382,27 @@ impl App {
         let cpu = small;
         let store = self.token_store();
         let settings = self.settings.clone();
-        let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
-        voice.auto_fix_bursts(transcribe.engine_mut(), &settings, store, cpu);
+        match action {
+            PendingAction::Generate => self.generate_voice(),
+            PendingAction::Retakes { regions, count, stretch } => {
+                let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+                voice.start_retakes(transcribe.engine_mut(), &settings, store, cpu, regions, count, stretch);
+            }
+            PendingAction::Inpaint { plan, word, count } => {
+                let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+                voice.start_inpaint(transcribe.engine_mut(), &settings, store, cpu, plan, word, count);
+            }
+            PendingAction::Autofix { targets, pick, seeds } => {
+                let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+                voice.start_autofix(transcribe.engine_mut(), &settings, store, cpu, targets, pick, seeds);
+            }
+            PendingAction::AutofixAfterRender => {
+                if settings.voice_auto_fix {
+                    let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+                    voice.auto_fix_bursts(transcribe.engine_mut(), &settings, store, cpu);
+                }
+            }
+        }
     }
 
     /// Save the "Fix bursts after render" switch.
@@ -455,17 +476,6 @@ impl App {
         // The Voice and Voices tabs ask the engine service when they have no engine of their
         // own, so the poll does not hand them one.
         changed |= s.voice.poll();
-        if s.voice.pending_autofix {
-            s.voice.pending_autofix = false;
-            if s.settings.voice_auto_fix
-                && !s.voice.bursts.is_empty()
-                && !s.voice.autofixing
-                && matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_))
-            {
-                s.autofix_voice();
-                changed = true;
-            }
-        }
         // The recent list reads its folder when the tab appears, not every frame.
         changed |= s.voice.sync_recent(s.tab == Tab::Voice);
         if matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {
@@ -485,11 +495,16 @@ impl App {
             changed = true;
         }
         changed |= s.voices.poll(s.transcribe.player_mut());
-        // A Generate pressed while the engine started now continues.
-        if s.voice.pending_generate && matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {
-            s.voice.pending_generate = false;
-            s.generate_voice();
-            changed = true;
+        // An action pressed while the engine started now continues as itself.
+        if s.voice.pending.is_some() {
+            if matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {
+                s.resume_voice_pending();
+                changed = true;
+            } else if matches!(s.voice.pending, Some(PendingAction::AutofixAfterRender)) {
+                // No engine, no run: drop the post-render request.
+                s.voice.pending = None;
+                changed = true;
+            }
         }
         changed |= s.voice.follow_playback(s.transcribe.player_mut(), tx);
         changed

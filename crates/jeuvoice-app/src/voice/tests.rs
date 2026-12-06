@@ -16,7 +16,7 @@ use crate::services::player::PlayerOwner;
 use crate::state::{App, Deps};
 use crate::view::view;
 use crate::voice::autofix::BurstFlag;
-use crate::voice::state::{VoiceStatus, projects_root};
+use crate::voice::state::{PendingAction, VoiceStatus, projects_root};
 
 /// A transcriber that hears one word per quarter second, so spans track audio length.
 struct Spanning;
@@ -751,6 +751,53 @@ fn drag_wave(rig: &mut Rig, a: f64, b: f64) {
     rig.rt.frame(1.0 / 60.0);
     rig.rt.pointer_up(x(b), y);
     rig.rt.frame(1.0 / 60.0);
+}
+
+#[test]
+fn a_second_voice_action_while_busy_does_nothing() {
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(FakeTranscriber(heard("Joel Ellie"))));
+    rig.paste_script("Joel sabah geldi.");
+    // Two direct calls in one frame: the second finds the first job running.
+    rig.rt.update(|s, _| {
+        s.generate_voice();
+        s.generate_voice();
+    });
+    rig.until("the render ends", |s| s.voice.timeline.is_some() && !s.voice.is_busy());
+    assert_eq!(spy.seen.lock().unwrap().len(), 1, "two calls make one render");
+}
+
+#[test]
+fn a_queued_retake_runs_as_a_retake() {
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy.clone(), Arc::new(FakeTranscriber(heard("Joel Ellie"))));
+    rig.paste_script("Joel sabah geldi.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.is_some() && !s.voice.is_busy());
+    let before = spy.seen.lock().unwrap().len();
+
+    // A Retake pressed while the engine started waits as a retake.
+    rig.rt.update(|s, _| {
+        s.voice.pending = Some(PendingAction::Retakes { regions: vec![(0, (0.0, 0.2))], count: 1, stretch: None });
+        s.voice.status = VoiceStatus::StartingEngine;
+    });
+    let health = crate::services::engine_api::Health {
+        ok: true,
+        backend: "fake".into(),
+        device: "none".into(),
+        vram_total_gb: None,
+        model_loaded: true,
+        version: "test".into(),
+    };
+    rig.rt.update(move |s, _| {
+        s.transcribe.engine_mut().set_state_for_tests(crate::services::engine::EngineState::Ready(health))
+    });
+    rig.until("the queued retake ends", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 2) && !s.voice.is_busy()
+    });
+    let seen = spy.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), before + 1, "one render job");
+    assert_eq!(seen.last().unwrap().paragraphs, Some(vec![0]), "the queued action ran as a retake, not a generate");
 }
 
 #[test]

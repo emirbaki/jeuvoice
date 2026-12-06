@@ -189,14 +189,14 @@ fn takes_panel(s: &App) -> El {
                 .center_y()
                 .gap(space::S2)
                 .flex_wrap()
-                .child(button("voice-retake", tr!("Retake region", "Bölgeyi yeniden çek"), !s.voices.is_busy(), |s, _| {
+                .child(button("voice-retake", tr!("Retake region", "Bölgeyi yeniden çek"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
                     let store = s.token_store();
                     let settings = s.settings.clone();
                     let cpu = false;
                     let (engine, voice) = (&mut s.transcribe, &mut s.voice);
                     voice.retake(engine.engine_mut(), &settings, store, cpu)
                 }))
-                .child(button("voice-try-more", tr!("+ Try 3 more", "+ 3 tane daha dene"), !s.voices.is_busy(), |s, _| {
+                .child(button("voice-try-more", tr!("+ Try 3 more", "+ 3 tane daha dene"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
                     let store = s.token_store();
                     let settings = s.settings.clone();
                     let cpu = false;
@@ -204,7 +204,7 @@ fn takes_panel(s: &App) -> El {
                     voice.try_more(engine.engine_mut(), &settings, store, cpu)
                 })),
         )
-        .child(button("voice-use-take", tr!("Use this take", "Bu çekimi kullan"), true, |s, _| {
+        .child(button("voice-use-take", tr!("Use this take", "Bu çekimi kullan"), !s.voice.is_busy(), |s, _| {
             s.voice.use_take()
         }))
         .child(
@@ -334,7 +334,7 @@ fn main_column(s: &App) -> El {
             s.voice.new_project();
             s.transcribe.player_mut().clear(crate::services::player::PlayerOwner::Voice);
         }))
-        .child(crate::style::button_kind("voice-generate", tr!("Generate", "Üret"), crate::style::ButtonKind::Main, (v.project.is_some() || !v.script_field.text.trim().is_empty()) && !s.voices.is_busy(), |s, _| {
+        .child(crate::style::button_kind("voice-generate", tr!("Generate", "Üret"), crate::style::ButtonKind::Main, (v.project.is_some() || !v.script_field.text.trim().is_empty()) && !s.voices.is_busy() && !v.is_busy(), |s, _| {
             s.generate_voice()
         }))
         .child(button("voice-export-wav", tr!("Export WAV", "WAV dışa aktar"), v.timeline.is_some(), |s, tx| s.voice.export_wav(tx)))
@@ -408,28 +408,28 @@ fn fix_panel(s: &App) -> El {
                 .gap(space::S2)
                 .flex_wrap()
                 .child(field)
-                .child(button("voice-retake-word", tr!("Retake word", "Sözcüğü yeniden çek"), !s.voices.is_busy(), |s, _| {
+                .child(button("voice-retake-word", tr!("Retake word", "Sözcüğü yeniden çek"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
                     let store = s.token_store();
                     let settings = s.settings.clone();
                     let cpu = false;
                     let (engine, voice) = (&mut s.transcribe, &mut s.voice);
                     voice.retake_word(engine.engine_mut(), &settings, store, cpu)
                 }))
-                .child(button("voice-fix-stretch", tr!("Fix stretch", "Uzamayı düzelt"), !s.voices.is_busy(), |s, _| {
+                .child(button("voice-fix-stretch", tr!("Fix stretch", "Uzamayı düzelt"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
                     let store = s.token_store();
                     let settings = s.settings.clone();
                     let cpu = false;
                     let (engine, voice) = (&mut s.transcribe, &mut s.voice);
                     voice.fix_stretch(engine.engine_mut(), &settings, store, cpu)
                 }))
-                .child(button("voice-redo-word", tr!("Redo word", "Kelimeyi yeniden üret"), !s.voices.is_busy(), |s, _| {
+                .child(button("voice-redo-word", tr!("Redo word", "Kelimeyi yeniden üret"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
                     let store = s.token_store();
                     let settings = s.settings.clone();
                     let cpu = false;
                     let (engine, voice) = (&mut s.transcribe, &mut s.voice);
                     voice.redo_word(engine.engine_mut(), &settings, store, cpu)
                 }))
-                .child(button("voice-fix-burst", tr!("Fix", "Düzelt"), !s.voices.is_busy(), {
+                .child(button("voice-fix-burst", tr!("Fix", "Düzelt"), !s.voices.is_busy() && !s.voice.is_busy(), {
                     let index = fix.index;
                     move |s, _| {
                         let store = s.token_store();
@@ -807,10 +807,10 @@ fn burst_pick_panel(s: &App, pick: &crate::voice::autofix::BurstPick, n: usize, 
             row()
                 .gap(space::S2)
                 .flex_wrap()
-                .child(button("voice-burst-use", tr!("Use this take", "Bu çekimi kullan"), true, |s, _| {
+                .child(button("voice-burst-use", tr!("Use this take", "Bu çekimi kullan"), !s.voice.is_busy(), |s, _| {
                     s.voice.burst_use()
                 }))
-                .child(button("voice-burst-more", tr!("Try 3 more", "3 tane daha dene"), !s.voices.is_busy(), |s, _| {
+                .child(button("voice-burst-more", tr!("Try 3 more", "3 tane daha dene"), !s.voices.is_busy() && !s.voice.is_busy(), |s, _| {
                     let store = s.token_store();
                     let settings = s.settings.clone();
                     let cpu = false;
@@ -849,7 +849,7 @@ fn status_row(s: &App) -> El {
     if v.timeline.is_some() {
         let n = v.bursts.len();
         let label = trf!("Fix bursts ({n})", "Patlamaları düzelt ({n})");
-        row_el = row_el.child(button("voice-autofix-all", &label, n > 0 && !s.voices.is_busy(), |s, _| {
+        row_el = row_el.child(button("voice-autofix-all", &label, n > 0 && !s.voices.is_busy() && !v.is_busy(), |s, _| {
             let store = s.token_store();
             let settings = s.settings.clone();
             let cpu = false;

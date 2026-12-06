@@ -34,6 +34,14 @@ pub fn test_checkpoint(s: &mut App, ck: &str) {
         s.train.notice = Some(tr!("A checkpoint test runs already.", "Bir kontrol noktası denemesi zaten çalışıyor.").into());
         return;
     }
+    // One voice job at a time: the Voice and Voices tabs use the same engine.
+    if s.voice.is_busy() || s.voices.is_busy() {
+        s.train.notice = Some(tr!(
+            "The voice engine is busy. Wait until the current job ends.",
+            "Ses motoru meşgul. Şu anki iş bitene kadar bekleyin."
+        ).into());
+        return;
+    }
     let Some(run) = s.train.run.clone() else {
         s.train.notice = Some(tr!("Start a run first.", "Önce bir çalıştırma başlatın.").into());
         return;

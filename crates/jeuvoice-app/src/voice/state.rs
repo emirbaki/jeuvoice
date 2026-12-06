@@ -282,6 +282,28 @@ pub struct InpaintPlan {
     pub part_samples: Vec<f32>,
 }
 
+/// One voice action that waited for the engine. It runs later as itself, never as Generate.
+pub enum PendingAction {
+    Generate,
+    Retakes {
+        regions: Vec<(usize, (f64, f64))>,
+        count: usize,
+        stretch: Option<String>,
+    },
+    Inpaint {
+        plan: InpaintPlan,
+        word: String,
+        count: usize,
+    },
+    Autofix {
+        targets: Vec<Target>,
+        pick: bool,
+        seeds: [u64; 3],
+    },
+    /// A render ended with "Fix bursts after render" on.
+    AutofixAfterRender,
+}
+
 /// What the Voice tab runs on.
 pub struct VoiceDeps {
     pub transcriber: Arc<dyn Transcriber>,
@@ -373,8 +395,8 @@ pub struct VoiceTab {
     pub autofix_job: Option<JobId>,
     /// Set by Cancel. The worker stops before the next candidate.
     pub autofix_cancel: Arc<AtomicBool>,
-    /// A render with "Fix bursts after render" on asks for a run after it lands.
-    pub pending_autofix: bool,
+    /// A voice action that waits for the engine. One at a time.
+    pub pending: Option<PendingAction>,
     /// The recent projects on the left of the tab, newest first.
     pub recent: Vec<RecentProject>,
     recent_dirty: bool,
@@ -383,7 +405,6 @@ pub struct VoiceTab {
     waker: Waker,
     events_tx: mpsc::Sender<VoiceEvent>,
     events: mpsc::Receiver<VoiceEvent>,
-    pub(crate) pending_generate: bool,
     para_starts: Vec<(usize, f64)>,
     /// Whether the shared player holds the full timeline (not a single take).
     timeline_in_player: bool,
@@ -449,7 +470,7 @@ impl VoiceTab {
             autofixing: false,
             autofix_job: None,
             autofix_cancel: Arc::new(AtomicBool::new(false)),
-            pending_autofix: false,
+            pending: None,
             recent: Vec::new(),
             recent_dirty: true,
             recent_shown: false,
@@ -457,7 +478,6 @@ impl VoiceTab {
             waker: Arc::new(|| {}),
             events_tx,
             events,
-            pending_generate: false,
             para_starts: Vec::new(),
             timeline_in_player: false,
             was_playing: false,
@@ -561,12 +581,24 @@ impl VoiceTab {
         store: Arc<dyn TokenStore>,
         force_cpu: bool,
     ) {
-        if !VOICE_SUPPORTED {
+        if !VOICE_SUPPORTED || self.is_busy() {
             return;
         }
+        self.start_generate(engine, settings, store, force_cpu);
+    }
+
+    /// The Generate body: queued when the engine is not there yet.
+    fn start_generate(
+        &mut self,
+        engine: &mut EngineService,
+        settings: &Settings,
+        store: Arc<dyn TokenStore>,
+        force_cpu: bool,
+    ) {
+        self.pending = None;
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
             self.status = VoiceStatus::StartingEngine;
-            self.pending_generate = true;
+            self.pending = Some(PendingAction::Generate);
             return;
         };
         let Some(preset) = self.presets.iter().find(|p| p.name == self.preset_name).cloned() else {
@@ -667,6 +699,7 @@ impl VoiceTab {
         self.autofix_stats = None;
         self.bursts.clear();
         self.autofixing = false;
+        self.pending = None;
         self.status = VoiceStatus::Ready;
         self.sync_advanced_fields();
         self.mark_recent_dirty();
@@ -687,6 +720,7 @@ impl VoiceTab {
                 self.history = History::default();
                 self.autofix_changes.clear();
                 self.autofix_stats = None;
+                self.pending = None;
                 self.rebuild_timeline();
                 self.sync_advanced_fields();
                 self.status = VoiceStatus::Ready;
@@ -778,6 +812,9 @@ impl VoiceTab {
 
     /// Retake the dragged region (or the stored one for "try 3 more").
     pub fn retake(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>, force_cpu: bool) {
+        if self.is_busy() {
+            return;
+        }
         if self.timeline.is_none() {
             self.notice = Some(crate::i18n::tr!("Generate first.", "Önce üretin.").into());
             return;
@@ -813,6 +850,9 @@ impl VoiceTab {
 
     /// Three more takes for the last retake region. A stretch session keeps its word and scores.
     pub fn try_more(&mut self, engine: &mut EngineService, settings: &Settings, store: Arc<dyn TokenStore>, force_cpu: bool) {
+        if self.is_busy() {
+            return;
+        }
         if self.retake_regions.is_empty() {
             self.notice = Some(crate::i18n::tr!("Drag a region on the wave first.", "Önce dalga üzerinde bir bölge sürükleyin.").into());
             return;
@@ -822,7 +862,7 @@ impl VoiceTab {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn start_retakes(
+    pub(crate) fn start_retakes(
         &mut self,
         engine: &mut EngineService,
         settings: &Settings,
@@ -832,9 +872,10 @@ impl VoiceTab {
         count: usize,
         stretch: Option<String>,
     ) {
+        self.pending = None;
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
             self.status = VoiceStatus::StartingEngine;
-            self.pending_generate = true;
+            self.pending = Some(PendingAction::Retakes { regions, count, stretch });
             return;
         };
         let Some(project) = self.project.clone() else {
@@ -1053,6 +1094,9 @@ impl VoiceTab {
         store: Arc<dyn TokenStore>,
         force_cpu: bool,
     ) {
+        if self.is_busy() {
+            return;
+        }
         let (Some(fix), Some(project)) = (self.fix_word.take(), self.project.clone()) else { return };
         let Some(word) = self.timeline.as_ref().and_then(|t| t.words.get(fix.index)).cloned() else { return };
         let new_text = fix.field.text.trim().to_string();
@@ -1103,6 +1147,9 @@ impl VoiceTab {
         store: Arc<dyn TokenStore>,
         force_cpu: bool,
     ) {
+        if self.is_busy() {
+            return;
+        }
         let (Some(fix), Some(project)) = (self.fix_word.take(), self.project.clone()) else { return };
         let Some(word) = self.timeline.as_ref().and_then(|t| t.words.get(fix.index)).cloned() else { return };
         // The score compares the script word with what Whisper hears in each take.
@@ -1131,6 +1178,9 @@ impl VoiceTab {
         store: Arc<dyn TokenStore>,
         force_cpu: bool,
     ) {
+        if self.is_busy() {
+            return;
+        }
         let (Some(fix), Some(project)) = (self.fix_word.take(), self.project.clone()) else { return };
         let Some(word) = self.timeline.as_ref().and_then(|t| t.words.get(fix.index)).cloned() else { return };
         let key = script_word_at(&project, fix.index).unwrap_or_else(|| word.text.clone());
@@ -1161,6 +1211,9 @@ impl VoiceTab {
         store: Arc<dyn TokenStore>,
         force_cpu: bool,
     ) {
+        if self.is_busy() {
+            return;
+        }
         let Some(project) = self.project.clone() else {
             self.notice = Some(crate::i18n::tr!("Generate first.", "Önce üretin.").into());
             return;
@@ -1184,6 +1237,9 @@ impl VoiceTab {
         force_cpu: bool,
         index: usize,
     ) {
+        if self.is_busy() {
+            return;
+        }
         let Some(project) = self.project.clone() else { return };
         let Some(target) = Target::for_timeline(&project, index) else {
             self.notice = Some(crate::i18n::tr!("Click a word in the timeline first.", "Önce zaman çizelgesinde bir sözcüğe tıklayın.").into());
@@ -1202,6 +1258,9 @@ impl VoiceTab {
         store: Arc<dyn TokenStore>,
         force_cpu: bool,
     ) {
+        if self.is_busy() {
+            return;
+        }
         let Some(project) = self.project.clone() else { return };
         let targets = Target::for_flags(&project, &self.bursts);
         if targets.is_empty() {
@@ -1288,6 +1347,9 @@ impl VoiceTab {
         store: Arc<dyn TokenStore>,
         force_cpu: bool,
     ) {
+        if self.is_busy() {
+            return;
+        }
         let Some((pick, group)) = self.burst_walk.as_ref().and_then(|w| {
             w.current().map(|p| (p.clone(), w.picks.get(w.step).map(|p| p.candidates.len() / 3).unwrap_or(0)))
         }) else {
@@ -1307,7 +1369,7 @@ impl VoiceTab {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn start_autofix(
+    pub(crate) fn start_autofix(
         &mut self,
         engine: &mut EngineService,
         settings: &Settings,
@@ -1317,11 +1379,10 @@ impl VoiceTab {
         pick: bool,
         seeds: [u64; 3],
     ) {
+        self.pending = None;
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
-            self.notice = Some(crate::i18n::tr!(
-                "The voice engine is not ready. Try again in a moment.",
-                "Ses motoru hazır değil. Birazdan tekrar deneyin."
-            ).into());
+            self.status = VoiceStatus::StartingEngine;
+            self.pending = Some(PendingAction::Autofix { targets, pick, seeds });
             return;
         };
         let Some(project) = self.project.clone() else { return };
@@ -1591,7 +1652,7 @@ impl VoiceTab {
     /// The setup is the retake setup: the encoder goes first, then the model. The engine takes
     /// the take's tokens and renders only the span.
     #[allow(clippy::too_many_arguments)]
-    fn start_inpaint(
+    pub(crate) fn start_inpaint(
         &mut self,
         engine: &mut EngineService,
         settings: &Settings,
@@ -1601,9 +1662,10 @@ impl VoiceTab {
         word: String,
         count: usize,
     ) {
+        self.pending = None;
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
             self.status = VoiceStatus::StartingEngine;
-            self.pending_generate = true;
+            self.pending = Some(PendingAction::Inpaint { plan, word, count });
             return;
         };
         let Some(project) = self.project.clone() else { return };
@@ -1998,9 +2060,12 @@ impl VoiceTab {
         changed
     }
 
-    /// Whether a Voice job runs right now. Transcribe batches leave the GPU alone then.
+    /// Whether a Voice job runs right now, or one waits for the engine.
+    ///
+    /// Every voice action checks this. While it is true, no second job can start.
     pub fn is_busy(&self) -> bool {
-        matches!(self.status, VoiceStatus::StartingEngine | VoiceStatus::Working(_))
+        let waiting = matches!(&self.pending, Some(action) if !matches!(action, PendingAction::AutofixAfterRender));
+        self.autofixing || waiting || matches!(self.status, VoiceStatus::StartingEngine | VoiceStatus::Working(_))
     }
 
     /// Take in what the workers finished.
@@ -2028,7 +2093,7 @@ impl VoiceTab {
                     self.sync_advanced_fields();
                     self.save_project_async();
                     // The settings switch decides in `App::poll` whether the run starts.
-                    self.pending_autofix = true;
+                    self.pending = Some(PendingAction::AutofixAfterRender);
                 }
                 VoiceEvent::TakesDone { takes, stretch, full } => {
                     let mut project = match self.project.clone() {
