@@ -62,6 +62,12 @@ impl VoiceTab {
                     .collect(),
             });
         }
+        // Every Generate records the preset and its render settings, so later retakes and the
+        // autofix read the settings the user just rendered with.
+        if let Some(project) = self.project.as_mut() {
+            project.preset = preset.name.clone();
+            project.render = render_from_preset(&preset);
+        }
         let project = self.project.clone().expect("a project exists now");
         self.autofix_changes.clear();
         self.autofix_stats = None;

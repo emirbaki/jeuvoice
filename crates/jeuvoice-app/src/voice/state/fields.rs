@@ -80,11 +80,12 @@ impl VoiceTab {
                 entry.0 = word;
                 entry.1 = spoken;
             }
-            // A renamed entry must not leave a duplicate behind.
-            let mut first = true;
+            // A renamed entry must not leave a duplicate behind. Keep the edited entry, not
+            // the first one with the same word.
+            let mut at = 0;
             self.pronounce.retain(|(w, _)| {
-                let keep = first || jeuvoice_core::turkish::tr_lower(w) != low;
-                first = false;
+                let keep = at == index || jeuvoice_core::turkish::tr_lower(w) != low;
+                at += 1;
                 keep
             });
             self.pron_word = TextEdit::new("");
@@ -119,10 +120,20 @@ impl VoiceTab {
 
     /// Write the tab's dictionary into the open project and save it.
     fn sync_pron_to_project(&mut self) {
+        if let Some(project) = self.project.as_ref() {
+            // A dictionary edit is undoable: remember the project before the edit.
+            self.history.push(project.clone());
+        }
         if let Some(project) = self.project.as_mut() {
             project.terms.pronounce = self.pronounce.clone();
         }
         self.save_project_async();
+    }
+
+    /// Reload the fields that come from the project after the project itself changed.
+    pub(super) fn refresh_from_project(&mut self) {
+        self.pronounce = self.project.as_ref().map(|p| p.terms.pronounce.clone()).unwrap_or_default();
+        self.sync_advanced_fields();
     }
 
     pub fn undo(&mut self) {
@@ -130,6 +141,7 @@ impl VoiceTab {
         if let Some(prev) = self.history.undo(project) {
             self.project = Some(prev);
             self.rebuild_timeline();
+            self.refresh_from_project();
             self.save_project_async();
             self.state = VoiceState::Ready;
         }
@@ -140,6 +152,7 @@ impl VoiceTab {
         if let Some(next) = self.history.redo(project) {
             self.project = Some(next);
             self.rebuild_timeline();
+            self.refresh_from_project();
             self.save_project_async();
             self.state = VoiceState::Ready;
         }

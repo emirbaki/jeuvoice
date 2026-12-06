@@ -3,8 +3,9 @@
 use super::*;
 
 impl VoiceTab {
-    /// New project with the name field. The script comes from the script field.
-    pub fn new_project(&mut self) {
+    /// New project with the name field. The script comes from the script field, and the terms
+    /// from the Settings profile, like a direct Generate.
+    pub fn new_project(&mut self, terms: &jeuvoice_core::terms::Terms) {
         // A new project needs no typed name: an empty field becomes Untitled, as Generate does.
         let name = nonempty(&self.name_field.text, crate::i18n::tr!("Untitled", "Adsız"));
         let script = self.script_field.text.clone();
@@ -22,7 +23,7 @@ impl VoiceTab {
             name: name.clone(),
             script: script.clone(),
             preset: preset_name,
-            terms: default_terms(),
+            terms: terms.clone(),
             render,
             paragraphs: paragraphs_of(&script)
                 .into_iter()

@@ -965,6 +965,86 @@ fn is_busy_matches_the_state_enum() {
 }
 
 #[test]
+fn undo_after_a_pronunciation_edit_keeps_the_edit_undone_on_retake() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Beethoven'ın hikayesi");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    rig.rt.update(|s, _| s.voice.pron_accept("Beethoven", "Betovın"));
+    rig.rt.frame(1.0 / 60.0);
+    assert_eq!(rig.rt.state.voice.pronounce.len(), 1, "the edit is in the list");
+    rig.tap("voice-undo");
+    assert!(rig.rt.state.voice.pronounce.is_empty(), "undo clears the list");
+    assert!(
+        rig.rt.state.voice.project.as_ref().is_some_and(|p| p.terms.pronounce.is_empty()),
+        "undo clears the project dictionary"
+    );
+    let before = rig.rt.state.voice.project.as_ref().unwrap().paragraphs[0].takes.len();
+    rig.tap("voice-retake");
+    rig.until("the retake lands", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() > before) && !s.voice.is_busy()
+    });
+    assert!(
+        rig.rt.state.voice.project.as_ref().is_some_and(|p| p.terms.pronounce.is_empty()),
+        "the undone edit does not come back on the next retake"
+    );
+    assert!(rig.rt.state.voice.pronounce.is_empty());
+}
+
+#[test]
+fn generate_writes_the_current_preset_and_render_settings() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    let presets = rig.dir().join("presets");
+    let mut preset = test_preset(&presets);
+    preset.name = "Yeni".into();
+    preset.guidance = 3.7;
+    preset.seed = 42;
+    jeuvoice_core::preset::save_preset(&presets, &preset, None).unwrap();
+    rig.rt.update(|s, _| {
+        s.voice.refresh_presets();
+        s.voice.preset_name = "Yeni".into();
+    });
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.is_some());
+    let dir = rig.dir().join("projects").join("Untitled");
+    let saved = jeuvoice_core::project::load(&dir).expect("the project file reads");
+    assert_eq!(saved.preset, "Yeni", "the preset name reaches project.json");
+    assert_eq!(saved.render.guidance, 3.7, "the guidance reaches project.json");
+    assert_eq!(saved.render.base_seed, 42, "the seed reaches project.json");
+}
+
+#[test]
+fn a_renamed_dictionary_entry_keeps_the_edit_not_the_first_duplicate() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.rt.update(|s, _| {
+        s.voice.pronounce = vec![("hala".into(), "birinci".into()), ("Beethoven".into(), "ikinci".into())];
+        s.voice.pron_begin_edit(1);
+        s.voice.pron_word = rune::TextEdit::new("hala");
+        s.voice.pron_save_form();
+    });
+    assert_eq!(
+        rig.rt.state.voice.pronounce,
+        vec![("hala".to_string(), "ikinci".to_string())],
+        "the edited entry survives and the other duplicate goes"
+    );
+}
+
+#[test]
+fn a_new_project_takes_the_terms_from_the_settings() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.rt.update(|s, _| {
+        s.settings.terms.en = vec!["beethoven".into()];
+        s.settings.terms.quote = vec!["the last of us".into()];
+        let terms = s.settings.terms.clone();
+        s.voice.new_project(&terms);
+    });
+    let project = rig.rt.state.voice.project.as_ref().expect("a new project");
+    assert_eq!(project.terms.en, vec!["beethoven".to_string()], "Settings.terms.en reaches New");
+    assert_eq!(project.terms.quote, vec!["the last of us".to_string()], "Settings.terms.quote reaches New");
+}
+
+#[test]
 fn a_broken_project_file_opens_the_backup_and_says_so() {
     let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
     let dir = rig.dir().join("projects").join("Bozuk");
