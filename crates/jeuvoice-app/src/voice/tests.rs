@@ -1751,3 +1751,103 @@ fn the_pick_log_setting_is_on_by_default_and_shows_in_advanced() {
     rig.tap("voice-advanced");
     assert!(rig.on_screen("voice-save-picks"));
 }
+
+// -- the bottom player bar --
+
+/// Give the open timeline a length that the 5 s buttons can move around in.
+fn stretch_timeline(rig: &mut Rig, duration: f64) {
+    rig.rt.update(|s, _| {
+        let t = s.voice.timeline.as_mut().expect("a timeline to stretch");
+        t.duration = duration;
+        t.audio.rate = 16_000;
+        t.audio.samples.resize((duration * 16_000.0) as usize, 0.0);
+        s.voice.view.span = duration;
+    });
+    rig.rt.frame(1.0 / 60.0);
+}
+
+/// A generated project with a 12.8 s timeline: long enough for a 5 s move each way.
+fn rig_with_a_long_timeline() -> Rig {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    stretch_timeline(&mut rig, 12.8);
+    rig
+}
+
+fn playhead(rig: &Rig) -> f64 {
+    rig.rt.state.voice.view.playhead
+}
+
+#[test]
+fn the_player_bar_plays_pauses_and_resumes_where_it_stopped() {
+    let mut rig = rig_with_a_long_timeline();
+    assert_eq!(rig.text("voice-play"), "Play", "a fresh timeline shows Play");
+    assert_eq!(rig.text("voice-time"), "0:00.0 / 0:12.8");
+
+    rig.tap("voice-play");
+    assert_eq!(rig.text("voice-play"), "Pause", "playing shows Pause");
+    // No device in the tests: put the playhead where the sound would have carried it.
+    rig.rt.update(|s, _| s.voice.view.playhead = 3.2);
+    rig.tap("voice-play");
+    assert_eq!(rig.text("voice-play"), "Resume", "paused mid-way shows Resume");
+    assert_eq!(playhead(&rig), 3.2, "pausing keeps the position");
+
+    rig.tap("voice-play");
+    assert_eq!(rig.text("voice-play"), "Pause", "Resume plays again");
+    assert_eq!(playhead(&rig), 3.2, "Resume continues from the paused position, not 0");
+    assert_eq!(rig.text("voice-time"), "0:03.2 / 0:12.8", "the read-out follows the playhead");
+}
+
+#[test]
+fn the_player_bar_moves_five_seconds_and_clamps() {
+    let mut rig = rig_with_a_long_timeline();
+    rig.rt.update(|s, _| s.voice.view.playhead = 6.0);
+
+    rig.tap("voice-player-back");
+    assert!((playhead(&rig) - 1.0).abs() < 1e-9, "back moves the playhead 5 s");
+
+    rig.rt.update(|s, _| s.voice.view.playhead = 2.0);
+    rig.tap("voice-player-back");
+    assert_eq!(playhead(&rig), 0.0, "back clamps at the start");
+    assert_eq!(rig.text("voice-play"), "Play", "at the start the bar shows Play");
+
+    rig.tap("voice-player-forward");
+    assert!((playhead(&rig) - 5.0).abs() < 1e-9, "forward moves the playhead 5 s");
+    assert_eq!(rig.text("voice-play"), "Resume", "a playhead moved mid-way can resume");
+
+    rig.rt.update(|s, _| s.voice.view.playhead = 10.0);
+    rig.tap("voice-player-forward");
+    assert_eq!(playhead(&rig), 12.8, "forward clamps at the end");
+    assert_eq!(rig.text("voice-play"), "Play", "the end stops the sound");
+    assert_eq!(rig.text("voice-time"), "0:12.8 / 0:12.8");
+}
+
+#[test]
+fn a_seek_while_playing_keeps_playing() {
+    let mut rig = rig_with_a_long_timeline();
+    rig.tap("voice-play");
+    rig.rt.update(|s, _| s.voice.view.playhead = 8.0);
+
+    rig.tap("voice-player-back");
+    assert!((playhead(&rig) - 3.0).abs() < 1e-9);
+    assert_eq!(rig.text("voice-play"), "Pause", "the bar keeps playing after a seek");
+
+    rig.tap("voice-player-forward");
+    assert!((playhead(&rig) - 8.0).abs() < 1e-9);
+    assert_eq!(rig.text("voice-play"), "Pause");
+}
+
+#[test]
+fn stop_puts_the_playhead_back_at_the_start() {
+    let mut rig = rig_with_a_long_timeline();
+    rig.tap("voice-play");
+    rig.rt.update(|s, _| s.voice.view.playhead = 4.0);
+
+    rig.tap("voice-player-stop");
+    assert_eq!(playhead(&rig), 0.0, "stop returns to the start");
+    assert_eq!(rig.text("voice-play"), "Play");
+    assert_eq!(rig.text("voice-time"), "0:00.0 / 0:12.8");
+}
+
