@@ -526,6 +526,14 @@ impl VoiceTab {
     }
 
     /// Paragraph for the takes panel: the retake context, else paragraph 0.
+    /// The whole paragraph of the takes panel as one retake region, from 0 to its last word.
+    fn whole_paragraph(&self) -> Option<Vec<(usize, (f64, f64))>> {
+        let para = self.panel_para()?;
+        let p = self.project.as_ref()?.paragraphs.iter().find(|p| p.index == para)?;
+        let end = p.words.last().map(|w| w.end)?;
+        Some(vec![(para, (0.0, end))])
+    }
+
     pub fn panel_para(&self) -> Option<usize> {
         self.active_para
             .or_else(|| self.retake_regions.first().map(|&(p, _)| p))
@@ -830,7 +838,14 @@ impl VoiceTab {
         }
         let Some(region) = self.view.selection else {
             if self.retake_regions.is_empty() {
-                self.notice = Some(crate::i18n::tr!("Drag a region on the wave first.", "Önce dalga üzerinde bir bölge sürükleyin.").into());
+                // No region: retake the whole paragraph of the takes panel.
+                let Some(regions) = self.whole_paragraph() else {
+                    self.notice = Some(crate::i18n::tr!("Drag a region on the wave first.", "Önce dalga üzerinde bir bölge sürükleyin.").into());
+                    return;
+                };
+                self.retake_regions = regions.clone();
+                self.stretch = None;
+                self.start_retakes(engine, settings, store, force_cpu, regions, 3, None);
             } else {
                 self.stretch = None;
                 self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone(), 3, None);
@@ -863,8 +878,12 @@ impl VoiceTab {
             return;
         }
         if self.retake_regions.is_empty() {
-            self.notice = Some(crate::i18n::tr!("Drag a region on the wave first.", "Önce dalga üzerinde bir bölge sürükleyin.").into());
-            return;
+            // A reopened project has takes but no region: use the whole panel paragraph.
+            let Some(regions) = self.whole_paragraph() else {
+                self.notice = Some(crate::i18n::tr!("Drag a region on the wave first.", "Önce dalga üzerinde bir bölge sürükleyin.").into());
+                return;
+            };
+            self.retake_regions = regions;
         }
         let stretch = self.stretch.as_ref().map(|s| s.word.clone());
         self.start_retakes(engine, settings, store, force_cpu, self.retake_regions.clone(), 3, stretch);
@@ -970,7 +989,10 @@ impl VoiceTab {
             return;
         };
         let Some(mut project) = self.project.clone() else { return };
-        if self.full_take == Some(para_idx) {
+        // A take with no region in this session (a reopened project, or a whole-paragraph
+        // retake) replaces the whole paragraph.
+        let has_region = self.retake_regions.iter().any(|&(p, _)| p == para_idx);
+        if self.full_take == Some(para_idx) || !has_region {
             let Some(para_no) = project.paragraphs.iter().position(|p| p.index == para_idx) else { return };
             let Some(pos) = project.paragraphs[para_no].takes.iter().position(|t| t.id == take_id) else {
                 self.notice = Some(crate::i18n::tr!("Pick a take first.", "Önce bir çekim seçin.").into());

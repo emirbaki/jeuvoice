@@ -875,6 +875,31 @@ fn retake_use_take_and_undo() {
     });
 }
 
+/// A reopened project has takes but no region. "Try 3 more" then retakes the whole panel
+/// paragraph, and "Use this take" replaces the whole paragraph.
+#[test]
+fn try_more_and_use_take_work_without_a_region() {
+    let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
+    let mut rig = Rig::with_all(spy, Arc::new(Spanning));
+    rig.paste_script("Birinci paragraf burada bitiyor.");
+    rig.tap("voice-generate");
+    rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
+    // As after a reopen: no selection and no region of this session.
+    rig.rt.state.voice.view.selection = None;
+    rig.rt.state.voice.retake_regions.clear();
+    rig.tap("voice-try-more");
+    rig.until("three takes appear", |s| s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].takes.len() == 4));
+    let notice = rig.rt.state.voice.notice.clone().unwrap_or_default();
+    assert!(!notice.contains("region") && !notice.contains("bölge"), "no 'drag a region' notice: {notice}");
+
+    rig.rt.state.voice.retake_regions.clear();
+    rig.tap("take-3");
+    rig.tap("voice-use-take");
+    rig.until("the take replaces the paragraph", |s| {
+        s.voice.project.as_ref().is_some_and(|p| p.paragraphs[0].base_take == 2 && p.paragraphs[0].splices.is_empty())
+    });
+}
+
 #[test]
 fn fix_word_sends_a_respell() {
     let spy = Arc::new(Spy { inner: FakeEngineApi::new(), seen: Mutex::new(vec![]) });
