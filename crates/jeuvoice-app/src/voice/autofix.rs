@@ -81,6 +81,10 @@ pub struct AutofixStats {
     pub words: usize,
     pub kept: usize,
     pub candidates: usize,
+    /// Candidates decoded in a short window instead of the whole part.
+    pub windowed: usize,
+    /// Candidates that needed the whole part.
+    pub whole: usize,
     /// Seconds for the loop after the model load.
     pub seconds: f64,
 }
@@ -373,6 +377,11 @@ pub fn run(
             cand.candidate16 = samples16;
         }
         stats.candidates += candidates.len();
+        if plan.window.is_some() && !plan.part_samples.is_empty() {
+            stats.windowed += candidates.len();
+        } else {
+            stats.whole += candidates.len();
+        }
         planned.push(Planned { para: target.para, local, word: target.word.clone(), occurrence: target.occurrence, candidates });
     }
 
@@ -1230,10 +1239,12 @@ mod tests {
             let (ok, err, stats) = done.lock().unwrap().clone().expect("the run ends");
             let stats = stats.unwrap_or_default();
             eprintln!(
-                "real autofix: ok {ok}, error {err:?}, {} words, {} kept, {} candidates, {:.1} s, {:.2} s per word",
+                "real autofix: ok {ok}, error {err:?}, {} words, {} kept, {} candidates ({} windowed, {} whole), {:.1} s, {:.2} s per word",
                 stats.words,
                 stats.kept,
                 stats.candidates,
+                stats.windowed,
+                stats.whole,
                 stats.seconds,
                 stats.per_word_mean()
             );

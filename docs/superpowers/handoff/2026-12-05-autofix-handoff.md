@@ -144,10 +144,19 @@ window is 130 frames (span plus 3.5 s on the left and the rest of the take on th
 
 | Per candidate | Before: whole part | After: 130-frame window |
 |---|---|---|
-| Inpaint decode | 7.58 s | 2.79 s |
+| Inpaint decode, first of a shape | 7.58 s | 5.93 s (median of three cold runs: 4.69, 5.93, 6.03) |
+| Inpaint decode, same shape again | about 6.0 s | 2.79 s |
+
+A new decode shape pays the CUDA graph capture, so the first candidate of a word is slower
+than the next one. The old loop paid the same capture for its shape. The window saves the
+steady-state time, and it gives room for three takes instead of two.
 
 The seam RMS ratios are 1.33 and 1.81 against the 3.0 limit. The biggest sample step over the
 whole wave is 0.35. The result WAVs are `target\inpaint-out\whole_s7.wav` and `window_s7.wav`.
+
+The later GPU runs on 2026-12-06 hit "the graphics card needs 121 MB of free memory" because
+another Python render held the card. `JEUVOICE_WINDOW_ONLY=1` runs the window path alone; the
+whole-part number above is from the earlier paired run.
 
 Fix stretch and Redo word use the same decode, so the per-take render time is the window
 number. Their extra time is the Whisper pass per take, as before.
@@ -240,11 +249,11 @@ The MLP itself already scores; a test checks it with a zero-weight hidden layer.
 
 ## Tests
 
-- `scripts\cargo.cmd test -p jeuvoice-core`: 57 tests pass (the new strength rule, the MLP and
-  the block error are the new ones).
+- `scripts\cargo.cmd test -p jeuvoice-core`: 60 unit tests pass (the new strength rule, the MLP
+  and the block error are the new ones).
 - `scripts\cargo.cmd test -p jeuvoice-omnivoice`: 118 unit tests pass. The new inpaint helpers
   have seven tests.
-- `scripts\cargo.cmd test -p jeuvoice-app`: 290 tests pass. The burst picker test now checks the
+- `scripts\cargo.cmd test -p jeuvoice-app`: 291 tests pass. The burst picker test now checks the
   three takes, the pick and the revert.
 - Real model, GPU:
   - `inpaint_gpu::the_windowed_inpaint_splices_without_a_click` passes (seam RMS, tokens, time).
@@ -269,6 +278,9 @@ The MLP itself already scores; a test checks it with a zero-weight hidden layer.
    first Generate does not wait for a cold load.
 8. To hear Fix stretch faster: open a word, click `Fix stretch`, and compare the wait with the
    old whole-paragraph path.
+9. A slow machine can set `JEUVOICE_WEIGHT_CACHE=0` to return to the old load path. The
+   developer switches are `JEUVOICE_WEIGHT_HOST=1` (keep the host copy even under 6 GB free) and
+   `JEUVOICE_WINDOW_ONLY=1` (the window test without the whole-part decode).
 
 The release build is `target\release\jeuvoice-app.exe`.
 

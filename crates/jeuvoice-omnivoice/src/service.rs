@@ -228,7 +228,11 @@ impl Voice {
         // A window that covers the whole part is the old path: one post-process on the whole
         // wave keeps the sound the user already accepted.
         let window = req.window.clone().filter(|w| {
-            w.start < req.known.len && w.end <= req.known.len && (w.start > 0 || w.end < req.known.len)
+            w.start <= req.span.start
+                && w.end >= req.span.end
+                && w.start < req.known.len
+                && w.end <= req.known.len
+                && (w.start > 0 || w.end < req.known.len)
         });
         if let Some(window) = window
             && let Some(part) = req.take_samples

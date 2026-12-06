@@ -312,8 +312,15 @@ fn the_windowed_inpaint_splices_without_a_click() {
     let voice = load_voice();
     // The span 95..108, 3.5 s of left context, and the rest of the take on the right.
     let window = 20..150;
+    // A 4 GB card with a busy desktop can run out of memory on the whole-part decode of this
+    // 165-frame take. `JEUVOICE_WINDOW_ONLY=1` measures the window path alone; the whole-part
+    // time then comes from an earlier run.
+    let window_only = std::env::var("JEUVOICE_WINDOW_ONLY").map(|v| v == "1").unwrap_or(false);
     let mut timings = Vec::new();
     for use_window in [false, true] {
+        if window_only && !use_window {
+            continue;
+        }
         let started = Instant::now();
         let req = InpaintRequest {
             text: &part_text(&take),
@@ -367,12 +374,16 @@ fn the_windowed_inpaint_splices_without_a_click() {
             assert!(worst < 0.9, "a click at a join: the biggest sample step is {worst}");
         }
     }
-    eprintln!(
-        "inpaint per candidate: whole part {:.2} s, window of {} frames {:.2} s",
-        timings[0],
-        window.end - window.start,
-        timings[1]
-    );
+    if window_only {
+        eprintln!("inpaint per candidate: window of {} frames {:.2} s", window.end - window.start, timings[0]);
+    } else {
+        eprintln!(
+            "inpaint per candidate: whole part {:.2} s, window of {} frames {:.2} s",
+            timings[0],
+            window.end - window.start,
+            timings[1]
+        );
+    }
 }
 
 #[test]

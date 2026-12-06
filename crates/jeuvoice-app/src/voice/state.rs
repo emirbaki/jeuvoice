@@ -516,8 +516,11 @@ impl VoiceTab {
             return;
         }
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else { return };
-        let Some(preset) = self.presets.iter().find(|p| p.name == self.preset_name).cloned().or_else(|| self.presets.first().cloned()) else {
-            self.preload_started = true;
+        // The preset list may still be empty at the first poll. Wait for it instead of giving
+        // up on the background load.
+        let Some(preset) =
+            self.presets.iter().find(|p| p.name == self.preset_name).cloned().or_else(|| self.presets.first().cloned())
+        else {
             return;
         };
         self.preload_started = true;

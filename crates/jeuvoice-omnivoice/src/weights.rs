@@ -353,7 +353,10 @@ impl OmniVoiceWeights {
                         eprintln!("the voice weights load from the disk cache in {:.1} s", weights.load_seconds);
                         return Ok((weights, host));
                     }
-                    Err(e) => eprintln!("the voice weight cache is ignored: {e}"),
+                    Err(e) => {
+                        eprintln!("the voice weight cache is ignored and removed: {e}");
+                        let _ = std::fs::remove_file(&path);
+                    }
                 }
             }
         }
