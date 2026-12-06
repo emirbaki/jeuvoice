@@ -84,6 +84,8 @@ pub struct App {
     /// Probe the card in `setup` (off in tests, which have no setup paths).
     probe_gpu: bool,
     gpu_rx: Option<std::sync::mpsc::Receiver<crate::services::gpu::GpuProbe>>,
+    /// The volume to bring back when the mute icon is pressed again.
+    volume_before_mute: u8,
 }
 
 impl App {
@@ -123,6 +125,7 @@ impl App {
         let setup = SetupDriver::new(deps.setup_paths.clone());
         let probe_gpu = deps.setup_paths.is_some();
         let first_tab = if matches!(setup.state(), SetupState::Checking) { Tab::Voice } else { Tab::Transcribe };
+        let volume_before_mute = if settings.volume == 0 { 100 } else { settings.volume };
         let mut app = Self {
             tab: first_tab,
             transcribe: TranscribeTab::new(deps),
@@ -144,8 +147,10 @@ impl App {
             gpu: crate::services::gpu::GpuProbe::Unknown,
             probe_gpu,
             gpu_rx: None,
+            volume_before_mute,
         };
         app.migrate_legacy_kaggle_key();
+        app.apply_volume();
         app
     }
 
@@ -419,6 +424,40 @@ impl App {
             self.settings.burst_save_picks = on;
             self.save_settings();
         }
+    }
+
+    /// The player's volume, 0 to 100 percent.
+    pub(crate) fn volume(&self) -> u8 {
+        self.settings.volume
+    }
+
+    /// Set the player's volume, 0 to 100 percent. The sound changes at once; the settings
+    /// save when the drag ends (`save_volume`), so a drag does not write the file on every step.
+    pub(crate) fn set_volume(&mut self, percent: u8) {
+        let percent = percent.min(100);
+        if percent > 0 {
+            self.volume_before_mute = percent;
+        }
+        self.settings.volume = percent;
+        self.apply_volume();
+    }
+
+    /// Save the volume that `set_volume` changed.
+    pub(crate) fn save_volume(&mut self) {
+        self.save_settings();
+    }
+
+    /// Mute the player, or bring the last volume back with a second press.
+    pub(crate) fn toggle_mute(&mut self) {
+        let restore = if self.settings.volume == 0 { self.volume_before_mute.max(1) } else { 0 };
+        self.set_volume(restore);
+        self.save_settings();
+    }
+
+    /// Give the shared player the gain of the saved volume.
+    fn apply_volume(&mut self) {
+        let gain = crate::playback::gain_of_percent(self.settings.volume);
+        self.transcribe.player_mut().set_gain(gain);
     }
 
     /// `AppSpec::poll`: takes in what the other threads finished.

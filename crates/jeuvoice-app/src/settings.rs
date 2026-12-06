@@ -97,10 +97,17 @@ pub struct Settings {
     /// default.
     #[serde(default = "picks_on")]
     pub burst_save_picks: bool,
+    /// The playback volume, 0 to 100 percent. Saved with the settings.
+    #[serde(default = "full_volume")]
+    pub volume: u8,
 }
 
 fn picks_on() -> bool {
     true
+}
+
+fn full_volume() -> u8 {
+    100
 }
 
 fn default_ui_language() -> String {
@@ -124,6 +131,7 @@ impl Default for Settings {
             ui_language: default_ui_language(),
             voice_auto_fix: false,
             burst_save_picks: true,
+            volume: 100,
         }
     }
 }
@@ -183,6 +191,7 @@ mod tests {
             ui_language: "tr".into(),
             voice_auto_fix: false,
             burst_save_picks: true,
+            volume: 42,
         };
         s.save_to(&path).unwrap();
         assert_eq!(Settings::load_from(&path), s);
@@ -210,6 +219,7 @@ mod tests {
                 ui_language: "en".into(),
                 voice_auto_fix: false,
                 burst_save_picks: true,
+                volume: 100,
             }
         );
     }
@@ -231,6 +241,7 @@ mod tests {
                 ui_language: "en".into(),
                 voice_auto_fix: false,
                 burst_save_picks: true,
+                volume: 100,
             }
         );
     }

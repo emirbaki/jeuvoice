@@ -48,6 +48,15 @@ impl Cursor {
 struct State {
     samples: Arc<Vec<f32>>,
     cursor: Cursor,
+    /// The playback level, 0 to 1. It never touches the loaded samples.
+    gain: f32,
+}
+
+/// The playback level for a volume in percent: a square curve, so the lower half of the
+/// slider still carries audible steps.
+pub fn gain_of_percent(percent: u8) -> f32 {
+    let v = f32::from(percent.min(100)) / 100.0;
+    v * v
 }
 
 /// Lock-free copies of the state for cheap reads on the UI thread.
@@ -87,6 +96,7 @@ impl Playback {
         let state = Arc::new(Mutex::new(State {
             samples: Arc::new(Vec::new()),
             cursor: Cursor::new(0, rate),
+            gain: 1.0,
         }));
         let mirror = Arc::new(Mirror { pos: AtomicU64::new(0), playing: AtomicBool::new(false) });
 
@@ -180,6 +190,12 @@ impl Playback {
     pub fn is_playing(&self) -> bool {
         self.mirror.playing.load(Ordering::SeqCst)
     }
+
+    /// The playback level, 0 to 1. It changes the sound at once, also while it plays.
+    pub fn set_gain(&mut self, gain: f32) {
+        let mut st = self.state.lock().unwrap();
+        st.gain = if gain.is_finite() { gain.clamp(0.0, 1.0) } else { 1.0 };
+    }
 }
 
 /// Take the lock without waiting; write silence if the UI holds it.
@@ -202,8 +218,9 @@ fn fill(state: &mut State, out: &mut [f32], channels: usize) {
     let start = state.cursor.pos as usize;
     let frames = out.len() / channels;
     let n = frames.min(state.samples.len().saturating_sub(start));
+    let gain = state.gain;
     for i in 0..n {
-        out[i * channels..(i + 1) * channels].fill(state.samples[start + i]);
+        out[i * channels..(i + 1) * channels].fill(state.samples[start + i] * gain);
     }
     state.cursor.advance(frames as u64);
 }
@@ -249,7 +266,26 @@ mod tests {
     fn state(samples: Vec<f32>) -> State {
         let mut cursor = Cursor::new(samples.len() as u64, 48_000);
         cursor.playing = true;
-        State { samples: Arc::new(samples), cursor }
+        State { samples: Arc::new(samples), cursor, gain: 1.0 }
+    }
+
+    #[test]
+    fn the_gain_follows_a_square_curve() {
+        assert_eq!(gain_of_percent(100), 1.0);
+        assert_eq!(gain_of_percent(0), 0.0);
+        assert!((gain_of_percent(50) - 0.25).abs() < 1e-6, "half the slider is a quarter of the level");
+        assert!((gain_of_percent(70) - 0.49).abs() < 1e-6);
+        assert_eq!(gain_of_percent(140), 1.0, "above the range clamps");
+    }
+
+    #[test]
+    fn fill_scales_by_the_gain_without_touching_the_samples() {
+        let mut st = state(vec![0.5, -0.4]);
+        st.gain = 0.25;
+        let mut out = [0.0f32; 2];
+        fill(&mut st, &mut out, 1);
+        assert_eq!(out, [0.125, -0.1]);
+        assert_eq!(&*st.samples, &[0.5, -0.4], "the clip itself keeps its levels");
     }
 
     #[test]

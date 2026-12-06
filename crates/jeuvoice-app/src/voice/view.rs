@@ -3,7 +3,7 @@
 use jeuvoice_core::pronounce::{FlagKind, analyze};
 use jeuvoice_core::transcript::STRETCH_WARN;
 use rune::tok::{space, type_};
-use rune::{Color, El, Key, KeyEvent, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
+use rune::{Color, Drag, El, Key, KeyEvent, Phase, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
 
 use crate::i18n::{tr, trf};
 use crate::marks::{counts_text, marks};
@@ -1045,6 +1045,71 @@ fn play_bar(s: &App) -> El {
                 .font(type_::MONO_CAPTION)
                 .color(t.text),
         )
+        .child(mute_button(s))
+        .child(volume_slider(s))
+}
+
+/// The speaker at the right end: a press mutes, and a second press brings the last volume back.
+fn mute_button(s: &App) -> El {
+    let t = crate::style::theme();
+    let muted = s.volume() == 0;
+    let label = if muted { tr!("Unmute", "Sesi aç") } else { tr!("Mute", "Sesi kapat") };
+    el()
+        .key("voice-volume-mute")
+        .role("button")
+        .label(label)
+        .help(label)
+        .focusable(true)
+        .cursor(rune::Cursor::Pointer)
+        .size(28.0, 28.0)
+        .center()
+        .radius(999.0)
+        .hover(crate::style::hover_fill())
+        .on_press(|s: &mut App| s.toggle_mute())
+        .child(rune::icon(if muted { &ICON_VOLUME_OFF } else { &ICON_VOLUME_ON }, 16.0).color(t.text))
+}
+
+/// The volume slider: 0 to 100 percent, drawn as a track, its filled part and a knob.
+fn volume_slider(s: &App) -> El {
+    const W: f32 = 110.0;
+    const H: f32 = 24.0;
+    const KNOB: f32 = 12.0;
+    let t = crate::style::theme();
+    let value = s.volume();
+    let frac = f32::from(value) / 100.0;
+    let filled = (frac * W).max(2.0);
+    let knob = (frac * (W - KNOB)).clamp(0.0, W - KNOB);
+    el()
+        .key("voice-volume")
+        .role("slider")
+        .label(tr!("Volume", "Ses düzeyi"))
+        .a11y_value(format!("{value}%"))
+        .range_value(f64::from(value), 0.0, 100.0)
+        .range_step(1.0)
+        .size(W, H)
+        .cursor(rune::Cursor::Pointer)
+        .on_drag(|s: &mut App, d: &mut Drag, _tx: &mut Tx| {
+            if d.cancelled() {
+                return;
+            }
+            let percent = ((d.x / d.w.max(1.0)).clamp(0.0, 1.0) * 100.0).round() as u8;
+            s.set_volume(percent);
+            if d.phase == Phase::Up {
+                s.save_volume();
+            }
+        })
+        .on_step(|s: &mut App, delta: i32, _tx: &mut Tx| {
+            let next = (i32::from(s.volume()) + delta * 5).clamp(0, 100) as u8;
+            s.set_volume(next);
+            s.save_volume();
+        })
+        .on_step_limit(|s: &mut App, max: bool, _tx: &mut Tx| {
+            s.set_volume(if max { 100 } else { 0 });
+            s.save_volume();
+        })
+        .child(el().absolute(0.0, 10.0).w(W).h(4.0).radius(2.0).fill(t.control_track))
+        .child(el().absolute(0.0, 10.0).w(filled).h(4.0).radius(2.0).fill(crate::style::palette().teal))
+        .child(el().absolute(knob, (H - KNOB) * 0.5).w(KNOB).h(KNOB).radius(KNOB * 0.5).fill(t.text))
 }
 
 /// The one teal button of the bar: Play, Pause or Resume, with its icon first.
@@ -1134,6 +1199,16 @@ static ICON_FORWARD: rune::Icon = rune::Icon {
     name: "voice-player-forward",
     view: 16.0,
     body: r#"<path d="M8.5 3L13.5 8L8.5 13Z" fill="currentColor"/><path d="M2.5 3L7.5 8L2.5 13Z" fill="currentColor"/>"#,
+};
+static ICON_VOLUME_ON: rune::Icon = rune::Icon {
+    name: "voice-volume-on",
+    view: 16.0,
+    body: r#"<path d="M2.5 6H5L8.5 3.2V12.8L5 10H2.5Z" fill="currentColor"/><path d="M10.6 6.1C11.5 6.8 11.9 7.4 11.9 8C11.9 8.6 11.5 9.2 10.6 9.9" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/><path d="M12.4 4.2C13.7 5.3 14.3 6.6 14.3 8C14.3 9.4 13.7 10.7 12.4 11.8" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/>"#,
+};
+static ICON_VOLUME_OFF: rune::Icon = rune::Icon {
+    name: "voice-volume-off",
+    view: 16.0,
+    body: r#"<path d="M2.5 6H5L8.5 3.2V12.8L5 10H2.5Z" fill="currentColor"/><path d="M10.8 6.2L14.2 9.8M14.2 6.2L10.8 9.8" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/>"#,
 };
 
 /// `m:ss.d`
