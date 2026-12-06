@@ -104,13 +104,34 @@ fn recent_projects(root: &Path) -> Vec<RecentProject> {
         .collect()
 }
 
-/// What Generate is doing.
-#[derive(Clone, Debug, PartialEq)]
-pub enum VoiceStatus {
+/// The work one engine render is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobKind {
+    Generate,
+    Retakes,
+    Inpaint,
+}
+
+/// The one state of the Voice tab: what runs, what waits, and what the user sees.
+///
+/// A single value decides whether the tab is busy, so two flags can never disagree. Modes
+/// that outlive a job, such as the stretch session, the burst walk and the full-take flag,
+/// stay as data next to this state.
+#[derive(Debug)]
+pub enum VoiceState {
+    /// Nothing runs and the tab has no result yet.
     Idle,
-    StartingEngine,
-    Working(String),
+    /// Nothing runs and the last action finished.
     Ready,
+    /// An action waits for the engine to reach Ready. It replays as itself, never as Generate.
+    Starting(PendingAction),
+    /// A render runs: Generate, a retake or a word fix. The text is the status line.
+    Rendering { kind: JobKind, progress: String },
+    /// The burst fix runs. Its Cancel button shows, and `autofix_job` is the job in hand.
+    Autofixing { progress: String },
+    /// No job runs and the burst picker shows its words.
+    PickingBurst,
+    /// The last action failed with this plain text.
     Failed(String),
 }
 
@@ -264,6 +285,7 @@ impl BurstWalk {
 /// The take keeps its parts (`take_parts`), so the fix renders one part again from that part's
 /// own tokens. An old take without a part folder falls back to its WAV: `parts` is `None` and
 /// the engine encodes the whole take.
+#[derive(Debug)]
 pub struct InpaintPlan {
     pub para: usize,
     /// The take WAV of the paragraph.
@@ -296,6 +318,7 @@ pub struct InpaintPlan {
 }
 
 /// One voice action that waited for the engine. It runs later as itself, never as Generate.
+#[derive(Debug)]
 pub enum PendingAction {
     Generate,
     Retakes {
@@ -313,8 +336,6 @@ pub enum PendingAction {
         pick: bool,
         seeds: [u64; 3],
     },
-    /// A render ended with "Fix bursts after render" on.
-    AutofixAfterRender,
 }
 
 /// What the Voice tab runs on.
@@ -348,7 +369,8 @@ pub struct VoiceTab {
     pub name_field: TextEdit,
     pub presets: Vec<Preset>,
     pub preset_name: String,
-    pub status: VoiceStatus,
+    /// What the tab does now: the one field that decides busy.
+    pub state: VoiceState,
     /// The times of the last render: the audio length, the render time and the model load.
     pub render_stats: Option<RenderStats>,
     pub notice: Option<String>,
@@ -402,14 +424,13 @@ pub struct VoiceTab {
     pub burst_merge: bool,
     /// Log the picker decisions for training. Read from the setting when a run starts.
     log_picks: bool,
-    /// True while an autofix run works. The Cancel button shows then.
-    pub autofixing: bool,
-    /// The engine job in hand, for Cancel.
+    /// The engine job in hand, for Cancel. It lives beside the state: only `Autofixing` reads it.
     pub autofix_job: Option<JobId>,
     /// Set by Cancel. The worker stops before the next candidate.
     pub autofix_cancel: Arc<AtomicBool>,
-    /// A voice action that waits for the engine. One at a time.
-    pub pending: Option<PendingAction>,
+    /// A render ended with "Fix bursts after render" on. Not a busy flag: the next poll starts
+    /// the run when the setting is on.
+    pub auto_fix_after_render: bool,
     /// The recent projects on the left of the tab, newest first.
     pub recent: Vec<RecentProject>,
     recent_dirty: bool,
@@ -445,7 +466,7 @@ impl VoiceTab {
             name_field: TextEdit::new(crate::i18n::tr!("Untitled", "Adsız")),
             presets,
             preset_name,
-            status: VoiceStatus::Idle,
+            state: VoiceState::Idle,
             render_stats: None,
             notice: None,
             timeline: None,
@@ -484,10 +505,9 @@ impl VoiceTab {
             burst_walk: None,
             burst_merge: false,
             log_picks: true,
-            autofixing: false,
             autofix_job: None,
             autofix_cancel: Arc::new(AtomicBool::new(false)),
-            pending: None,
+            auto_fix_after_render: false,
             recent: Vec::new(),
             recent_dirty: true,
             recent_shown: false,
@@ -622,19 +642,17 @@ impl VoiceTab {
         store: Arc<dyn TokenStore>,
         force_cpu: bool,
     ) {
-        self.pending = None;
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
-            self.status = VoiceStatus::StartingEngine;
-            self.pending = Some(PendingAction::Generate);
+            self.state = VoiceState::Starting(PendingAction::Generate);
             return;
         };
         let Some(preset) = self.presets.iter().find(|p| p.name == self.preset_name).cloned() else {
-            self.status = VoiceStatus::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
+            self.state = VoiceState::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
             return;
         };
         let script = self.script_field.text.clone();
         if script.trim().is_empty() {
-            self.status = VoiceStatus::Failed(crate::i18n::tr!("Paste a script first.", "Önce bir metin yapıştırın.").into());
+            self.state = VoiceState::Failed(crate::i18n::tr!("Paste a script first.", "Önce bir metin yapıştırın.").into());
             return;
         }
         // The adapter may come from Hugging Face: resolve it in the worker, not
@@ -674,7 +692,10 @@ impl VoiceTab {
             let _ = events_tx.send(e);
             wake();
         };
-        self.status = VoiceStatus::Working(crate::i18n::tr!("Starting…", "Başlıyor…").into());
+        self.state = VoiceState::Rendering {
+            kind: JobKind::Generate,
+            progress: crate::i18n::tr!("Starting…", "Başlıyor…").into(),
+        };
         std::thread::spawn(move || {
             run_generate(api, transcriber, preset, store, worker_settings, ref_audio, ref_prompt, project, projects_dir, language, use_gpu, say);
         });
@@ -726,9 +747,7 @@ impl VoiceTab {
         self.autofix_changes.clear();
         self.autofix_stats = None;
         self.bursts.clear();
-        self.autofixing = false;
-        self.pending = None;
-        self.status = VoiceStatus::Ready;
+        self.state = VoiceState::Ready;
         self.sync_advanced_fields();
         self.mark_recent_dirty();
         self.save_project_async();
@@ -748,10 +767,9 @@ impl VoiceTab {
                 self.history = History::default();
                 self.autofix_changes.clear();
                 self.autofix_stats = None;
-                self.pending = None;
                 self.rebuild_timeline();
                 self.sync_advanced_fields();
-                self.status = VoiceStatus::Ready;
+                self.state = VoiceState::Ready;
                 self.notice = restored.then(|| {
                     crate::i18n::tr!(
                         "The project file was damaged. JeuVoice opened the backup.",
@@ -918,10 +936,8 @@ impl VoiceTab {
         count: usize,
         stretch: Option<String>,
     ) {
-        self.pending = None;
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
-            self.status = VoiceStatus::StartingEngine;
-            self.pending = Some(PendingAction::Retakes { regions, count, stretch });
+            self.state = VoiceState::Starting(PendingAction::Retakes { regions, count, stretch });
             return;
         };
         let Some(project) = self.project.clone() else {
@@ -932,7 +948,7 @@ impl VoiceTab {
         let Some(preset) = self.presets.iter().find(|p| p.name == wanted).cloned().or_else(|| {
             self.presets.iter().find(|p| p.name == self.preset_name).cloned()
         }) else {
-            self.status = VoiceStatus::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
+            self.state = VoiceState::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
             return;
         };
         let preset_dir = self.deps.presets_dir.join(&preset.name);
@@ -960,14 +976,15 @@ impl VoiceTab {
             let _ = events_tx.send(e);
             wake();
         };
-        self.status = VoiceStatus::Working(
-            if stretch.is_some() {
+        self.state = VoiceState::Rendering {
+            kind: JobKind::Retakes,
+            progress: if stretch.is_some() {
                 crate::i18n::tr!("Fixing the stretched word…", "Uzama düzeltiliyor…")
             } else {
                 crate::i18n::tr!("Retaking…", "Yeniden çekiliyor…")
             }
             .into(),
-        );
+        };
         self.active_para = regions.first().map(|&(p, _)| p);
         std::thread::spawn(move || {
             run_retakes(api, transcriber, preset, store, worker_settings, ref_audio, ref_prompt, project, projects_dir, regions, language, use_gpu, count, stretch, say);
@@ -1029,7 +1046,7 @@ impl VoiceTab {
             self.project = Some(project);
             self.rebuild_timeline();
             self.save_project_async();
-            self.status = VoiceStatus::Ready;
+            self.state = VoiceState::Ready;
             self.burst_after_use(take_id);
             return;
         }
@@ -1058,7 +1075,7 @@ impl VoiceTab {
         self.project = Some(project);
         self.rebuild_timeline();
         self.save_project_async();
-        self.status = VoiceStatus::Ready;
+        self.state = VoiceState::Ready;
     }
 
     /// After a burst take is used: log the pick, record the change for A/B and move to the next
@@ -1341,7 +1358,7 @@ impl VoiceTab {
         self.active_para = Some(pick.para);
         self.picked_take = pick.best();
         self.full_take = Some(pick.para);
-        self.status = VoiceStatus::Ready;
+        self.state = VoiceState::PickingBurst;
         let (n, word) = (step + 1, pick.word.clone());
         self.notice = Some(crate::i18n::trf!(
             "Burst {n} of {count}: {word}. The takes are scored; listen and pick one.",
@@ -1374,6 +1391,9 @@ impl VoiceTab {
         self.burst_walk = None;
         self.full_take = None;
         self.picked_take = None;
+        if matches!(self.state, VoiceState::PickingBurst) {
+            self.state = VoiceState::Ready;
+        }
         self.refresh_bursts();
     }
 
@@ -1384,6 +1404,7 @@ impl VoiceTab {
             self.burst_walk = None;
             self.full_take = None;
             self.picked_take = None;
+            self.state = VoiceState::Ready;
             self.refresh_bursts();
             self.notice = Some(crate::i18n::tr!("The burst words are done.", "Patlama sözcükleri bitti.").into());
         } else {
@@ -1431,10 +1452,8 @@ impl VoiceTab {
         pick: bool,
         seeds: [u64; 3],
     ) {
-        self.pending = None;
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
-            self.status = VoiceStatus::StartingEngine;
-            self.pending = Some(PendingAction::Autofix { targets, pick, seeds });
+            self.state = VoiceState::Starting(PendingAction::Autofix { targets, pick, seeds });
             return;
         };
         let Some(project) = self.project.clone() else { return };
@@ -1442,7 +1461,7 @@ impl VoiceTab {
         let Some(preset) = self.presets.iter().find(|p| p.name == wanted).cloned().or_else(|| {
             self.presets.iter().find(|p| p.name == self.preset_name).cloned()
         }) else {
-            self.status = VoiceStatus::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
+            self.state = VoiceState::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
             return;
         };
         let preset_dir = self.deps.presets_dir.join(&preset.name);
@@ -1465,19 +1484,18 @@ impl VoiceTab {
         self.autofix_cancel = cancel.clone();
         self.autofix_job = None;
         self.autofix_stats = None;
-        self.autofixing = true;
         self.fix_word = None;
         self.picked_take = None;
         self.full_take = None;
         self.active_para = targets.first().map(|t| t.para);
-        self.status = VoiceStatus::Working(
-            if pick {
+        self.state = VoiceState::Autofixing {
+            progress: if pick {
                 crate::i18n::tr!("Rendering three burst takes…", "Üç patlama çekimi üretiliyor…")
             } else {
                 crate::i18n::tr!("Fixing the bursts…", "Patlamalar düzeltiliyor…")
             }
             .into(),
-        );
+        };
         let (events_tx, wake) = (self.events_tx.clone(), self.waker.clone());
         let say = move |e: AutofixEvent| {
             let event = match e {
@@ -1515,7 +1533,7 @@ impl VoiceTab {
 
     /// Stop the autofix run at the next safe point and the engine job in hand.
     pub fn cancel_autofix(&mut self, engine: &mut EngineService) {
-        if !self.autofixing {
+        if !matches!(self.state, VoiceState::Autofixing { .. }) {
             return;
         }
         self.autofix_cancel.store(true, Ordering::SeqCst);
@@ -1524,7 +1542,9 @@ impl VoiceTab {
         {
             let _ = api.cancel(job);
         }
-        self.status = VoiceStatus::Working(crate::i18n::tr!("Stopping the fix…", "Düzeltme durduruluyor…").into());
+        self.state = VoiceState::Autofixing {
+            progress: crate::i18n::tr!("Stopping the fix…", "Düzeltme durduruluyor…").into(),
+        };
     }
 
     /// Put back the paragraph take from before change `i`.
@@ -1544,7 +1564,7 @@ impl VoiceTab {
         self.autofix_changes.remove(i);
         self.rebuild_timeline();
         self.save_project_async();
-        self.status = VoiceStatus::Ready;
+        self.state = VoiceState::Ready;
         let word = change.word.clone();
         self.notice = Some(crate::i18n::trf!("Put the word {word} back.", "{word} sözcüğü geri kondu."));
     }
@@ -1717,10 +1737,8 @@ impl VoiceTab {
         word: String,
         count: usize,
     ) {
-        self.pending = None;
         let Some(api) = self.engine_api.clone().or_else(|| engine.api()) else {
-            self.status = VoiceStatus::StartingEngine;
-            self.pending = Some(PendingAction::Inpaint { plan, word, count });
+            self.state = VoiceState::Starting(PendingAction::Inpaint { plan, word, count });
             return;
         };
         let Some(project) = self.project.clone() else { return };
@@ -1728,7 +1746,7 @@ impl VoiceTab {
         let Some(preset) = self.presets.iter().find(|p| p.name == wanted).cloned().or_else(|| {
             self.presets.iter().find(|p| p.name == self.preset_name).cloned()
         }) else {
-            self.status = VoiceStatus::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
+            self.state = VoiceState::Failed(crate::i18n::tr!("Choose a preset first.", "Önce bir hazır ayar seçin.").into());
             return;
         };
         let preset_dir = self.deps.presets_dir.join(&preset.name);
@@ -1751,7 +1769,10 @@ impl VoiceTab {
             let _ = events_tx.send(e);
             wake();
         };
-        self.status = VoiceStatus::Working(crate::i18n::tr!("Redoing the word…", "Sözcük yeniden üretiliyor…").into());
+        self.state = VoiceState::Rendering {
+            kind: JobKind::Inpaint,
+            progress: crate::i18n::tr!("Redoing the word…", "Sözcük yeniden üretiliyor…").into(),
+        };
         self.active_para = Some(plan.para);
         // The result replaces the whole part, so the region is the whole take.
         self.retake_regions = vec![(plan.para, plan.region)];
@@ -1906,7 +1927,7 @@ impl VoiceTab {
             self.project = Some(prev);
             self.rebuild_timeline();
             self.save_project_async();
-            self.status = VoiceStatus::Ready;
+            self.state = VoiceState::Ready;
         }
     }
 
@@ -1916,7 +1937,7 @@ impl VoiceTab {
             self.project = Some(next);
             self.rebuild_timeline();
             self.save_project_async();
-            self.status = VoiceStatus::Ready;
+            self.state = VoiceState::Ready;
         }
     }
 
@@ -2212,8 +2233,36 @@ impl VoiceTab {
     ///
     /// Every voice action checks this. While it is true, no second job can start.
     pub fn is_busy(&self) -> bool {
-        let waiting = matches!(&self.pending, Some(action) if !matches!(action, PendingAction::AutofixAfterRender));
-        self.autofixing || waiting || matches!(self.status, VoiceStatus::StartingEngine | VoiceStatus::Working(_))
+        match &self.state {
+            VoiceState::Starting(_) | VoiceState::Rendering { .. } | VoiceState::Autofixing { .. } => true,
+            VoiceState::Idle | VoiceState::Ready | VoiceState::PickingBurst | VoiceState::Failed(_) => false,
+        }
+    }
+
+    /// Whether an action waits for the engine.
+    pub(crate) fn has_starting(&self) -> bool {
+        matches!(self.state, VoiceState::Starting(_))
+    }
+
+    /// Take the action that waited for the engine. The tab becomes Ready; the caller replays
+    /// the action, which sets its own state.
+    pub(crate) fn take_starting(&mut self) -> Option<PendingAction> {
+        if !self.has_starting() {
+            return None;
+        }
+        match std::mem::replace(&mut self.state, VoiceState::Ready) {
+            VoiceState::Starting(action) => Some(action),
+            _ => None,
+        }
+    }
+
+    /// Put a progress text on the running state. A late message from an old run is dropped.
+    fn set_progress(&mut self, message: String) {
+        match &mut self.state {
+            VoiceState::Rendering { progress, .. } => *progress = message,
+            VoiceState::Autofixing { progress } => *progress = message,
+            _ => {}
+        }
     }
 
     /// Take in what the workers finished.
@@ -2230,18 +2279,18 @@ impl VoiceTab {
                     }
                     self.preload = state;
                 }
-                VoiceEvent::Progress(m) => self.status = VoiceStatus::Working(m),
+                VoiceEvent::Progress(m) => self.set_progress(m),
                 VoiceEvent::Done(done) => {
                     let done = *done;
                     let audio_s = done.audio.samples.len() as f64 / f64::from(done.audio.rate.max(1));
                     self.render_stats = Some(RenderStats { audio_s, render_s: done.render_s, load_s: done.load_s });
                     let starts = done.starts.clone();
                     self.set_timeline(done.audio, done.words, done.project, &starts);
-                    self.status = VoiceStatus::Ready;
+                    self.state = VoiceState::Ready;
                     self.sync_advanced_fields();
                     self.save_project_async();
                     // The settings switch decides in `App::poll` whether the run starts.
-                    self.pending = Some(PendingAction::AutofixAfterRender);
+                    self.auto_fix_after_render = true;
                 }
                 VoiceEvent::TakesDone { takes, stretch, full } => {
                     let mut project = match self.project.clone() {
@@ -2257,7 +2306,7 @@ impl VoiceTab {
                     self.sync_para_override_fields();
                     self.project = Some(project);
                     self.save_project_async();
-                    self.status = VoiceStatus::Ready;
+                    self.state = VoiceState::Ready;
                     if full {
                         self.full_take = takes.first().map(|&(p, _)| p);
                     }
@@ -2278,12 +2327,11 @@ impl VoiceTab {
                     }
                 }
                 VoiceEvent::Failed(e) => {
-                    self.status = VoiceStatus::Failed(e);
-                    self.autofixing = false;
+                    self.state = VoiceState::Failed(e);
                     self.autofix_job = None;
                 }
                 VoiceEvent::Stopped => {
-                    self.status = VoiceStatus::Ready;
+                    self.state = VoiceState::Ready;
                     self.notice = Some(
                         crate::i18n::tr!(
                             "The render stopped. The finished parts are kept.",
@@ -2298,7 +2346,7 @@ impl VoiceTab {
                     self.mark_recent_dirty();
                 }
                 VoiceEvent::Job(job) => {
-                    if self.autofixing {
+                    if matches!(self.state, VoiceState::Autofixing { .. }) {
                         self.autofix_job = Some(job);
                     }
                 }
@@ -2310,10 +2358,9 @@ impl VoiceTab {
                     let words = stats.words;
                     let seconds = stats.seconds;
                     self.autofix_stats = Some(stats);
-                    self.autofixing = false;
                     self.autofix_job = None;
                     self.autofix_cancel = Arc::new(AtomicBool::new(false));
-                    self.status = VoiceStatus::Ready;
+                    self.state = VoiceState::Ready;
                     if !picks.is_empty() {
                         // The picker: show the first word, the extra takes add to its scores.
                         if self.burst_merge

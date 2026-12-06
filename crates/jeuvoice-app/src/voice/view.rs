@@ -9,7 +9,7 @@ use crate::i18n::{tr, trf};
 use crate::marks::{counts_text, marks};
 use crate::state::App;
 use crate::transcribe_tab::{button, red, section};
-use crate::voice::state::{VOICE_SUPPORTED, VoiceStatus, VoiceTimeline};
+use crate::voice::state::{VOICE_SUPPORTED, VoiceState, VoiceTimeline};
 use crate::waveform::waveform;
 
 const LEFT_W: f32 = 200.0;
@@ -849,7 +849,7 @@ fn burst_pick_panel(s: &App, pick: &crate::voice::autofix::BurstPick, n: usize, 
 /// The status line, with the burst fix button and Cancel in the same row.
 fn status_row(s: &App) -> El {
     let v = &s.voice;
-    let status = text(status_text(&v.status)).key("voice-status").font(type_::BODY).color(status_color(&v.status)).wrap().grow(1.0).min_w(0.0);
+    let status = text(status_text(&v.state)).key("voice-status").font(type_::BODY).color(status_color(&v.state)).wrap().grow(1.0).min_w(0.0);
     let mut row_el = row().w_full().center_y().gap(space::S2).flex_wrap().child(status);
     match &v.preload {
         crate::voice::state::Preload::Running => {
@@ -881,7 +881,7 @@ fn status_row(s: &App) -> El {
             voice.fix_all_bursts(engine.engine_mut(), &settings, store, cpu)
         }));
     }
-    if v.autofixing {
+    if matches!(v.state, VoiceState::Autofixing { .. }) {
         row_el = row_el.child(button("voice-autofix-cancel", tr!("Cancel", "İptal"), true, |s, _| {
             let engine = &mut s.transcribe;
             s.voice.cancel_autofix(engine.engine_mut());
@@ -989,20 +989,21 @@ fn picks_switch(on: bool) -> El {
         )
 }
 
-fn status_text(status: &VoiceStatus) -> String {
-    match status {
-        VoiceStatus::Idle => tr!("Pick a preset, paste a script and press Generate.", "Bir hazır ayar seçin, metni yapıştırın ve Üret'e basın.").into(),
-        VoiceStatus::StartingEngine => tr!("Starting the voice engine… This takes about a minute the first time.", "Ses motoru başlıyor… İlk seferde yaklaşık bir dakika sürer.").into(),
-        VoiceStatus::Working(m) => m.clone(),
-        VoiceStatus::Ready => tr!("Done.", "Bitti.").into(),
-        VoiceStatus::Failed(e) => crate::core_text::message(e),
+fn status_text(state: &VoiceState) -> String {
+    match state {
+        VoiceState::Idle => tr!("Pick a preset, paste a script and press Generate.", "Bir hazır ayar seçin, metni yapıştırın ve Üret'e basın.").into(),
+        VoiceState::Starting(_) => tr!("Starting the voice engine… This takes about a minute the first time.", "Ses motoru başlıyor… İlk seferde yaklaşık bir dakika sürer.").into(),
+        VoiceState::Rendering { progress, .. } => progress.clone(),
+        VoiceState::Autofixing { progress } => progress.clone(),
+        VoiceState::Ready | VoiceState::PickingBurst => tr!("Done.", "Bitti.").into(),
+        VoiceState::Failed(e) => crate::core_text::message(e),
     }
 }
 
-fn status_color(status: &VoiceStatus) -> Color {
-    match status {
-        VoiceStatus::Failed(_) => red(),
-        VoiceStatus::Ready => green(),
+fn status_color(state: &VoiceState) -> Color {
+    match state {
+        VoiceState::Failed(_) => red(),
+        VoiceState::Ready | VoiceState::PickingBurst => green(),
         _ => crate::style::theme().text,
     }
 }

@@ -377,36 +377,43 @@ impl App {
         voice.generate(transcribe.engine_mut(), &settings, store, cpu);
     }
 
-    /// Run the one voice action that waited for the engine, as itself.
+    /// Run the one voice action that waited for the engine, or the post-render burst fix.
     fn resume_voice_pending(&mut self) {
-        let Some(action) = self.voice.pending.take() else { return };
-        self.voice.status = crate::voice::state::VoiceStatus::Ready;
-        let small = matches!(
-            &self.gpu,
-            crate::services::gpu::GpuProbe::Nvidia { vram_gb, .. } if *vram_gb < 8.0
-        );
-        let cpu = small;
-        let store = self.token_store();
-        let settings = self.settings.clone();
-        match action {
-            PendingAction::Generate => self.generate_voice(),
-            PendingAction::Retakes { regions, count, stretch } => {
-                let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
-                voice.start_retakes(transcribe.engine_mut(), &settings, store, cpu, regions, count, stretch);
-            }
-            PendingAction::Inpaint { plan, word, count } => {
-                let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
-                voice.start_inpaint(transcribe.engine_mut(), &settings, store, cpu, plan, word, count);
-            }
-            PendingAction::Autofix { targets, pick, seeds } => {
-                let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
-                voice.start_autofix(transcribe.engine_mut(), &settings, store, cpu, targets, pick, seeds);
-            }
-            PendingAction::AutofixAfterRender => {
-                if settings.voice_auto_fix {
+        if let Some(action) = self.voice.take_starting() {
+            let small = matches!(
+                &self.gpu,
+                crate::services::gpu::GpuProbe::Nvidia { vram_gb, .. } if *vram_gb < 8.0
+            );
+            let cpu = small;
+            let store = self.token_store();
+            let settings = self.settings.clone();
+            match action {
+                PendingAction::Generate => self.generate_voice(),
+                PendingAction::Retakes { regions, count, stretch } => {
                     let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
-                    voice.auto_fix_bursts(transcribe.engine_mut(), &settings, store, cpu);
+                    voice.start_retakes(transcribe.engine_mut(), &settings, store, cpu, regions, count, stretch);
                 }
+                PendingAction::Inpaint { plan, word, count } => {
+                    let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+                    voice.start_inpaint(transcribe.engine_mut(), &settings, store, cpu, plan, word, count);
+                }
+                PendingAction::Autofix { targets, pick, seeds } => {
+                    let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+                    voice.start_autofix(transcribe.engine_mut(), &settings, store, cpu, targets, pick, seeds);
+                }
+            }
+            return;
+        }
+        if std::mem::take(&mut self.voice.auto_fix_after_render) {
+            let settings = self.settings.clone();
+            if settings.voice_auto_fix {
+                let small = matches!(
+                    &self.gpu,
+                    crate::services::gpu::GpuProbe::Nvidia { vram_gb, .. } if *vram_gb < 8.0
+                );
+                let store = self.token_store();
+                let (transcribe, voice) = (&mut self.transcribe, &mut self.voice);
+                voice.auto_fix_bursts(transcribe.engine_mut(), &settings, store, small);
             }
         }
     }
@@ -536,13 +543,18 @@ impl App {
         }
         changed |= s.voices.poll(s.transcribe.player_mut());
         // An action pressed while the engine started now continues as itself.
-        if s.voice.pending.is_some() {
+        if s.voice.has_starting() {
             if matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {
                 s.resume_voice_pending();
                 changed = true;
-            } else if matches!(s.voice.pending, Some(PendingAction::AutofixAfterRender)) {
+            }
+        } else if s.voice.auto_fix_after_render {
+            if matches!(s.transcribe.engine_state(), crate::services::engine::EngineState::Ready(_)) {
+                s.resume_voice_pending();
+                changed = true;
+            } else {
                 // No engine, no run: drop the post-render request.
-                s.voice.pending = None;
+                s.voice.auto_fix_after_render = false;
                 changed = true;
             }
         }

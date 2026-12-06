@@ -16,7 +16,7 @@ use crate::services::player::PlayerOwner;
 use crate::state::{App, Deps};
 use crate::view::view;
 use crate::voice::autofix::BurstFlag;
-use crate::voice::state::{PendingAction, VoiceStatus, projects_root};
+use crate::voice::state::{PendingAction, VoiceState, projects_root};
 
 /// A transcriber that hears one word per quarter second, so spans track audio length.
 struct Spanning;
@@ -471,7 +471,7 @@ struct Rig {
             if start.elapsed() >= Duration::from_secs(60) {
                 eprintln!(
                     "TIMEOUT waiting for {what}: status={:?} notice={:?} timeline={} project={} takes={:?} sel={:?} picked={:?} splices={:?}",
-                    self.rt.state.voice.status,
+                    self.rt.state.voice.state,
                     self.rt.state.voice.notice,
                     self.rt.state.voice.timeline.is_some(),
                     self.rt.state.voice.project.is_some(),
@@ -595,7 +595,7 @@ fn a_stopped_render_is_a_message_not_a_failure() {
     rig.paste_script("Bir cümle.");
     rig.tap("voice-generate");
     rig.until("the stop message", |s| s.voice.notice.is_some());
-    assert_eq!(rig.rt.state.voice.status, VoiceStatus::Ready, "a stop is not a failure");
+    assert!(matches!(rig.rt.state.voice.state, VoiceState::Ready), "a stop is not a failure");
     assert_eq!(
         rig.rt.state.voice.notice.as_deref(),
         Some("The render stopped. The finished parts are kept.")
@@ -610,7 +610,7 @@ fn generate_builds_a_timeline_with_words() {
     rig.until("the timeline is ready", |s| s.voice.timeline.as_ref().is_some_and(|t| !t.words.is_empty()));
     let tl = rig.rt.state.voice.timeline.as_ref().unwrap();
     assert!(tl.audio.samples.len() > 24_000, "two paragraphs of audio");
-    assert_eq!(rig.rt.state.voice.status, VoiceStatus::Ready);
+    assert!(matches!(rig.rt.state.voice.state, VoiceState::Ready));
     // The project exists on disk with takes for both paragraphs.
     let dir = rig.dir().join("projects").join("Untitled");
     assert!(dir.join("project.json").exists());
@@ -794,7 +794,7 @@ fn engine_failure_shows_a_message_and_restart() {
     let mut rig = Rig::with_engine(Arc::new(FailingEngine));
     rig.paste_script("Birinci paragraf burada bitiyor.");
     rig.tap("voice-generate");
-    rig.until("the failure shows", |s| matches!(s.voice.status, VoiceStatus::Failed(_)));
+    rig.until("the failure shows", |s| matches!(s.voice.state, VoiceState::Failed(_)));
     assert!(rig.text("voice-status").contains("stopped"), "plain engine error: {}", rig.text("voice-status"));
     // The project draft survives the failure.
     assert!(rig.rt.state.voice.project.is_some());
@@ -834,7 +834,7 @@ fn snap_voice_to(name: &str, view: fn(&App, &mut rune::Cx<App>) -> rune::El) {
 
     use crate::settings::MemStore;
     use crate::state::{App, Deps};
-    use crate::voice::state::{VoiceStatus, VoiceTimeline};
+    use crate::voice::state::VoiceTimeline;
 
     fn fixture() -> App {
         let tmp = tempfile::tempdir().unwrap();
@@ -874,7 +874,7 @@ fn snap_voice_to(name: &str, view: fn(&App, &mut rune::Cx<App>) -> rune::El) {
             paragraphs: vec![],
         });
         app.voice.timeline = Some(VoiceTimeline { audio, words, language: "tr".into(), peaks, duration: 2.0 });
-        app.voice.status = VoiceStatus::Ready;
+        app.voice.state = VoiceState::Ready;
         app
     }
     let out = format!("{}/../../target/{name}.png", env!("CARGO_MANIFEST_DIR"));
@@ -924,8 +924,7 @@ fn a_queued_retake_runs_as_a_retake() {
 
     // A Retake pressed while the engine started waits as a retake.
     rig.rt.update(|s, _| {
-        s.voice.pending = Some(PendingAction::Retakes { regions: vec![(0, (0.0, 0.2))], count: 1, stretch: None });
-        s.voice.status = VoiceStatus::StartingEngine;
+        s.voice.state = VoiceState::Starting(PendingAction::Retakes { regions: vec![(0, (0.0, 0.2))], count: 1, stretch: None });
     });
     let health = crate::services::engine_api::Health {
         ok: true,
@@ -944,6 +943,25 @@ fn a_queued_retake_runs_as_a_retake() {
     let seen = spy.seen.lock().unwrap().clone();
     assert_eq!(seen.len(), before + 1, "one render job");
     assert_eq!(seen.last().unwrap().paragraphs, Some(vec![0]), "the queued action ran as a retake, not a generate");
+}
+
+#[test]
+fn is_busy_matches_the_state_enum() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Idle);
+    assert!(!rig.rt.state.voice.is_busy(), "Idle is not busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Ready);
+    assert!(!rig.rt.state.voice.is_busy(), "Ready is not busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::PickingBurst);
+    assert!(!rig.rt.state.voice.is_busy(), "the burst picker is not busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Failed("The render failed.".into()));
+    assert!(!rig.rt.state.voice.is_busy(), "a failure is not busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Starting(PendingAction::Generate));
+    assert!(rig.rt.state.voice.is_busy(), "a waiting action is busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Rendering { kind: crate::voice::state::JobKind::Retakes, progress: "Retaking…".into() });
+    assert!(rig.rt.state.voice.is_busy(), "a render is busy");
+    rig.rt.update(|s, _| s.voice.state = VoiceState::Autofixing { progress: "Fixing the bursts…".into() });
+    assert!(rig.rt.state.voice.is_busy(), "the burst fix is busy");
 }
 
 #[test]
@@ -1844,7 +1862,7 @@ fn fix_all_bursts_marks_the_word_fixes_it_and_reverts_it() {
     assert_eq!(rig.text("voice-autofix-all"), "Fix bursts (1)");
     assert!(rig.rt.state.voice.burst_marks().iter().any(|&(i, m)| i == 0 && m == crate::waveform::Mark::Burst));
     rig.tap("voice-autofix-all");
-    rig.until("the picker shows the takes", |s| !s.voice.autofixing && s.voice.burst_walk.is_some());
+    rig.until("the picker shows the takes", |s| !s.voice.is_busy() && s.voice.burst_walk.is_some());
     let stats = rig.rt.state.voice.autofix_stats.clone().expect("stats");
     assert_eq!((stats.words, stats.candidates), (1, 3), "{stats:?}");
     let (n, count, pick) = rig.rt.state.voice.burst_heading().expect("a picker word");
