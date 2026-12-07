@@ -194,17 +194,52 @@ fn match_case(written: &str, spoken: &str) -> String {
     out
 }
 
+/// True when every letter of `text` is upper case: an acronym or a company name, `SAP`.
+fn is_all_caps(text: &str) -> bool {
+    let mut letters = text.chars().filter(|c| c.is_alphabetic());
+    match letters.next() {
+        Some(first) => first.is_uppercase() && letters.all(|c| !c.is_lowercase()),
+        None => false,
+    }
+}
+
+/// True when a table key may match `word`.
+///
+/// An ALL-CAPS key that is also a normal Turkish word names an acronym or a company (`SAP`, `AS`),
+/// so it matches an ALL-CAPS token only: `Sap` and `sap` keep the Turkish reading. An ALL-CAPS key
+/// that is not a Turkish word (`IBM`) still matches in any case.
+fn case_ok(key: &str, word: &str) -> bool {
+    !is_all_caps(key) || is_all_caps(word) || !known_turkish(key)
+}
+
+/// The given names that are also a common noun of the circumflex table.
+///
+/// `Erkan` is a name and `erkân` is a noun; the hat belongs to the noun. A capitalized name in
+/// the middle of a sentence keeps its plain form, and the same word at the start of a sentence
+/// still folds, because a sentence can begin with the noun. The list comes from the text sweep:
+/// the capitalized words of the corpus that the table changed.
+pub const GIVEN_NAMES: &[&str] = &["abide", "bela", "erkan", "hadise", "kamil", "nigar"];
+
+/// True when `word` is a given name that keeps its plain form here: capitalized, known, and not
+/// the first word of a sentence.
+fn keeps_plain_name(text: &str, start: usize, word: &str) -> bool {
+    word.chars().next().is_some_and(char::is_uppercase) && GIVEN_NAMES.contains(&tr_lower(word).as_str()) && !sentence_start(text, start)
+}
+
 /// The built-in spoken form of a whole word, case-insensitive.
 fn builtin_word(word: &str) -> Option<String> {
     let low = tr_lower(word);
-    builtin().iter().find(|(written, _)| tr_lower(written) == low).map(|(_, spoken)| spoken.clone())
+    builtin().iter().find(|(written, _)| tr_lower(written) == low && case_ok(written, word)).map(|(_, spoken)| spoken.clone())
 }
 
 /// A table lookup that accepts both Turkish lower case and plain Unicode lower case.
 fn table_word(word: &str, table: &[(String, String)]) -> Option<String> {
     let low = tr_lower(word);
     let plain = word.to_lowercase();
-    table.iter().find(|(written, _)| tr_lower(written) == low || written.to_lowercase() == plain).map(|(_, spoken)| spoken.clone())
+    table
+        .iter()
+        .find(|(written, _)| (tr_lower(written) == low || written.to_lowercase() == plain) && case_ok(written, word))
+        .map(|(_, spoken)| spoken.clone())
 }
 
 /// The open-list spoken form of a word, if it is there. A suggestion, not an approval.
@@ -345,7 +380,9 @@ fn table_phrase(text: &str, tokens: &[Tok], i: usize, table: &[(String, String)]
         }
         let written = span.iter().map(|t| split_suffix(&t.text).0).collect::<Vec<_>>().join(" ");
         let low = tr_lower(&written);
-        if let Some((_, spoken)) = table.iter().find(|(key, _)| tr_lower(key) == low || key.to_lowercase() == written.to_lowercase()) {
+        if let Some((_, spoken)) =
+            table.iter().find(|(key, _)| (tr_lower(key) == low || key.to_lowercase() == written.to_lowercase()) && case_ok(key, &written))
+        {
             return Some((spoken.clone(), len));
         }
     }
@@ -413,14 +450,14 @@ fn split_suffix(word: &str) -> (&str, &str) {
     }
 }
 
-/// The user dictionary as a lookup: lowercased written word -> spoken form.
-fn user_map(user: &[(String, String)]) -> Vec<(String, String)> {
-    user.iter().map(|(word, spoken)| (tr_lower(word), spoken.clone())).collect()
+/// The user dictionary as a lookup: the lowercased key, the key as written, and the spoken form.
+fn user_map(user: &[(String, String)]) -> Vec<(String, String, String)> {
+    user.iter().map(|(word, spoken)| (tr_lower(word), word.clone(), spoken.clone())).collect()
 }
 
-fn user_spoken<'a>(map: &'a [(String, String)], word: &str) -> Option<&'a str> {
+fn user_spoken<'a>(map: &'a [(String, String, String)], word: &str) -> Option<&'a str> {
     let low = tr_lower(word);
-    map.iter().find(|(key, _)| *key == low).map(|(_, spoken)| spoken.as_str())
+    map.iter().find(|(key, written, _)| *key == low && case_ok(written, word)).map(|(_, _, spoken)| spoken.as_str())
 }
 
 /// The text the model reads: user dictionary, built-in table, approved open rows, circumflex.
@@ -465,6 +502,9 @@ pub fn apply_protected(text: &str, user: &[(String, String)], protected: &[(usiz
             continue;
         } else if let Some(spoken) = builtin_word(stem).or_else(|| open_approved_word(stem)) {
             Some((spoken, 1usize))
+        } else if keeps_plain_name(text, tok.start, stem) {
+            // A given name in the middle of a sentence keeps its plain form: "Dün Erkan geldi."
+            None
         } else {
             circumflex_form(stem).map(|hat| (hat, 1usize))
         };
@@ -619,6 +659,45 @@ mod tests {
 
     fn user(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    }
+
+    #[test]
+    fn a_given_name_keeps_its_plain_form_mid_sentence() {
+        // The user's rule: a known name that is also a common noun of the table keeps the plain
+        // form when it is not the first word, and the sentence start still folds.
+        assert_eq!(apply("Dün Erkan geldi.", &[]), "Dün Erkan geldi.");
+        assert_eq!(apply("Dün Kamil Bey geldi.", &[]), "Dün Kamil Bey geldi.");
+        assert_eq!(apply("Dün Erkan'ın evi.", &[]), "Dün Erkan'ın evi.");
+        assert_eq!(apply("Erkan geldi.", &[]), "Erkân geldi.", "the sentence start keeps the table rule");
+        assert_eq!(apply("Dün Hadise ve Bela geldi.", &[]), "Dün Hadise ve Bela geldi.");
+        // A common noun still folds, in any position.
+        assert_eq!(apply("Dün bela geldi.", &[]), "Dün belâ geldi.");
+    }
+
+    #[test]
+    fn the_hat_comes_off_hatta_and_stays_on_bela() {
+        // The user's decision: "hatta" has a short final a, so its table row is gone.
+        assert_eq!(apply("hatta", &[]), "hatta");
+        assert_eq!(apply("Hatta dün geldi.", &[]), "Hatta dün geldi.");
+        assert_eq!(apply("bela", &[]), "belâ");
+        assert_eq!(apply("Bela", &[]), "Belâ");
+    }
+
+    #[test]
+    fn an_all_caps_row_matches_only_an_all_caps_word() {
+        // "SAP" is the company; "Sap" and "sap" are the Turkish word for a stem.
+        let rows = user(&[("SAP", "es ey pi")]);
+        assert_eq!(apply("Sap", &rows), "Sap");
+        assert_eq!(apply("sap", &rows), "sap");
+        assert_eq!(apply("SAP", &rows), "Es ey pi");
+        // The approved open row for the company leaves the Turkish word alone.
+        assert_eq!(apply("Sap'ın dalları", &[]), "Sap'ın dalları");
+        assert_eq!(apply("SAP'ın", &[]), "Es ey pi'ın");
+        // An acronym key that is not a Turkish word keeps matching in any case: "ibm" is the
+        // company, not a word.
+        assert_eq!(apply("ibm", &[]), "aybiem");
+        // A mixed-case name still matches in any case.
+        assert_eq!(apply("beethoven", &user(&[("Beethoven", "Betovın")])), "Betovın");
     }
 
     #[test]

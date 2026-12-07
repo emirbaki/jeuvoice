@@ -1466,7 +1466,10 @@ fn lower_caps_headlines(text: &str) -> String {
         let letters: Vec<char> = words.iter().flat_map(|w| w.chars()).collect();
         let caps_words: Vec<&String> = words.iter().filter(|w| is_all_caps(w)).collect();
         let caps = letters.iter().filter(|c| c.is_uppercase()).count();
-        if letters.len() >= 12 && caps as f64 / letters.len() as f64 > 0.8 && caps_words.len() >= 3 {
+        // A whole line or sentence in capitals reads as words: "AF VE AS" is "af ve as", not the
+        // acronyms. A mixed line keeps its acronyms ("NASA ve AB"). A known table acronym stays
+        // one even in a heading, because it has no word reading.
+        if letters.len() >= 2 && caps == letters.len() && caps_words.len() >= 2 {
             out.push(
                 caps_word_re()
                     .replace_all(sentence, |caps: &Captures<'_>| {
@@ -1598,4 +1601,20 @@ fn group_opt<'a>(caps: &'a Captures<'a>, index: usize) -> Option<&'a str> {
 
 fn original(caps: &Captures) -> String {
     caps.get(0).map(|m| m.as_str().to_string()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_caps_line_reads_as_words_and_a_mixed_line_keeps_the_acronyms() {
+        // A heading line: every word is a word, "AF" is not spelled "a fe".
+        assert_eq!(normalize("AF VE AS"), "af ve as");
+        assert_eq!(normalize("BUGÜN HAVA ÇOK GÜZEL"), "bugün hava çok güzel");
+        // A mixed line keeps the acronym rule: NASA reads as a word, AB as two letters.
+        assert_eq!(normalize("NASA ve AB"), "nasa ve a be");
+        // A known table acronym stays an acronym in a heading too.
+        assert_eq!(normalize("THY UÇUŞU"), "te ha ye uçuşu");
+    }
 }
