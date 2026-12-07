@@ -94,6 +94,8 @@ pub fn view(recipe: &Recipe) -> El {
         .wrap(),
     );
     let mut list = col().w_full().gap(space::S1);
+    // The recipe sources come from a const asset and never change order, so the index is a
+    // stable key here.
     for (i, src) in recipe.sources.iter().enumerate() {
         let mut card = col().w_full().gap(space::S1).padding(space::S2).radius(10.0).fill(t.card);
         card = card.child(

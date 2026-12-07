@@ -196,7 +196,7 @@ fn changing_the_weight_changes_weighted_minutes() {
     rig.three_clips();
     let before: f32 = rig.rt.state.train.minutes().iter().map(|(_, _, w)| *w).sum();
     assert!(before > 0.0);
-    rig.tap("train-wplus-0");
+    rig.tap("train-wplus-clips");
     let after: f32 = rig.rt.state.train.minutes().iter().map(|(_, _, w)| *w).sum();
     assert_eq!(after, before * 2.0, "×1 to ×2 doubles the weighted minutes");
     assert_eq!(rig.rt.state.train.sources()[0].weight, 2);
@@ -206,7 +206,7 @@ fn changing_the_weight_changes_weighted_minutes() {
 fn excluding_a_clip_in_review_updates_the_counts() {
     let mut rig = Rig::new();
     rig.three_clips();
-    rig.tap("train-review-0");
+    rig.tap("train-review-clips");
     let id = rig.rt.state.train.clips()[0].clip.id.clone();
     rig.tap(&format!("train-excl-{id}"));
     assert_eq!(rig.rt.state.train.excluded_count(), 1);
@@ -219,7 +219,7 @@ fn excluding_a_clip_in_review_updates_the_counts() {
 fn reopening_the_project_restores_everything() {
     let mut rig = Rig::new();
     rig.three_clips();
-    rig.tap("train-wplus-0");
+    rig.tap("train-wplus-clips");
     let dir = rig.tmp.path().join("training");
     // The save worker is asynchronous: wait until the weight is on disk.
     let path = dir.join("train_project.json");
@@ -846,8 +846,8 @@ fn train_like_tr2_fills_sources_settings_and_starts_hf() {
     // The three HF sources download (the fake writes two clips each).
     rig.until("the HF clips have text", |s| s.train.clips().len() == 6 && s.train.clips().iter().all(|c| !c.clip.text.is_empty()));
     // The local sources wait for a folder.
-    assert_eq!(rig.text("train-status-3"), crate::train::recipe_page::local_prompt());
-    assert_eq!(rig.text("train-status-4"), crate::train::recipe_page::local_prompt());
+    assert_eq!(rig.text("train-status-my_voice_a8"), crate::train::recipe_page::local_prompt());
+    assert_eq!(rig.text("train-status-my_voice_a8_clean"), crate::train::recipe_page::local_prompt());
 }
 
 #[test]
@@ -861,13 +861,13 @@ fn picking_a_folder_reads_its_clips() {
     std::fs::create_dir_all(&dir).unwrap();
     wav(&dir, "a.wav");
     wav(&dir, "b.wav");
-    rig.tap("train-pick-3");
+    rig.tap("train-pick-my_voice_a8");
     assert!(rig.rt.file_dialog().is_some(), "a folder dialog opens");
     rig.rt.resolve_file_dialog(Some(dir.clone())).unwrap();
     rig.until("the folder clips have text", |s| {
         s.train.clips_of("my_voice_a8").len() == 2 && s.train.clips_of("my_voice_a8").iter().all(|c| !c.clip.text.is_empty())
     });
-    assert!(rig.text("train-status-3").contains("clips"), "the row counts them: {}", rig.text("train-status-3"));
+    assert!(rig.text("train-status-my_voice_a8").contains("clips"), "the row counts them: {}", rig.text("train-status-my_voice_a8"));
 }
 
 #[test]

@@ -46,6 +46,11 @@ fn file_name(p: &std::path::Path) -> String {
     p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
+/// The stable key of a queue row: its path. A path stays with its file when the queue reorders.
+fn file_key(p: &std::path::Path) -> String {
+    format!("file-{}", p.display())
+}
+
 /// What a file row says about its file.
 fn status(s: &TranscribeTab, state: &ItemState) -> String {
     match state {
@@ -101,8 +106,9 @@ fn files_column(s: &TranscribeTab) -> El {
     for (i, (path, state)) in s.queue.items.iter().enumerate() {
         let on = s.selected == Some(i);
         let failed = matches!(state, ItemState::Failed(_));
+        let key = file_key(path);
         let row = col()
-            .key(format!("file-{i}"))
+            .key(key.clone())
             .w_full()
             .padding(space::S2)
             .gap(2.0)
@@ -114,7 +120,7 @@ fn files_column(s: &TranscribeTab) -> El {
             .child(text(file_name(path)).font(type_::TITLE).color(t.text).truncate())
             .child(
                 text(status(s, state))
-                    .key(format!("status-{i}"))
+                    .key(format!("{key}/status"))
                     .font(type_::LABEL)
                     .color(if failed { red() } else { t.text_secondary })
                     .wrap(),
@@ -197,6 +203,8 @@ fn transcript_panel(tr: &Transcript, view: &crate::waveform::WaveView) -> El {
     let active = crate::waveform::word_at(&spans, view.playhead);
     let end = view.start + view.span;
     let mut words = row().w_full().gap(2.0).flex_wrap();
+    // The words of one transcript keep their order for the life of the view, so the index is
+    // a stable key here.
     for (i, w) in tr.words.iter().enumerate() {
         let in_view = w.end >= view.start && w.start <= end;
         let mut word = el()
@@ -264,7 +272,8 @@ fn word_editor(s: &TranscribeTab) -> El {
             .on_submit(|s: &mut App, _| s.transcribe.save_word()),
     );
     // The selected word sits in the middle with its neighbours around it. A new
-    // selection rebuilds this row under a new key, so it slides into place.
+    // selection rebuilds this row under a new key, so it slides into place. The
+    // words of one transcript keep their order, so the index is a stable key.
     let from = i.saturating_sub(2);
     let to = (i + 3).min(tr.words.len());
     let mut context = row()
@@ -371,25 +380,43 @@ fn script_column(s: &TranscribeTab) -> El {
         let mut list = col().w_full().gap(space::S1);
         let (mut n_missing, mut n_added, mut n_changed) = (0, 0, 0);
         for (k, op) in s.diff.iter().enumerate() {
-            let (kind, word, color, pill_key) = match *op {
+            let (kind, word, color, pill_key, key) = match *op {
                 DiffOp::Same { .. } => continue,
                 DiffOp::Missing { script } => {
                     n_missing += 1;
-                    (tr!("Missing", "Eksik"), sw(script).to_string(), red(), format!("diff-missing-{}", n_missing - 1))
+                    (
+                        tr!("Missing", "Eksik"),
+                        sw(script).to_string(),
+                        red(),
+                        format!("diff-missing-{}", n_missing - 1),
+                        format!("diff-missing-{script}"),
+                    )
                 }
                 DiffOp::Added { heard } => {
                     n_added += 1;
-                    (tr!("Added", "Fazla"), hw(heard).to_string(), green(), format!("diff-added-{}", n_added - 1))
+                    (
+                        tr!("Added", "Fazla"),
+                        hw(heard).to_string(),
+                        green(),
+                        format!("diff-added-{}", n_added - 1),
+                        format!("diff-added-{heard}"),
+                    )
                 }
                 DiffOp::Changed { script, heard } => {
                     n_changed += 1;
-                    (tr!("Changed", "Farklı"), format!("{} → {}", sw(script), hw(heard)), red(), format!("diff-changed-{}", n_changed - 1))
+                    (
+                        tr!("Changed", "Farklı"),
+                        format!("{} → {}", sw(script), hw(heard)),
+                        red(),
+                        format!("diff-changed-{}", n_changed - 1),
+                        format!("diff-changed-{script}-{heard}"),
+                    )
                 }
             };
             let line = format!("{kind}: {word}");
             list = list.child(
                 row()
-                    .key(format!("diff-{k}"))
+                    .key(key)
                     .role("button")
                     .label(line.as_str())
                     .w_full()

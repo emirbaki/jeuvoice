@@ -153,11 +153,12 @@ fn recent_list(s: &App) -> El {
         list = list
             .child(text(tr!("No projects yet.", "Henüz proje yok.")).key("voice-recent-empty").font(type_::LABEL).color(t.text_secondary));
     }
-    for (i, p) in s.voice.recent.iter().enumerate() {
+    for p in &s.voice.recent {
         let dir = p.dir.clone();
         let age = p.age_text();
+        let key = format!("voice-recent-{}", p.name);
         list = list.child(
-            el().key(format!("voice-recent-{i}"))
+            el().key(key.clone())
                 .role("button")
                 .label(p.name.as_str())
                 .w_full()
@@ -170,16 +171,8 @@ fn recent_list(s: &App) -> El {
                 .hover(crate::style::hover_fill())
                 .cursor(rune::Cursor::Pointer)
                 .on_press(move |s: &mut App| s.voice.open_project(&dir))
-                .child(
-                    text(p.name.clone())
-                        .key(format!("voice-recent-name-{i}"))
-                        .font(type_::BODY)
-                        .color(t.text)
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .truncate(),
-                )
-                .child(text(age).key(format!("voice-recent-age-{i}")).font(type_::LABEL).color(t.text_secondary)),
+                .child(text(p.name.clone()).key(format!("{key}/name")).font(type_::BODY).color(t.text).grow(1.0).min_w(0.0).truncate())
+                .child(text(age).key(format!("{key}/age")).font(type_::LABEL).color(t.text_secondary)),
         );
     }
     col()
@@ -698,21 +691,16 @@ fn pronunciation_panel(s: &App) -> El {
         block = block.child(text(tr!("Your dictionary:", "Sözlüğünüz:")).font(type_::LABEL).color(t.text_secondary));
     }
     for (i, (word, spoken)) in v.pronounce.iter().enumerate() {
+        let key = format!("voice-pron-entry-{word}");
         block = block.child(
             row()
+                .key(key.clone())
                 .w_full()
                 .center_y()
                 .gap(space::S1)
-                .child(
-                    text(format!("{word} -> {spoken}"))
-                        .key(format!("voice-pron-entry-{i}"))
-                        .font(type_::LABEL)
-                        .color(t.text)
-                        .grow(1.0)
-                        .wrap(),
-                )
-                .child(button(&format!("voice-pron-entry-edit-{i}"), tr!("Edit", "Düzenle"), true, move |s, _| s.voice.pron_begin_edit(i)))
-                .child(button(&format!("voice-pron-entry-remove-{i}"), tr!("Remove", "Kaldır"), true, move |s, _| s.voice.pron_remove(i))),
+                .child(text(format!("{word} -> {spoken}")).key(format!("{key}/text")).font(type_::LABEL).color(t.text).grow(1.0).wrap())
+                .child(button(&format!("{key}/edit"), tr!("Edit", "Düzenle"), true, move |s, _| s.voice.pron_begin_edit(i)))
+                .child(button(&format!("{key}/remove"), tr!("Remove", "Kaldır"), true, move |s, _| s.voice.pron_remove(i))),
         );
     }
     let word_field = text_input(&v.pron_word, type_::BODY)
@@ -1023,22 +1011,24 @@ fn burst_extra(s: &App) -> El {
         let word = ch.word.clone();
         let (old, new) = (ch.old_p, ch.new_p);
         let scores = trf!("{word} ({old:.2} → {new:.2})", "{word} ({old:.2} → {new:.2})");
+        let key = format!("voice-autofix-change-{}-{}-{}", ch.para, ch.local, ch.after_take);
         block = block.child(
             row()
+                .key(key.clone())
                 .w_full()
                 .center_y()
                 .gap(space::S2)
                 .flex_wrap()
-                .child(text(scores).key(format!("voice-autofix-change-{i}")).font(type_::LABEL).color(t.text))
-                .child(button(&format!("voice-autofix-before-{i}"), tr!("Before", "Önce"), true, move |s, _| {
+                .child(text(scores).key(format!("{key}/text")).font(type_::LABEL).color(t.text))
+                .child(button(&format!("{key}/before"), tr!("Before", "Önce"), true, move |s, _| {
                     let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
                     voice.play_burst_ab(i, true, transcribe.player_mut())
                 }))
-                .child(button(&format!("voice-autofix-after-{i}"), tr!("After", "Sonra"), true, move |s, _| {
+                .child(button(&format!("{key}/after"), tr!("After", "Sonra"), true, move |s, _| {
                     let (transcribe, voice) = (&mut s.transcribe, &mut s.voice);
                     voice.play_burst_ab(i, false, transcribe.player_mut())
                 }))
-                .child(button(&format!("voice-autofix-revert-{i}"), tr!("Revert", "Geri al"), true, move |s, _| s.voice.revert_burst(i))),
+                .child(button(&format!("{key}/revert"), tr!("Revert", "Geri al"), true, move |s, _| s.voice.revert_burst(i))),
         );
     }
     block

@@ -412,12 +412,13 @@ fn tries(s: &App) -> El {
     for (i, t) in s.voices.editor.tries.iter().enumerate() {
         let picked = s.voices.editor.picked == Some(i);
         let seed = t.seed;
+        let key = format!("voices-take-{seed}");
         let state =
             if t.done { trf!("seed {seed}", "seed {seed}") } else { trf!("seed {seed} · rendering…", "seed {seed} · üretiliyor…") };
         let border: Color = if picked { p.accent } else { p.glass_border };
         list = list.child(
             row()
-                .key(format!("voices-take-{i}"))
+                .key(key.clone())
                 .w_full()
                 .center_y()
                 .gap(space::S2)
@@ -428,7 +429,7 @@ fn tries(s: &App) -> El {
                 .border(1.0, border)
                 .cursor(rune::Cursor::Pointer)
                 .on_press(move |s: &mut App| s.voices.editor.picked = Some(i))
-                .child(style::button(&format!("voices-play-{i}"), "▶", t.done && t.file.is_some(), move |s, _| {
+                .child(style::button(&format!("{key}/play"), "▶", t.done && t.file.is_some(), move |s, _| {
                     let (transcribe, voices) = (&mut s.transcribe, &mut s.voices);
                     voices.play_try(i, transcribe.player_mut());
                 }))

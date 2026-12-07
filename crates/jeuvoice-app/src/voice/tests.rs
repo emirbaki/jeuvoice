@@ -516,9 +516,32 @@ fn the_pronunciation_panel_flags_and_accepts_a_word() {
     assert!(rig.on_screen("voice-pron-flag-hikayesi"), "the missing circumflex is flagged");
     rig.tap("voice-pron-accept-beethoven");
     assert_eq!(rig.rt.state.voice.pronounce, vec![("Beethoven".to_string(), "Betovın".to_string())]);
-    assert!(rig.on_screen("voice-pron-entry-0"));
-    rig.tap("voice-pron-entry-remove-0");
+    assert!(rig.on_screen("voice-pron-entry-Beethoven/text"));
+    rig.tap("voice-pron-entry-Beethoven/remove");
     assert!(rig.rt.state.voice.pronounce.is_empty());
+}
+
+/// The dictionary rows keep the word as their key: removing a middle entry leaves the other
+/// rows, and their text, on the same keys.
+#[test]
+fn removing_a_middle_pronunciation_keeps_the_other_rows() {
+    let mut rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
+    rig.rt.update(|s, _| {
+        s.voice.pronounce = vec![
+            ("Ankara".to_string(), "Ankara".to_string()),
+            ("Beethoven".to_string(), "Betovın".to_string()),
+            ("NATO".to_string(), "Nato".to_string()),
+        ];
+    });
+    rig.rt.frame(1.0 / 60.0);
+    assert_eq!(rig.text("voice-pron-entry-Beethoven/text"), "Beethoven -> Betovın");
+    rig.tap("voice-pron-entry-Beethoven/remove");
+    rig.rt.frame(1.0 / 60.0);
+    assert_eq!(rig.rt.state.voice.pronounce, vec![("Ankara".to_string(), "Ankara".to_string()), ("NATO".to_string(), "Nato".to_string())]);
+    assert!(rig.on_screen("voice-pron-entry-Ankara/text"), "the row above keeps its key");
+    assert!(rig.on_screen("voice-pron-entry-NATO/text"), "the row below keeps its key");
+    assert!(!rig.on_screen("voice-pron-entry-Beethoven"), "the removed row left");
+    assert_eq!(rig.text("voice-pron-entry-NATO/text"), "NATO -> Nato", "the remaining row keeps its text");
 }
 
 #[test]
@@ -1726,7 +1749,13 @@ fn generate_project(rig: &mut Rig, name: &str, script: &str) {
 fn the_recent_list_is_empty_until_a_project_is_saved() {
     let rig = Rig::with_engine(Arc::new(FakeEngineApi::new()));
     assert_eq!(rig.text("voice-recent-empty"), "No projects yet.");
-    assert!(!rig.on_screen("voice-recent-0"), "no rows without a project folder");
+    assert!(
+        rig.rt
+            .elements()
+            .iter()
+            .all(|e| e.key.as_deref().is_none_or(|k| k == "voice-recent" || k == "voice-recent-empty" || !k.starts_with("voice-recent-"))),
+        "no rows without a project folder"
+    );
 }
 
 #[test]
@@ -1737,9 +1766,9 @@ fn the_recent_list_puts_the_newest_project_first() {
     std::thread::sleep(Duration::from_millis(20));
     generate_project(&mut rig, "Ikinci", "İkinci paragraf şimdi başlıyor.");
     rig.rt.frame(1.0 / 60.0);
-    assert_eq!(rig.text("voice-recent-name-0"), "Ikinci", "the newest save is first");
-    assert_eq!(rig.text("voice-recent-name-1"), "Birinci");
-    assert_eq!(rig.text("voice-recent-age-0"), "now", "a fresh save shows a fresh age");
+    assert_eq!(rig.text("voice-recent-Ikinci/name"), "Ikinci", "the newest save is first");
+    assert_eq!(rig.text("voice-recent-Birinci/name"), "Birinci");
+    assert_eq!(rig.text("voice-recent-Ikinci/age"), "now", "a fresh save shows a fresh age");
     assert!(!rig.rt.state.voice.recent.is_empty());
 }
 
@@ -1751,7 +1780,7 @@ fn a_recent_row_opens_that_project() {
     generate_project(&mut rig, "Ikinci", "İkinci paragraf şimdi başlıyor.");
     // The tab now shows the second project: tap the older row.
     rig.settle();
-    rig.tap("voice-recent-1");
+    rig.tap("voice-recent-Birinci");
     let project = rig.rt.state.voice.project.as_ref().expect("a project is open");
     assert_eq!(project.name, "Birinci", "the row opens its own project");
     assert!(rig.rt.state.voice.script_field.text.contains("Birinci paragraf"), "the script comes along");
@@ -1769,10 +1798,10 @@ fn the_recent_list_shows_eight_rows_and_leaves_the_script_on_screen() {
     rig.rt.update(|s, _| s.voice.mark_recent_dirty());
     rig.rt.frame(1.0 / 60.0);
     rig.rt.frame(1.0 / 60.0);
-    assert_eq!(rig.text("voice-recent-name-0"), "Proje0");
-    assert_eq!(rig.text("voice-recent-age-0"), "1 h", "a short relative age");
-    assert!(rig.on_screen("voice-recent-7"), "eight rows at most");
-    assert!(!rig.on_screen("voice-recent-8"), "the ninth project stays out");
+    assert_eq!(rig.text("voice-recent-Proje0/name"), "Proje0");
+    assert_eq!(rig.text("voice-recent-Proje0/age"), "1 h", "a short relative age");
+    assert!(rig.on_screen("voice-recent-Proje7"), "eight rows at most");
+    assert!(!rig.on_screen("voice-recent-Proje8"), "the ninth project stays out");
     // The list sits inside the left column: the editor keeps its width.
     let (list, side) = (rect(&rig, "voice-recent"), rect(&rig, "glass-voice-takes"));
     assert!(list[0] >= side[0] && list[0] + list[2] <= side[0] + side[2] + 0.5, "the list is in the left panel: {list:?} in {side:?}");
@@ -1879,7 +1908,9 @@ fn fix_all_bursts_marks_the_word_fixes_it_and_reverts_it() {
     assert!(text.contains("\"word\":\"bir\""), "{text}");
     let project = rig.rt.state.voice.project.as_ref().expect("a project");
     assert_ne!(project.paragraphs[0].base_take, 0, "a candidate is in use");
-    assert!(rig.on_screen("voice-autofix-revert-0"));
+    let change = &rig.rt.state.voice.autofix_changes[0];
+    let revert = format!("voice-autofix-change-{}-{}-{}/revert", change.para, change.local, change.after_take);
+    assert!(rig.on_screen(&revert), "{revert} is on screen");
     rig.rt.update(|s, _| s.voice.revert_burst(0));
     rig.rt.frame(1.0 / 60.0);
     let project = rig.rt.state.voice.project.as_ref().expect("a project");
