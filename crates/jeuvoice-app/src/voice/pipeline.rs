@@ -85,6 +85,15 @@ impl TakeBuilder {
         // The encoder and the main model share the card.
         crate::services::clone_prompt::release()?;
         let adapter = resolved_adapter(&self.api, &self.preset, settings, store)?;
+        // The 8-bit engine calibrates once when its stats file is missing.
+        #[cfg(feature = "cuda-kernels")]
+        if crate::services::local_engine::will_calibrate(
+            &self.preset.model.base,
+            adapter.as_deref().map(std::path::Path::new),
+            self.preset.adapter_strength(),
+        ) {
+            progress(crate::i18n::tr!("Preparing the faster engine…", "Hızlı motor hazırlanıyor…"));
+        }
         progress(crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…"));
         let started = Instant::now();
         let job = self

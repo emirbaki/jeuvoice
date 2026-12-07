@@ -274,6 +274,29 @@ pub fn set_fast_engine(on: bool) {
     FAST_ENGINE.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// True when the next load runs the SmoothQuant calibration first: the 8-bit engine is on and
+/// the stats file of this model and adapter is missing.
+pub fn will_calibrate(base: &str, adapter: Option<&Path>, adapter_scale: f32) -> bool {
+    if weight_format() != jeuvoice_omnivoice::weights::WeightFormat::W8A8 {
+        return false;
+    }
+    use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
+    let given = Path::new(base);
+    let dir = if given.join("model.safetensors").is_file() {
+        given.to_path_buf()
+    } else {
+        match model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()) {
+            Ok(dir) => dir,
+            Err(_) => return false,
+        }
+    };
+    let cache = app_data_dir().join("weights-cache");
+    match jeuvoice_omnivoice::weights::SmoothStats::path(&cache, &dir, adapter, adapter_scale) {
+        Ok(path) => !path.is_file(),
+        Err(_) => false,
+    }
+}
+
 /// The weight format of the next load: the dev override first, then the settings switch.
 fn weight_format() -> jeuvoice_omnivoice::weights::WeightFormat {
     if let Some(tag) = std::env::var("JEUVOICE_WEIGHTS").ok()
@@ -523,9 +546,16 @@ fn worker_loop(
                     continue;
                 }
                 let started = std::time::Instant::now();
+                // The 8-bit engine calibrates once when its stats file is missing; the job
+                // message says so while the f16 model runs the calibration sentences.
+                let preparing = will_calibrate(&model, adapter.as_deref(), adapter_scale);
                 update(&table, &job, |s| {
                     s.state = JobState::Running;
-                    s.message = crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into();
+                    s.message = if preparing {
+                        crate::i18n::tr!("Preparing the faster engine…", "Hızlı motor hazırlanıyor…").into()
+                    } else {
+                        crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into()
+                    };
                 });
                 // One model family on the card: Whisper and the encoder go first. A running
                 // transcription finishes first; the job says why it waits.
