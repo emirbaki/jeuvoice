@@ -161,6 +161,30 @@ fn gpu_switch(on: bool) -> El {
         .child(text(tr!("Use GPU", "GPU kullan")).font(type_::BODY).color(t.text))
 }
 
+/// The 8-bit engine: on by default. The next engine load reads the setting.
+fn fast_engine_switch(on: bool) -> El {
+    let t = crate::style::theme();
+    let knob = el().w(18.0).h(18.0).radius(9.0).fill(t.text);
+    let track = el()
+        .key("fast-engine")
+        .role("switch")
+        .checked(on)
+        .label(tr!("Faster engine (8-bit)", "Hızlı motor (8-bit)"))
+        .focusable(true)
+        .w(44.0)
+        .h(24.0)
+        .padding(3.0)
+        .radius(12.0)
+        .fill(if on { crate::style::palette().accent } else { t.control_track });
+    let track = track.hover(if on { crate::style::palette().accent.mix(rune::Color::WHITE, 0.14) } else { crate::style::hover_fill() });
+    let track = if on { track.justify_end() } else { track.justify_start() };
+    row()
+        .center_y()
+        .gap(space::S2)
+        .child(track.cursor(rune::Cursor::Pointer).on_press(move |s: &mut App| s.set_fast_engine(!on)).child(knob))
+        .child(text(tr!("Faster engine (8-bit)", "Hızlı motor (8-bit)")).font(type_::BODY).color(t.text))
+}
+
 /// The card the probe found, in green, so "detected" does not look like
 /// "nothing found". Empty before the probe answers and in CPU mode.
 fn gpu_line(gpu: &crate::services::gpu::GpuProbe) -> El {
@@ -375,6 +399,7 @@ fn adapter_block(s: &App) -> El {
 fn engine_block(app: &App) -> El {
     let t = crate::style::theme();
     let state = app.transcribe.engine_state();
+    let fast = app.settings.fast_engine;
     let (status, bad) = match state {
         EngineState::Off => (tr!("Voice engine: off", "Ses motoru: kapalı").to_string(), false),
         EngineState::Ready(h) => (tr!("Voice engine: ready ({})", "Ses motoru: hazır ({})", h.device), false),
@@ -387,6 +412,7 @@ fn engine_block(app: &App) -> El {
     col()
         .gap(space::S2)
         .child(text(status).key("engine-status").font(type_::BODY).color(if bad { red() } else { t.text }).wrap())
+        .child(fast_engine_switch(fast))
         .child(button("restart-engine", tr!("Restart engine", "Motoru yeniden başlat"), true, |s, _| s.transcribe.restart_engine()))
 }
 

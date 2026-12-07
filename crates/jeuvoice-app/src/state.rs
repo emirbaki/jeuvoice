@@ -334,6 +334,17 @@ impl App {
         }
     }
 
+    /// The "Faster engine (8-bit)" switch. The next engine load reads it; a running engine keeps
+    /// its format until the user presses Restart engine.
+    pub fn set_fast_engine(&mut self, on: bool) {
+        if self.settings.fast_engine != on {
+            self.settings.fast_engine = on;
+            #[cfg(feature = "cuda-kernels")]
+            crate::services::local_engine::set_fast_engine(on);
+            self.save_settings();
+        }
+    }
+
     /// The token store for the voice model files.
     /// Voices tab: start the tries (three, or three more).
     pub fn voices_try(&mut self, more: bool) {

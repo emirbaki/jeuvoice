@@ -266,6 +266,28 @@ pub fn app_data_dir() -> PathBuf {
 }
 
 /// The Rust voice engine: the app sees [`EngineApi`], the model lives on one worker thread.
+/// The "Faster engine (8-bit)" switch of the settings, read at the next engine load.
+static FAST_ENGINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Set the 8-bit engine on or off. The next load reads it; a running engine keeps its format.
+pub fn set_fast_engine(on: bool) {
+    FAST_ENGINE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The weight format of the next load: the dev override first, then the settings switch.
+fn weight_format() -> jeuvoice_omnivoice::weights::WeightFormat {
+    if let Some(tag) = std::env::var("JEUVOICE_WEIGHTS").ok()
+        && let Some(format) = jeuvoice_omnivoice::weights::WeightFormat::from_tag(&tag)
+    {
+        return format;
+    }
+    if FAST_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
+        jeuvoice_omnivoice::weights::WeightFormat::W8A8
+    } else {
+        jeuvoice_omnivoice::weights::WeightFormat::F16
+    }
+}
+
 pub struct LocalEngine {
     table: Arc<Mutex<Table>>,
     tx: mpsc::Sender<Command>,
@@ -1083,10 +1105,14 @@ impl LocalVoice for RustVoice {
         }
         .map_err(|e| e.to_string())?;
         let started = std::time::Instant::now();
+        // Release the old arena before the new one is built: a reload would otherwise hold two
+        // model arenas on the card at the same time, and the 4 GB card fits only one.
+        self.voice = None;
         // `JEUVOICE_WEIGHT_CACHE=0` turns the disk cache and the host copy off, so a developer
         // can measure the old load path on the same build.
         let cache_on = std::env::var("JEUVOICE_WEIGHT_CACHE").map(|v| v != "0").unwrap_or(true);
-        let key = jeuvoice_omnivoice::weights::weights_key(&dir, adapter, adapter_scale).map_err(|e| e.to_string())?;
+        let format = weight_format();
+        let key = jeuvoice_omnivoice::weights::weights_key_with(&dir, adapter, adapter_scale, format, None).map_err(|e| e.to_string())?;
         // A host copy of the same key is the fastest load: no disk, no merge.
         if cache_on
             && let Some(host) = self.host.as_ref()
@@ -1102,9 +1128,25 @@ impl LocalVoice for RustVoice {
         let force_host = std::env::var("JEUVOICE_WEIGHT_HOST").map(|v| v == "1").unwrap_or(false);
         let keep_host = cache_on && (force_host || crate::services::mem::free_ram_gb().is_some_and(|gb| gb >= 6.0));
         let cache = app_data_dir().join("weights-cache");
+        let cache_dir = cache_on.then_some(cache.as_path());
         let (voice, host) =
-            jeuvoice_omnivoice::service::Voice::load_cached(&dir, adapter, adapter_scale, cache_on.then_some(cache.as_path()), keep_host)
-                .map_err(|e| e.to_string())?;
+            match jeuvoice_omnivoice::service::Voice::load_cached_with(&dir, adapter, adapter_scale, cache_dir, keep_host, format) {
+                Ok(pair) => pair,
+                Err(e) if format == jeuvoice_omnivoice::weights::WeightFormat::W8A8 => {
+                    // The 8-bit engine must never stop the app: one log line, then f16.
+                    log::warn!("the 8-bit engine did not load ({e}); the f16 engine loads instead");
+                    jeuvoice_omnivoice::service::Voice::load_cached_with(
+                        &dir,
+                        adapter,
+                        adapter_scale,
+                        cache_dir,
+                        keep_host,
+                        jeuvoice_omnivoice::weights::WeightFormat::F16,
+                    )
+                    .map_err(|e| e.to_string())?
+                }
+                Err(e) => return Err(e.to_string()),
+            };
         if !keep_host {
             log::warn!("the host weight copy is skipped: free RAM is under 6 GB");
         }

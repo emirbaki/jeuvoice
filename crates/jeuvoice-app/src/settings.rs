@@ -158,6 +158,10 @@ pub struct Settings {
     /// The playback volume, 0 to 100 percent. Saved with the settings.
     #[serde(default = "full_volume")]
     pub volume: u8,
+    /// The 8-bit voice engine (W8A8): faster and smaller on the card. Off means f16. The choice
+    /// takes effect on the next engine load.
+    #[serde(default = "fast_engine_on")]
+    pub fast_engine: bool,
     /// The last video export choices.
     #[serde(default)]
     pub export: ExportPrefs,
@@ -169,6 +173,10 @@ fn picks_on() -> bool {
 
 fn full_volume() -> u8 {
     100
+}
+
+fn fast_engine_on() -> bool {
+    true
 }
 
 fn default_ui_language() -> String {
@@ -193,6 +201,7 @@ impl Default for Settings {
             voice_auto_fix: false,
             burst_save_picks: true,
             volume: 100,
+            fast_engine: true,
             export: ExportPrefs::default(),
         }
     }
@@ -254,6 +263,7 @@ mod tests {
             voice_auto_fix: false,
             burst_save_picks: true,
             volume: 42,
+            fast_engine: true,
             export: ExportPrefs { format: ExportFormat::Mp3, loudness: ExportLoudness::Minus14, subtitles: false },
         };
         s.save_to(&path).unwrap();
@@ -283,6 +293,7 @@ mod tests {
                 voice_auto_fix: false,
                 burst_save_picks: true,
                 volume: 100,
+                fast_engine: true,
                 export: ExportPrefs::default(),
             }
         );
@@ -306,6 +317,7 @@ mod tests {
                 voice_auto_fix: false,
                 burst_save_picks: true,
                 volume: 100,
+                fast_engine: true,
                 export: ExportPrefs::default(),
             }
         );

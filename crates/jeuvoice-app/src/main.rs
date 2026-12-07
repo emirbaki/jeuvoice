@@ -129,6 +129,8 @@ fn init() -> App {
     services::card::owner().register(whisper.clone());
     services::clone_prompt::register_card_family();
     let settings = Settings::load();
+    #[cfg(feature = "cuda-kernels")]
+    services::local_engine::set_fast_engine(settings.fast_engine);
     // The start lines: version, OS, card, driver, models and the settings that matter.
     logging::log_startup(&settings);
     App::new(Deps {
