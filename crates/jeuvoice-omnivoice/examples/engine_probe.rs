@@ -26,6 +26,26 @@ const GUIDANCE: f32 = 2.5;
 /// The app's position temperature (`POSITION_TEMPERATURE` of `local_engine`).
 const POSITION_TEMPERATURE: f32 = 5.0;
 
+/// A minimal logger: the crate logs through `log`, and the probe has no app logger.
+struct StderrLogger;
+
+impl log::Log for StderrLogger {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record) {
+        eprintln!("[{}] {}", record.level(), record.args());
+    }
+    fn flush(&self) {}
+}
+
+static LOGGER: StderrLogger = StderrLogger;
+
+fn init_log() {
+    let _ = log::set_logger(&LOGGER);
+    log::set_max_level(log::LevelFilter::Info);
+}
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("engine_probe failed: {e}");
@@ -39,6 +59,7 @@ fn arg(args: &[String], name: &str) -> Option<String> {
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
+    init_log();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let text = match arg(&args, "--text-file") {
         Some(path) => std::fs::read_to_string(path)?,
