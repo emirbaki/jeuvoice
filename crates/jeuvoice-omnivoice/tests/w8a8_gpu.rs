@@ -21,7 +21,7 @@ use jeuvoice_omnivoice::weights::{OmniVoiceWeights, WeightFormat};
 const TEXT: &str = "merhaba dünya";
 
 #[test]
-#[ignore = "needs the GPU, the base OmniVoice model and the SmoothQuant stats"]
+#[ignore = "needs the GPU and the base OmniVoice model; the stats calibrate when missing"]
 fn the_w8a8_logits_stay_close_to_f16() {
     let dir = model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()).unwrap();
     let cfg = OmniVoiceConfig::from_file(&dir.join("config.json")).unwrap();
@@ -30,6 +30,9 @@ fn the_w8a8_logits_stay_close_to_f16() {
     let bpe = Bpe::load(&dir.join("tokenizer.json")).unwrap();
     let models = data_models_dir(None, std::env::var("APPDATA").ok().as_deref()).unwrap();
     let cache = models.parent().map(|p| p.join("weights-cache"));
+    // The 8-bit load needs the SmoothQuant stats; the service calibrates them once when the file
+    // is missing, so this test also covers the fresh-install path.
+    jeuvoice_omnivoice::service::Voice::ensure_smooth_stats(&dir, None, 1.0, cache.as_deref()).unwrap();
     let tr = TrLength { on: true, rate: Some(7.55) };
     let frames = estimate_frames_for(TEXT, Some("tr"), None, None, 1.0, tr);
     let layout =

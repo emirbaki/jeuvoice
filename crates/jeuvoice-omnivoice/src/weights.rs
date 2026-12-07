@@ -345,14 +345,13 @@ pub struct SmoothStats {
 impl SmoothStats {
     /// The file of one model: the f16 weight key, so a new adapter or scale needs a new run.
     pub fn path(cache_dir: &Path, model_dir: &Path, adapter: Option<&Path>, strength: f32) -> Result<PathBuf> {
-        let key = weights_key(model_dir, adapter, strength)?;
+        let key = smooth_key(model_dir, adapter, strength)?;
         Ok(cache_dir.join(format!("smooth-{key}.json")))
     }
 
     pub fn load(path: &Path) -> Result<SmoothStats> {
-        let bytes = std::fs::read(path).map_err(|e| {
-            TtsError::ModelLoad(format!("{}: {e}. Run `bench calibrate` to write the SmoothQuant stats first", path.display()))
-        })?;
+        let bytes = std::fs::read(path)
+            .map_err(|e| TtsError::ModelLoad(format!("{}: {e}; the 8-bit engine calibrates the stats again", path.display())))?;
         let json: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|e| TtsError::ModelLoad(format!("{}: {e}", path.display())))?;
         let alpha = json["alpha"].as_f64().unwrap_or(0.5) as f32;
@@ -519,6 +518,82 @@ pub fn weights_key_with(
         key.push_str(&format!("-a{:.2}", alpha.unwrap_or(SMOOTH_ALPHA)));
     }
     Ok(key)
+}
+
+/// The version of the calibration: its sentence list and the text path that made it. A change to
+/// either makes a new key, so an old file is not read as a new calibration.
+const CALIBRATION_VERSION: u32 = 1;
+
+/// One round of FNV-1a over a string.
+fn hash_text(h: &mut u64, s: &str) {
+    for b in s.as_bytes() {
+        *h ^= u64::from(*b);
+        *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+/// A hash of a file's bytes, in 1 MiB chunks. A missing or unreadable file is an error: a
+/// calibration key must not be silently wrong.
+fn hash_file(path: &Path) -> Result<String> {
+    use std::io::Read;
+    let mut file = File::open(path).map_err(|e| TtsError::ModelLoad(format!("could not read {}: {e}", path.display())))?;
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = file.read(&mut buf).map_err(|e| TtsError::ModelLoad(format!("could not read {}: {e}", path.display())))?;
+        if n == 0 {
+            break;
+        }
+        for c in buf[..n].chunks_exact(8) {
+            let word = u64::from_le_bytes(c.try_into().expect("chunks_exact(8)"));
+            h ^= word;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        for &b in &buf[n - n % 8..n] {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    Ok(format!("{h:016x}"))
+}
+
+/// The revision of a model folder by content, never by its path or an mtime.
+///
+/// An HF snapshot folder is named by its commit, so its name is the revision. A downloaded
+/// adapter carries a `.jeuvoice-revision` marker. A folder with neither falls back to a hash of
+/// the weight file: the same bytes in another folder give the same revision, and a new model
+/// gives a new one.
+fn model_revision(dir: &Path, weight_file: &str) -> Result<String> {
+    let in_snapshots = dir.parent().and_then(|p| p.file_name()).is_some_and(|n| n == "snapshots");
+    if in_snapshots && let Some(name) = dir.file_name() {
+        return Ok(format!("snapshot:{}", name.to_string_lossy()));
+    }
+    let marker = dir.join(".jeuvoice-revision");
+    if let Ok(text) = std::fs::read_to_string(&marker) {
+        let text = text.trim();
+        if !text.is_empty() {
+            return Ok(format!("rev:{text}"));
+        }
+    }
+    Ok(format!("hash:{}", hash_file(&dir.join(weight_file))?))
+}
+
+/// The key of the SmoothQuant calibration of one model, by content.
+///
+/// The key is the base model revision, the adapter revision, the strength and the calibration
+/// version. A moved data folder or a new mtime keeps the file; a new model, adapter or strength
+/// makes a new one.
+pub fn smooth_key(model_dir: &Path, adapter: Option<&Path>, strength: f32) -> Result<String> {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    hash_text(&mut h, "smooth");
+    hash_text(&mut h, &model_revision(model_dir, "model.safetensors")?);
+    match adapter {
+        Some(dir) => hash_text(&mut h, &model_revision(dir, "adapter_model.safetensors")?),
+        None => hash_text(&mut h, "no-adapter"),
+    }
+    hash_text(&mut h, &strength.to_bits().to_string());
+    hash_text(&mut h, &CALIBRATION_VERSION.to_string());
+    Ok(format!("{h:016x}"))
 }
 
 /// The key of a prepared weight set in one weight format. The format is part of the key, so an
@@ -806,11 +881,13 @@ impl OmniVoiceWeights {
                 // side can use it.
                 if let Some(stats) = &smooth {
                     let max_x = stats.max_x_of(&name).ok_or_else(|| {
-                        TtsError::ModelLoad(format!("the SmoothQuant stats have no entry for {name}; run `bench calibrate` again"))
+                        TtsError::ModelLoad(format!(
+                            "the SmoothQuant stats have no entry for {name}; delete the file so the engine calibrates again"
+                        ))
                     })?;
                     if max_x.len() != cols {
                         return Err(TtsError::ModelLoad(format!(
-                            "the SmoothQuant stats of {name} cover {} channels, not {cols}; run `bench calibrate` again",
+                            "the SmoothQuant stats of {name} cover {} channels, not {cols}; delete the file so the engine calibrates again",
                             max_x.len()
                         )));
                     }
@@ -1282,6 +1359,67 @@ fn merge_pair(adapter: &TensorIndex, a_key: &str, name: &str, values: &mut [f32]
     }
     merge_into(values, &a, &b, out_dim, in_dim, r, scale);
     Ok(())
+}
+
+#[cfg(test)]
+mod smooth_key_tests {
+    use super::*;
+
+    fn model(dir: &Path, revision: &str) {
+        let snap = dir.join("snapshots").join(revision);
+        std::fs::create_dir_all(&snap).unwrap();
+        std::fs::write(snap.join("model.safetensors"), b"weights").unwrap();
+        std::fs::write(snap.join("config.json"), b"{}").unwrap();
+    }
+
+    fn adapter(dir: &Path, revision: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("adapter_model.safetensors"), b"adapter").unwrap();
+        std::fs::write(dir.join(".jeuvoice-revision"), revision).unwrap();
+    }
+
+    #[test]
+    fn the_smooth_key_ignores_the_path_and_the_mtime() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        model(a.path(), "rev123");
+        model(b.path(), "rev123");
+        let adapter_a = a.path().join("adapter");
+        let adapter_b = b.path().join("adapter");
+        adapter(&adapter_a, "arev1");
+        adapter(&adapter_b, "arev1");
+        let snap = |root: &Path| root.join("snapshots").join("rev123");
+        let key_a = smooth_key(&snap(a.path()), Some(&adapter_a), 1.0).unwrap();
+        let key_b = smooth_key(&snap(b.path()), Some(&adapter_b), 1.0).unwrap();
+        assert_eq!(key_a, key_b, "another folder with the same revision gives the same key");
+        // A new mtime and the same bytes keep the key.
+        std::fs::write(snap(b.path()).join("model.safetensors"), b"weights").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(snap(b.path()).join("config.json"), b"{}").unwrap();
+        assert_eq!(smooth_key(&snap(b.path()), Some(&adapter_b), 1.0).unwrap(), key_a);
+        // A new revision, adapter or strength makes a new key.
+        assert_ne!(smooth_key(&snap(a.path()), Some(&adapter_a), 0.5).unwrap(), key_a);
+        model(b.path(), "rev456");
+        let snap456 = b.path().join("snapshots").join("rev456");
+        assert_ne!(smooth_key(&snap456, Some(&adapter_b), 1.0).unwrap(), key_a);
+        adapter(&adapter_b, "arev2");
+        assert_ne!(smooth_key(&snap456, Some(&adapter_b), 1.0).unwrap(), key_a);
+    }
+
+    #[test]
+    fn a_folder_without_a_revision_hashes_its_weight_file() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        for root in [a.path(), b.path()] {
+            std::fs::create_dir_all(root).unwrap();
+            std::fs::write(root.join("model.safetensors"), b"same bytes").unwrap();
+        }
+        let key_a = smooth_key(a.path(), None, 1.0).unwrap();
+        let key_b = smooth_key(b.path(), None, 1.0).unwrap();
+        assert_eq!(key_a, key_b, "the content decides, not the folder");
+        std::fs::write(a.path().join("model.safetensors"), b"other bytes").unwrap();
+        assert_ne!(smooth_key(a.path(), None, 1.0).unwrap(), key_a);
+    }
 }
 
 #[cfg(test)]
