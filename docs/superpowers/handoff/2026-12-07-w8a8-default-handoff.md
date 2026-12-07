@@ -222,3 +222,77 @@ made without a prompt, which moves the size of the error and not the picked toke
 `scripts\check-all.cmd` passes and the release exe is rebuilt:
 `C:\Users\emir-\orca\workspaces\jeuvoice\bench\target\release\jeuvoice-app.exe`
 (43.9 MB, 2026-12-08 00:15, `quantize_rows_i8`, `gemm_i8_i32` and `sm_75` inside).
+
+## 11. Whisper and the voice share the card (2026-12-08)
+
+The user saw the voice model reload 10 times in five minutes: every check unloaded it for Whisper,
+then the next generate unloaded Whisper for it. The 8-bit voice and Whisper fit together now, so
+the two stay loaded.
+
+### The rule
+
+`CardOwner` keeps a set of holders. A load leaves another family alone when
+
+* the pair is Voice + Whisper (the encoder always needs the card alone),
+* both families report a measured peak (the 8-bit voice 1171 MiB, Whisper 1772 MiB; the f16 voice
+  reports none, so it keeps the old swap as the user asked),
+* the free video memory of the whole card (`nvidia-smi`) covers the new peak plus 300 MiB of
+  margin.
+
+Anything else unloads the other family and waits, as before. `JEUVOICE_CARD_SHARE=0` restores the
+old swap for a measurement. If a load still fails with an out-of-memory error while both are
+loaded, the loader unloads the other family and tries once more, with one log line.
+
+### The measurement
+
+One test, `the_check_flow_time` in `main.rs` (ignored), on the same project and preset: load the
+voice, render a 3-take paragraph, transcribe the three takes with Whisper, then Try 3 more. The
+prompt is a file, as it is after the user checks the clip.
+
+| phase | before, swap | after, share |
+|---|---|---|
+| voice load | 6.67 s | 7.56 s |
+| render 3 takes | 5.48 s | 5.43 s |
+| check 3 takes (Whisper load) | 26.84 s | 24.25 s |
+| **generate to checked** | **38.99 s** | **37.24 s** |
+| voice load, Try 3 more | 7.83 s | **0.05 s** |
+| render 3 more | 4.03 s | 4.09 s |
+| check 3 more | 21.17 s | **1.58 s** |
+| **Try 3 more total** | **33.03 s** | **5.72 s** |
+
+The first batch is the same in both: its Whisper load is the first model load on the machine
+(about 20-25 s here). Every later generate and check pays neither reload after the change, so Try 3
+more falls from 33.0 to 5.7 s. The holders at the end are `[Voice, Whisper]`.
+
+A preset without the prompt file re-encodes the reference clip on every render (the voice unloads,
+the encoder runs, the voice loads again); that is a separate cost and the app avoids it once the
+clip is checked.
+
+### Log fixes
+
+* The log line time is the local wall clock now (`GetLocalTime`, with a UTC fallback for a build
+  without Windows). The 20:45-for-23:45 lines were UTC.
+* The "voice model loads" line names the format and the fallback:
+  `the voice model loads in 1.6 s (w8a8 weights)` or
+  `(f16 weights, fell back from 8-bit: ...)`.
+
+### Also fixed
+
+The app's test build with `cuda-kernels` did not compile on `main`: the autofix tests used
+`JobEnd`, `wait_job`, `write_wav_16`, `TakePart` and `Duration` without imports. The check-flow
+test needed that build, so the imports are there now, gated on the feature.
+
+### Files
+
+| file | change |
+|---|---|
+| `crates/jeuvoice-app/src/services/card.rs` | the holder set, `shares`, the peaks, `evict`, the free-memory read, `is_out_of_memory`, the tests |
+| `crates/jeuvoice-app/src/services/local_engine.rs` | the voice peak (W8A8 only), the reuse check, the out-of-memory retry, the load line |
+| `crates/jeuvoice-app/src/services/speech.rs` | the Whisper peak, the out-of-memory retry |
+| `crates/jeuvoice-app/src/logging.rs` | the local time |
+| `crates/jeuvoice-app/src/main.rs` | the check-flow test |
+| `crates/jeuvoice-app/src/voice/autofix.rs` | the missing test imports |
+
+`scripts\check-all.cmd` passes. The release exe is rebuilt and copied for the user:
+`D:\MLProjelerim\jeuvoice-test-w8a8\jeuvoice-app.exe` (43.9 MB, 2026-12-08 01:05, the CUDA
+kernels inside).
