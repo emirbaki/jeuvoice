@@ -130,3 +130,23 @@ keys, and that text has none. The decode path does not call `pronounce::apply` e
 * A word list that covers the corpus would close the `tuluk` class, and would make the foreign
   noise smaller.
 * The bench renders and the golden tokens use `merhaba dünya`, which the fix does not touch.
+
+## 10. The user's four decisions (2026-12-07)
+
+The 19 open items are closed. The sweep ran again over the same 2,106,974 words after the change:
+326,162 changed rows (from 326,182), circumflex 1,645 (from 1,668), and no wrong change and no
+"needs the user" item left. `outputs/text_sweep/report.md` has the before and after; the raw runs
+are `sweep_before_decisions.tsv` and `sweep.tsv`.
+
+| decision | change | test |
+|---|---|---|
+| the hat stays on bela, hadise, halbuki, fani, nahoş, namert, natamam, namevcut, rengarenk, telaffuz, and comes off `hatta` | the `hatta` row is gone from `pron_circumflex.tsv` | `the_hat_comes_off_hatta_and_stays_on_bela` |
+| a given name keeps its plain form when it is not the first word of a sentence; the sentence start still folds | `GIVEN_NAMES` (abide, bela, erkan, hadise, kamil, nigar) and `keeps_plain_name` in `pronounce.rs` | `a_given_name_keeps_its_plain_form_mid_sentence` |
+| a whole line or sentence in capitals reads as words; a short caps token in mixed text stays an acronym | `lower_caps_headlines` accepts a short caps line (all letters upper case, at least two caps words); the known table acronyms stay acronyms | `a_caps_line_reads_as_words_and_a_mixed_line_keeps_the_acronyms` |
+| `server` -> `sörvır` stays | no change | - |
+
+The name rule is position-based, so the word-alone column of the sweep still folds a name (the word
+by itself is a sentence start); the sentence column shows `bu erkan bugün.`.
+
+`scripts\check-all.cmd` passes with these changes, and the text vectors and the caps vector case
+stay as they were.
