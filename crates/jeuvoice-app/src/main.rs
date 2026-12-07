@@ -151,6 +151,7 @@ fn init() -> App {
 const APP_ICON: &[u8] = include_bytes!("../../../packaging/windows/icon.png");
 
 fn main() {
+    rune::prewarm_gpu();
     // The log file and the panic hook come first: every later line reaches the folder.
     logging::init();
     logging::install_panic_hook();
