@@ -236,6 +236,10 @@ pub fn check_identity(tokens: &[i32], known: &[i32], codebooks: usize, target_le
 /// of a long take stay under this number. `weights::T_MAX` is this value.
 pub const T_MAX: usize = 1024;
 
+/// The most candidates one decode loop runs together. The picker and "Try 3 more" ask for three;
+/// a larger request is split into decodes of this size (`batch_chunks`).
+pub const MAX_CANDIDATES: usize = 3;
+
 /// The arena rows where the two forward passes of one decode step write their logits: the
 /// conditioned pass (the whole sequence of `seq` positions) and the unconditioned pass (the
 /// `target_len` masked frames).
@@ -244,9 +248,28 @@ pub const T_MAX: usize = 1024;
 /// there is no prompt (25 rows of text and style, no prompt frames). The later pass writes its
 /// rows from its own start, so both passes cannot start at row zero: the unconditioned one would
 /// overwrite the first frames of the conditioned logits (Phase 5, the no-prompt voice).
-pub fn logit_write_rows(seq: usize, target_len: usize) -> ((usize, usize), (usize, usize)) {
-    // `T_MAX` rows are 256-byte aligned, so the second pass can write there with a GEMM.
-    ((0, seq), (T_MAX, target_len))
+pub fn logit_write_rows(n: usize, seq: usize, target_len: usize) -> ((usize, usize), (usize, usize)) {
+    // The batched conditioned pass writes n·seq rows from row zero. The unconditioned pass
+    // writes its own block after the largest conditioned block, which is MAX_CANDIDATES·T_MAX
+    // rows, so the two never overlap whatever `n` and the shapes are.
+    ((0, n * seq), (MAX_CANDIDATES * T_MAX, n * target_len))
+}
+
+/// The candidate counts of one request, split into decodes of at most
+/// [`MAX_CANDIDATES`].
+///
+/// The arena is planned for `2 · MAX_CANDIDATES` rows, so a longer list never fails: it runs as
+/// several decode loops, in the order the seeds came.
+pub fn batch_chunks(n: usize) -> Vec<usize> {
+    let max = MAX_CANDIDATES;
+    let mut out = Vec::new();
+    let mut left = n;
+    while left > 0 {
+        let take = left.min(max);
+        out.push(take);
+        left -= take;
+    }
+    out
 }
 
 /// `[codebooks, len]` tokens: one row per codebook, the frame in place.
@@ -429,7 +452,7 @@ pub fn select_positions_with_noise(scores: &[f32], masked: &[bool], temperature:
     pick_positions(&noised, masked, k)
 }
 #[cfg(feature = "cuda-kernels")]
-pub use gpu::{decode, decode_inpaint, decode_inpaint_timed};
+pub use gpu::{decode, decode_inpaint, decode_inpaint_timed, decode_many, decode_many_timed};
 
 #[cfg(feature = "cuda-kernels")]
 mod gpu {
@@ -469,7 +492,53 @@ mod gpu {
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<Tokens> {
-        decode_inpaint_impl(w, cfg, gpu, blas, layout, prompt_len, target_len, params, None, progress, cancel, None)
+        decode_inpaint_impl(w, cfg, gpu, blas, layout, prompt_len, target_len, params, &[params.seed], None, progress, cancel, None)
+            .map(|mut tokens| tokens.remove(0))
+    }
+
+    /// Runs N candidates of one decode together: `n` seeds, 2n rows per forward pass.
+    ///
+    /// Every candidate has the same layout, its own seed and its own unmask order. A candidate
+    /// gets the tokens a single decode with that seed gives; the batched forward pass is row
+    /// independent, and every candidate keeps its own Gumbel stream.
+    ///
+    /// More than [`MAX_CANDIDATES`] seeds run as several decodes
+    #[allow(clippy::too_many_arguments)]
+    pub fn decode_many(
+        w: &OmniVoiceWeights,
+        cfg: &OmniVoiceConfig,
+        gpu: &Gpu,
+        blas: &Blas,
+        layout: &Layout,
+        prompt_len: usize,
+        target_len: usize,
+        params: &Params,
+        seeds: &[u64],
+        inpaint: Option<&Inpaint<'_>>,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<Vec<Tokens>> {
+        decode_inpaint_impl(w, cfg, gpu, blas, layout, prompt_len, target_len, params, seeds, inpaint, progress, cancel, None)
+    }
+
+    /// [`decode_many`] with the time of every pass in `times`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn decode_many_timed(
+        w: &OmniVoiceWeights,
+        cfg: &OmniVoiceConfig,
+        gpu: &Gpu,
+        blas: &Blas,
+        layout: &Layout,
+        prompt_len: usize,
+        target_len: usize,
+        params: &Params,
+        seeds: &[u64],
+        inpaint: Option<&Inpaint<'_>>,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+        times: &mut StepTimes,
+    ) -> Result<Vec<Tokens>> {
+        decode_inpaint_impl(w, cfg, gpu, blas, layout, prompt_len, target_len, params, seeds, inpaint, progress, cancel, Some(times))
     }
 
     /// Runs the masked decode with an optional inpaint input.
@@ -491,7 +560,8 @@ mod gpu {
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<Tokens> {
-        decode_inpaint_impl(w, cfg, gpu, blas, layout, prompt_len, target_len, params, inpaint, progress, cancel, None)
+        decode_inpaint_impl(w, cfg, gpu, blas, layout, prompt_len, target_len, params, &[params.seed], inpaint, progress, cancel, None)
+            .map(|mut tokens| tokens.remove(0))
     }
 
     /// The inpaint decode with the time of every step in `times`.
@@ -513,7 +583,22 @@ mod gpu {
         cancel: Option<&std::sync::atomic::AtomicBool>,
         times: &mut StepTimes,
     ) -> Result<Tokens> {
-        decode_inpaint_impl(w, cfg, gpu, blas, layout, prompt_len, target_len, params, inpaint, progress, cancel, Some(times))
+        decode_inpaint_impl(
+            w,
+            cfg,
+            gpu,
+            blas,
+            layout,
+            prompt_len,
+            target_len,
+            params,
+            &[params.seed],
+            inpaint,
+            progress,
+            cancel,
+            Some(times),
+        )
+        .map(|mut tokens| tokens.remove(0))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -526,14 +611,64 @@ mod gpu {
         prompt_len: usize,
         target_len: usize,
         params: &Params,
+        seeds: &[u64],
         inpaint: Option<&Inpaint<'_>>,
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&std::sync::atomic::AtomicBool>,
         mut times: Option<&mut StepTimes>,
-    ) -> Result<Tokens> {
+    ) -> Result<Vec<Tokens>> {
         if params.num_step == 0 {
             return Err(TtsError::Render("the decode needs at least one step".into()));
         }
+        if seeds.is_empty() {
+            return Err(TtsError::Render("the decode needs at least one candidate".into()));
+        }
+        // The plan holds two rows per candidate for MAX_CANDIDATES candidates. A longer list runs
+        // as several decodes, so a request never fails because of its size.
+        let mut out: Vec<Tokens> = Vec::with_capacity(seeds.len());
+        let mut at = 0;
+        for size in batch_chunks(seeds.len()) {
+            let chunk = &seeds[at..at + size];
+            let tokens = decode_chunk(
+                w,
+                cfg,
+                gpu,
+                blas,
+                layout,
+                prompt_len,
+                target_len,
+                params,
+                chunk,
+                inpaint,
+                progress,
+                cancel,
+                times.as_deref_mut(),
+            )?;
+            out.extend(tokens);
+            at += size;
+        }
+        Ok(out)
+    }
+
+    /// One decode loop over `n = seeds.len()` candidates, `n <= MAX_CANDIDATES`.
+    #[allow(clippy::too_many_arguments)]
+    fn decode_chunk(
+        w: &OmniVoiceWeights,
+        cfg: &OmniVoiceConfig,
+        gpu: &Gpu,
+        blas: &Blas,
+        layout: &Layout,
+        prompt_len: usize,
+        target_len: usize,
+        params: &Params,
+        seeds: &[u64],
+        inpaint: Option<&Inpaint<'_>>,
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&std::sync::atomic::AtomicBool>,
+        mut times: Option<&mut StepTimes>,
+    ) -> Result<Vec<Tokens>> {
+        let n = seeds.len();
+        assert!(n >= 1 && n <= MAX_CANDIDATES, "decode_chunk: {n} candidates");
         let codebooks = cfg.num_audio_codebook;
         let vocab = cfg.audio_vocab_size;
         let mask_id = cfg.audio_mask_id as usize;
@@ -551,18 +686,23 @@ mod gpu {
             )));
         }
 
-        // The inpaint start is `known` with the span frames masked. The normal start is all
-        // masked. The check runs before any GPU work.
-        let mut tokens = match inpaint {
+        // Every candidate starts from the same tokens: the inpaint take with the span masked, or
+        // the whole target masked. The check runs before any GPU work.
+        let start = match inpaint {
             Some(input) => inpaint_start(input.known, codebooks, target_len, &input.span, mask_id as i32)?,
             None => vec![mask_id as i32; codebooks * target_len],
         };
-        // The two rows of a step: the conditioned row is the whole layout, the unconditioned
-        // row is the target frames alone. Both have `seq` positions in the padded batch.
-        let mut ids = vec![mask_id as i32; 2 * codebooks * seq];
-        let mut mask = vec![0i32; 2 * seq];
-        mask[..seq].copy_from_slice(&layout.audio_mask);
-        mask[seq..seq + target_len].fill(1);
+        let mut tokens: Vec<Vec<i32>> = (0..n).map(|_| start.clone()).collect();
+        // Each candidate keeps its own Gumbel stream, so its tokens match a single decode with the
+        // same seed. The stream is drawn in the same order as the single-candidate path.
+        let mut rngs: Vec<Rng> = seeds.iter().map(|&seed| rng_for(seed)).collect();
+        // The rows of a step: candidate `r` occupies row `r` of the conditioned pass (`seq`
+        // positions) and row `r` of the unconditioned pass (`target_len` positions).
+        let mut ids = vec![mask_id as i32; n * codebooks * seq];
+        let mut mask = vec![0i32; n * seq];
+        for r in 0..n {
+            mask[r * seq..(r + 1) * seq].copy_from_slice(&layout.audio_mask);
+        }
 
         // An inpaint decode has only the span pairs to fill, so the same curve runs over the
         // smaller total. A normal decode masks the whole target.
@@ -572,14 +712,13 @@ mod gpu {
         };
         let counts = schedule_positions(masked_total, params);
         let width = w.act.logits.shape()[1];
-        let mut rng = rng_for(params.seed);
-        let mut scores = vec![f32::NEG_INFINITY; codebooks * target_len];
-        let mut picks = vec![0i32; codebooks * target_len];
+        let mut scores: Vec<Vec<f32>> = (0..n).map(|_| vec![f32::NEG_INFINITY; codebooks * target_len]).collect();
+        let mut picks: Vec<Vec<i32>> = (0..n).map(|_| vec![0i32; codebooks * target_len]).collect();
         let target = prefix + prompt_len;
-        // The two rows of a step write their logits to their own rows of the arena. Without a
-        // prompt the target starts at row 25 or lower, so a shared start of zero would let the
-        // unconditioned pass overwrite the first frames of the conditioned one.
-        let (cond_write, uncond_write) = logit_write_rows(seq, target_len);
+        // The two passes write their logits to their own rows of the arena. Without a prompt the
+        // target starts at row 25 or lower, so a shared start of zero would let the unconditioned
+        // pass overwrite the first frames of the conditioned one.
+        let (cond_write, uncond_write) = logit_write_rows(n, seq, target_len);
 
         // The top-k filter writes these once per decode and reuses them at every step. The
         // Gumbel stream stays on the host, so one seed remains repeatable.
@@ -595,29 +734,29 @@ mod gpu {
             None
         };
 
-        // Both forward shapes stay fixed for the whole decode. Capture one graph per shape and
-        // destination rows, and replay them after each upload. The graphs keep the arena
-        // addresses, never host data.
+        // Both forward shapes stay fixed for the whole decode. Capture one graph per row count,
+        // shape and destination rows, and replay them after each upload. The graphs keep the
+        // arena addresses, never host data.
         let limits = crate::inputs::Limits { codebooks, vocab: cfg.vocab_size, audio_vocab: cfg.audio_vocab_size };
         let mut graphs = w.graphs.lock().map_err(|_| TtsError::Render("the graph cache is poisoned".into()))?;
-        for (t, at) in [(seq, cond_write.0), (target_len, uncond_write.0)] {
-            if graphs.contains_key(&(t, at)) {
+        for (rows, t, at) in [(n, seq, cond_write.0), (n, target_len, uncond_write.0)] {
+            if graphs.contains_key(&(rows, t, at)) {
                 continue;
             }
             // Warm up before capture. The first use of a kernel or a cuBLAS heuristic can
             // allocate memory, which capture does not allow.
-            w.arena.upload(gpu, &w.act.ids.prefix_as(&[codebooks, t]), &ids[..codebooks * t])?;
-            w.arena.upload(gpu, &w.act.mask.prefix_as(&[1, t]), &mask[..t])?;
-            forward_compute(w, cfg, gpu, blas, 1, t, None, at, &mut no_taps)?;
+            w.arena.upload(gpu, &w.act.ids.prefix_as(&[rows * codebooks, t]), &ids[..rows * codebooks * t])?;
+            w.arena.upload(gpu, &w.act.mask.prefix_as(&[rows, t]), &mask[..rows * t])?;
+            forward_compute(w, cfg, gpu, blas, rows, t, None, at, &mut no_taps)?;
             gpu.stream().synchronize().map_err(|e| TtsError::Render(e.to_string()))?;
             let graph = Graph::capture(gpu, || {
-                forward_compute(w, cfg, gpu, blas, 1, t, None, at, &mut no_taps).map_err(|e| GpuError::Driver(e.to_string()))
+                forward_compute(w, cfg, gpu, blas, rows, t, None, at, &mut no_taps).map_err(|e| GpuError::Driver(e.to_string()))
             })
             .map_err(|e| TtsError::Render(format!("could not capture the forward pass: {e}")))?;
-            graphs.insert((t, at), graph);
+            graphs.insert((rows, t, at), graph);
         }
-        let cond_graph = &graphs[&(seq, cond_write.0)];
-        let uncond_graph = &graphs[&(target_len, uncond_write.0)];
+        let cond_graph = &graphs[&(n, seq, cond_write.0)];
+        let uncond_graph = &graphs[&(n, target_len, uncond_write.0)];
 
         for step in 0..params.num_step {
             // A cancel check at the start of a step keeps the stop inside one step: the work
@@ -631,15 +770,18 @@ mod gpu {
                 progress(step, params.num_step);
                 continue;
             }
-            // 1. The conditioned row: the layout with the tokens written in. One row of `seq`.
-            ids[..codebooks * seq].copy_from_slice(&layout.ids);
-            for c in 0..codebooks {
-                ids[c * seq + target..c * seq + target + target_len].copy_from_slice(&tokens[c * target_len..(c + 1) * target_len]);
+            // 1. The conditioned rows: the layout with the tokens of every candidate written in.
+            for r in 0..n {
+                for c in 0..codebooks {
+                    let base = (r * codebooks + c) * seq;
+                    ids[base..base + seq].copy_from_slice(&layout.ids[c * seq..(c + 1) * seq]);
+                    ids[base + target..base + target + target_len].copy_from_slice(&tokens[r][c * target_len..(c + 1) * target_len]);
+                }
+                mask[r * seq..(r + 1) * seq].copy_from_slice(&layout.audio_mask);
             }
-            mask[..seq].copy_from_slice(&layout.audio_mask);
-            crate::inputs::check(&ids[..codebooks * seq], &mask[..seq], 1, seq, limits, None)?;
-            w.arena.upload(gpu, &w.act.ids.prefix_as(&[codebooks, seq]), &ids[..codebooks * seq])?;
-            w.arena.upload(gpu, &w.act.mask.prefix_as(&[1, seq]), &mask[..seq])?;
+            crate::inputs::check(&ids[..n * codebooks * seq], &mask[..n * seq], n, seq, limits, None)?;
+            w.arena.upload(gpu, &w.act.ids.prefix_as(&[n * codebooks, seq]), &ids[..n * codebooks * seq])?;
+            w.arena.upload(gpu, &w.act.mask.prefix_as(&[n, seq]), &mask[..n * seq])?;
             let started = Instant::now();
             cond_graph.launch(gpu).map_err(|e| TtsError::Render(e.to_string()))?;
             // A timed decode waits for the pass, so its time is the pass and not the launch. An
@@ -657,15 +799,19 @@ mod gpu {
             let guidance = params.guidance_at(step);
             let mut uncond_s = 0.0;
             if guided {
-                // 2. The unconditioned row: the target frames alone, no padding to `seq`. It writes
-                //    rows 0..target_len, so the conditioned target rows at `target..` stay intact.
-                for c in 0..codebooks {
-                    ids[c * target_len..(c + 1) * target_len].copy_from_slice(&tokens[c * target_len..(c + 1) * target_len]);
+                // 2. The unconditioned rows: the target frames alone, no padding to `seq`. They
+                //    write rows 0..n·target_len of their block, so the conditioned target rows at
+                //    `target..` stay intact.
+                for r in 0..n {
+                    for c in 0..codebooks {
+                        let base = (r * codebooks + c) * target_len;
+                        ids[base..base + target_len].copy_from_slice(&tokens[r][c * target_len..(c + 1) * target_len]);
+                    }
                 }
-                mask[..target_len].fill(1);
-                crate::inputs::check(&ids[..codebooks * target_len], &mask[..target_len], 1, target_len, limits, None)?;
-                w.arena.upload(gpu, &w.act.ids.prefix_as(&[codebooks, target_len]), &ids[..codebooks * target_len])?;
-                w.arena.upload(gpu, &w.act.mask.prefix_as(&[1, target_len]), &mask[..target_len])?;
+                mask[..n * target_len].fill(1);
+                crate::inputs::check(&ids[..n * codebooks * target_len], &mask[..n * target_len], n, target_len, limits, None)?;
+                w.arena.upload(gpu, &w.act.ids.prefix_as(&[n * codebooks, target_len]), &ids[..n * codebooks * target_len])?;
+                w.arena.upload(gpu, &w.act.mask.prefix_as(&[n, target_len]), &mask[..n * target_len])?;
                 let started = Instant::now();
                 uncond_graph.launch(gpu).map_err(|e| TtsError::Render(e.to_string()))?;
                 if times.is_some() {
@@ -677,40 +823,45 @@ mod gpu {
                 times.steps.push(StepTime { cond_s, uncond_s, guided });
             }
 
+            let pairs = codebooks * target_len;
+            // The logits plane of candidate `r`: its own target block in each pass.
+            let cond_plane = |r: usize| w.act.logits.rows_unaligned(cond_write.0 + r * seq + target, target_len);
+            let uncond_plane = |r: usize| w.act.logits.rows_unaligned(uncond_write.0 + r * target_len, target_len);
             if let Some((top_arena, tconf, tids, tvals)) = &topk {
                 // Only the top-k ids and values cross the bus. The engine's Philox stream cannot
                 // be reproduced, so the host applies our seeded Gumbel noise to these values.
-                let pairs = codebooks * target_len;
-                let c_plane = w.act.logits.rows_unaligned(target, target_len);
-                // A conditioned-only step has no unconditioned row: `(1 + 0)·c - 0·u` is `c`, so
-                // the conditioned plane stands in for `u` and the scale is 0.
-                let u_plane = if guided { w.act.logits.rows_unaligned(uncond_write.0, target_len) } else { c_plane.clone() };
-                product_topk(
-                    gpu, &w.arena, &c_plane, &u_plane, top_arena, tconf, tids, tvals, pairs, width, vocab, codebooks, mask_id, guidance,
-                    top_k,
-                )?;
-                let conf_values = top_arena.download::<f32>(gpu, tconf)?;
-                let token_ids = top_arena.download::<i32>(gpu, tids)?;
-                let token_vals = top_arena.download::<f32>(gpu, tvals)?;
-                for c in 0..codebooks {
-                    for p in 0..target_len {
-                        let index = c * target_len + p;
-                        if tokens[index] != mask_id as i32 {
-                            continue;
-                        }
-                        let pair = p * codebooks + c;
-                        let at = pair * top_k;
-                        let mut best = f32::NEG_INFINITY;
-                        let mut chosen = token_ids[at];
-                        for j in 0..top_k {
-                            let value = token_vals[at + j] / params.class_temperature + rng.gumbel();
-                            if value > best {
-                                best = value;
-                                chosen = token_ids[at + j];
+                for r in 0..n {
+                    let c_plane = cond_plane(r);
+                    // A conditioned-only step has no unconditioned row: `(1 + 0)·c - 0·u` is `c`,
+                    // so the conditioned plane stands in for `u` and the scale is 0.
+                    let u_plane = if guided { uncond_plane(r) } else { c_plane.clone() };
+                    product_topk(
+                        gpu, &w.arena, &c_plane, &u_plane, top_arena, tconf, tids, tvals, pairs, width, vocab, codebooks, mask_id,
+                        guidance, top_k,
+                    )?;
+                    let conf_values = top_arena.download::<f32>(gpu, tconf)?;
+                    let token_ids = top_arena.download::<i32>(gpu, tids)?;
+                    let token_vals = top_arena.download::<f32>(gpu, tvals)?;
+                    for c in 0..codebooks {
+                        for p in 0..target_len {
+                            let index = c * target_len + p;
+                            if tokens[r][index] != mask_id as i32 {
+                                continue;
                             }
+                            let pair = p * codebooks + c;
+                            let at = pair * top_k;
+                            let mut best = f32::NEG_INFINITY;
+                            let mut chosen = token_ids[at];
+                            for j in 0..top_k {
+                                let value = token_vals[at + j] / params.class_temperature + rngs[r].gumbel();
+                                if value > best {
+                                    best = value;
+                                    chosen = token_ids[at + j];
+                                }
+                            }
+                            scores[r][index] = conf_values[pair] - c as f32 * params.layer_penalty;
+                            picks[r][index] = chosen;
                         }
-                        scores[index] = conf_values[pair] - c as f32 * params.layer_penalty;
-                        picks[index] = chosen;
                     }
                 }
             }
@@ -719,57 +870,65 @@ mod gpu {
             if params.mode == Mode::Deterministic || params.class_temperature <= 0.0 {
                 // 2. The guided peak on the GPU: one block per (position, codebook) pair. The two
                 //    logit planes stay on the device, so a step moves 13.4 KiB to the host.
-                let pairs = codebooks * target_len;
-                let c_plane = w.act.logits.rows_unaligned(target, target_len);
-                let u_plane = if guided { w.act.logits.rows_unaligned(uncond_write.0, target_len) } else { c_plane.clone() };
                 let conf = w.act.conf.prefix_as(&[pairs]);
                 let pick = w.act.pick.prefix_as(&[pairs]);
-                jeuvoice_gpu::ops::guide_peak(
-                    gpu, &w.arena, &c_plane, &u_plane, &conf, &pick, pairs, width, vocab, codebooks, mask_id, guidance,
-                )?;
-                let conf_values: Vec<f32> = w.arena.download::<f32>(gpu, &conf)?;
-                let pick_values: Vec<i32> = w.arena.download::<i32>(gpu, &pick)?;
-                for c in 0..codebooks {
-                    for p in 0..target_len {
-                        let pair = p * codebooks + c;
-                        let index = c * target_len + p;
-                        scores[index] = conf_values[pair] - c as f32 * params.layer_penalty;
-                        picks[index] = pick_values[pair];
+                for r in 0..n {
+                    let c_plane = cond_plane(r);
+                    let u_plane = if guided { uncond_plane(r) } else { c_plane.clone() };
+                    jeuvoice_gpu::ops::guide_peak(
+                        gpu, &w.arena, &c_plane, &u_plane, &conf, &pick, pairs, width, vocab, codebooks, mask_id, guidance,
+                    )?;
+                    let conf_values: Vec<f32> = w.arena.download::<f32>(gpu, &conf)?;
+                    let pick_values: Vec<i32> = w.arena.download::<i32>(gpu, &pick)?;
+                    for c in 0..codebooks {
+                        for p in 0..target_len {
+                            let pair = p * codebooks + c;
+                            let index = c * target_len + p;
+                            scores[r][index] = conf_values[pair] - c as f32 * params.layer_penalty;
+                            picks[r][index] = pick_values[pair];
+                        }
                     }
                 }
             }
-            // A frame outside the inpaint span keeps its known token: its score is minus
-            // infinity before the top-k, so neither the score nor the Gumbel noise can pick it.
-            if let Some(input) = inpaint {
-                mask_outside_span(&mut scores, codebooks, target_len, &input.span);
-            }
-            // The position noise of the product mode, drawn once per masked pair in
-            // codebook-major order, so one seed is repeatable. With temperature 0 the score is
-            // untouched, and the product mode gives exactly the deterministic tokens.
-            if params.mode == Mode::Product && params.position_temperature > 0.0 {
-                for index in 0..codebooks * target_len {
-                    if tokens[index] == mask_id as i32 {
-                        scores[index] = scores[index] / params.position_temperature + rng.gumbel();
+            // The position choice of every candidate, each with its own stream. A frame outside
+            // the inpaint span keeps its known token: its score is minus infinity before the
+            // top-k, so neither the score nor the Gumbel noise can pick it.
+            for r in 0..n {
+                if let Some(input) = inpaint {
+                    mask_outside_span(&mut scores[r], codebooks, target_len, &input.span);
+                }
+                // The position noise of the product mode, drawn once per masked pair in
+                // codebook-major order, so one seed is repeatable. With temperature 0 the score
+                // is untouched, and the product mode gives the deterministic tokens.
+                if params.mode == Mode::Product && params.position_temperature > 0.0 {
+                    for index in 0..codebooks * target_len {
+                        if tokens[r][index] == mask_id as i32 {
+                            scores[r][index] = scores[r][index] / params.position_temperature + rngs[r].gumbel();
+                        }
                     }
                 }
-            }
-            // 4. The `k` most confident positions among the still masked ones.
-            let masked: Vec<bool> = tokens.iter().map(|&t| t == mask_id as i32).collect();
-            for index in pick_positions(&scores, &masked, counts[step]) {
-                tokens[index] = picks[index];
+                // 4. The `k` most confident positions among the still masked ones.
+                let masked: Vec<bool> = tokens[r].iter().map(|&t| t == mask_id as i32).collect();
+                for index in pick_positions(&scores[r], &masked, counts[step]) {
+                    tokens[r][index] = picks[r][index];
+                }
             }
             progress(step, params.num_step);
         }
 
-        if tokens.iter().any(|&t| t == mask_id as i32) {
-            return Err(TtsError::Render("the decode left masked frames: the schedule did not fill them".into()));
+        let mut out = Vec::with_capacity(n);
+        for tokens in tokens {
+            if tokens.iter().any(|&t| t == mask_id as i32) {
+                return Err(TtsError::Render("the decode left masked frames: the schedule did not fill them".into()));
+            }
+            // An inpaint decode must leave every known frame as it was. A changed token means the
+            // span or the schedule was wrong, so the take is not usable.
+            if let Some(input) = inpaint {
+                check_identity(&tokens, input.known, codebooks, target_len, &input.span)?;
+            }
+            out.push(Tokens { codebooks, len: target_len, ids: tokens });
         }
-        // An inpaint decode must leave every known frame as it was. A changed token means the
-        // span or the schedule was wrong, so the take is not usable.
-        if let Some(input) = inpaint {
-            check_identity(&tokens, input.known, codebooks, target_len, &input.span)?;
-        }
-        Ok(Tokens { codebooks, len: target_len, ids: tokens })
+        Ok(out)
     }
 }
 #[cfg(test)]
@@ -1045,26 +1204,39 @@ mod tests {
 
     #[test]
     fn the_two_logit_blocks_of_a_step_never_overlap() {
-        // Every shape a decode can have: the conditioned pass writes its whole sequence, the
-        // unconditioned one the target frames only. Without a prompt the target block starts at
-        // row 25 or lower, so a shared start of zero would overwrite most of it.
-        for seq in 2..=T_MAX {
-            for target_len in 1..seq {
-                let ((c_at, c_rows), (u_at, u_rows)) = logit_write_rows(seq, target_len);
-                let target = seq - target_len;
-                assert!(
-                    c_at + c_rows <= u_at || u_at + u_rows <= target,
-                    "seq {seq} of {target_len} frames: the conditioned rows {c_at}..{} and the unconditioned rows {u_at}..{} overlap the target block at {target}",
-                    c_at + c_rows,
-                    u_at + u_rows
-                );
-                assert!(
-                    u_at + u_rows <= 2 * T_MAX,
-                    "seq {seq} of {target_len} frames: the unconditioned logits end at {}, past the arena",
-                    u_at + u_rows
-                );
+        // Every shape and every candidate count a decode can have: the conditioned pass writes
+        // `n·seq` rows, the unconditioned one `n·target_len` rows in its own block.
+        for n in 1..=MAX_CANDIDATES {
+            for seq in 2..=T_MAX {
+                for target_len in 1..seq {
+                    let ((c_at, c_rows), (u_at, u_rows)) = logit_write_rows(n, seq, target_len);
+                    let target = seq - target_len;
+                    assert!(
+                        c_at + c_rows <= u_at || u_at + u_rows <= target,
+                        "{n} rows of {seq} positions and {target_len} frames: the conditioned rows {c_at}..{} and the unconditioned rows {u_at}..{} overlap the target block at {target}",
+                        c_at + c_rows,
+                        u_at + u_rows
+                    );
+                    assert!(
+                        u_at + u_rows <= 2 * MAX_CANDIDATES * T_MAX,
+                        "{n} rows of {seq} positions and {target_len} frames: the unconditioned logits end at {}, past the arena",
+                        u_at + u_rows
+                    );
+                    // The conditioned block itself must fit the logits tensor too.
+                    assert!(c_at + c_rows <= 2 * MAX_CANDIDATES * T_MAX);
+                }
             }
         }
+    }
+
+    #[test]
+    fn a_batch_over_the_plan_runs_as_several_decodes() {
+        // The plan holds two rows per candidate. A longer list is not an error: it is split.
+        assert_eq!(batch_chunks(MAX_CANDIDATES), vec![MAX_CANDIDATES]);
+        assert_eq!(batch_chunks(1), vec![1]);
+        let many = MAX_CANDIDATES + 2;
+        assert_eq!(batch_chunks(many), vec![MAX_CANDIDATES, 2]);
+        assert_eq!(batch_chunks(0), Vec::<usize>::new());
     }
 
     #[test]

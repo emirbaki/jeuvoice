@@ -52,6 +52,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     match args.first().map(String::as_str) {
         Some("render") => render_command(&args[1..]),
         Some("inpaint") => inpaint_command(&args[1..]),
+        Some("retake") => retake_command(&args[1..]),
         Some("golden") => golden_command(&args[1..]),
         _ => Err(usage().into()),
     }
@@ -64,6 +65,7 @@ fn usage() -> String {
     text.push_str(
         "  bench inpaint --take <wav> --tokens <file> --text-file <txt> --words <json> --redo i,j --variant <name> --out <dir> [knobs]\n",
     );
+    text.push_str("  bench retake  --sentences <jsonl> --ids <id> --variant <name> --out <dir> [knobs]\n");
     text.push_str("  bench golden  <out.bin> [--preset <dir>]\n");
     text.push_str("knobs: --num-step N --t-shift X --guidance G --cfg-steps a..b --weights f16|int8 --batch-candidates N\n");
     text.push_str("       --seeds 1,101,2001  --model <dir>  --adapter <dir>  --adapter-scale X\n");
@@ -79,6 +81,8 @@ struct Knobs {
     guidance: f32,
     /// Guidance only on these steps; outside them the conditioned row alone. `None` is today.
     cfg_steps: Option<(usize, usize)>,
+    /// The candidates one decode loop runs. 1 is the old path: one candidate at a time.
+    batch_candidates: usize,
     mode: Mode,
     position_temperature: f32,
 }
@@ -90,6 +94,7 @@ impl Default for Knobs {
             t_shift: 0.1,
             guidance: 2.5,
             cfg_steps: None,
+            batch_candidates: 1,
             mode: Mode::Product,
             position_temperature: POSITION_TEMPERATURE,
         }
@@ -163,10 +168,10 @@ fn knobs_of(args: &Args, preset: &Preset) -> Result<Knobs, Box<dyn std::error::E
         return Err("only --weights f16 runs today; the int8 weights are the next task".into());
     }
     let batch: usize = args.number("--batch-candidates")?.unwrap_or(1);
-    if batch != 1 {
-        return Err("--batch-candidates is a stub: batched candidates come with the int8 task".into());
+    if batch == 0 {
+        return Err("--batch-candidates needs at least one candidate".into());
     }
-    let mut knobs = Knobs { num_step: preset.num_step, guidance: preset.guidance, ..Knobs::default() };
+    let mut knobs = Knobs { num_step: preset.num_step, guidance: preset.guidance, batch_candidates: batch, ..Knobs::default() };
     if let Some(value) = args.number("--num-step")? {
         knobs.num_step = value;
     }
@@ -597,26 +602,85 @@ fn inpaint_command(argv: &[String]) -> Result<(), Box<dyn std::error::Error>> {
             "word {word_index} {:?}: frames {}..{} of {} ({} new), window {}..{}, tail {}",
             pick.text, pick.frames.start, pick.frames.end, known.len, pick.new_frames, window.start, window.end, pick.tail
         );
+        let slug: String = pick.text.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+        let make = |seed: u64| InpaintRequest {
+            text: &part_text,
+            language: Some(language.as_str()),
+            instruct: None,
+            prompt: loaded.prompt.as_ref(),
+            params: knobs.params(seed),
+            known: &known,
+            span: pick.frames.clone(),
+            new_frames: pick.new_frames,
+            tail: pick.tail,
+            take_samples: Some(&part_samples),
+            window: Some(window.clone()),
+        };
+        if knobs.batch_candidates > 1 && seeds.len() > 1 {
+            // The same window, every seed in one decode loop. Then each seed alone, so the
+            // tokens of the batch and of the single runs can be compared.
+            vram.reset();
+            let started = Instant::now();
+            let (audios, stages) = loaded.voice.render_inpaint_many(&make(seeds[0]), &seeds, &mut |_, _| {}, None, true)?;
+            let batch_s = started.elapsed().as_secs_f64();
+            let peak = vram.peak_mb().saturating_sub(idle);
+            let audio_s = audios[0].wave.len() as f64 / RATE as f64;
+            for (i, audio) in audios.iter().enumerate() {
+                write_wav(&out.join(format!("w{word_index:02}_{slug}_b{}.wav", seeds[i])), &audio.wave, RATE)?;
+            }
+            let mut single_s = 0.0f64;
+            let mut diffs = Vec::new();
+            for (i, &seed) in seeds.iter().enumerate() {
+                let started = Instant::now();
+                let (one, _) = loaded.voice.render_inpaint_timed(&make(seed), &mut |_, _| {}, None, true)?;
+                single_s += started.elapsed().as_secs_f64();
+                let batched = audios[i].tokens.as_ref().expect("the batch keeps the tokens");
+                let single = one.tokens.as_ref().expect("a single render keeps the tokens");
+                diffs.push(serde_json::json!({
+                    "seed": seed,
+                    "tokens": single.len * single.codebooks,
+                    "differ": batched.ids.iter().zip(&single.ids).filter(|(a, b)| a != b).count(),
+                }));
+            }
+            println!(
+                "word {word_index} {:?}: {} candidates batched in {:.2} s against {:.2} s one by one (x{:.2}), {:.2} s audio, peak +{peak} MiB",
+                pick.text,
+                seeds.len(),
+                batch_s,
+                single_s,
+                single_s / batch_s.max(1e-9),
+                audio_s
+            );
+            rows.push(serde_json::json!({
+                "kind": "batch",
+                "variant": variant,
+                "word_index": word_index,
+                "word": pick.text,
+                "span": [pick.frames.start, pick.frames.end],
+                "new_frames": pick.new_frames,
+                "window": [window.start, window.end],
+                "tail": pick.tail,
+                "candidates": seeds.len(),
+                "batch_s": batch_s,
+                "single_s": single_s,
+                "speedup": single_s / batch_s.max(1e-9),
+                "audio_s": audio_s,
+                "prep_s": stages.prep_s,
+                "decode_s": stages.decode_s,
+                "step_cond_s": stages.steps.cond_s(),
+                "step_uncond_s": stages.steps.uncond_s(),
+                "peak_vram_mb": peak,
+                "identity": diffs,
+            }));
+            continue;
+        }
         for &seed in &seeds {
-            let req = InpaintRequest {
-                text: &part_text,
-                language: Some(language.as_str()),
-                instruct: None,
-                prompt: loaded.prompt.as_ref(),
-                params: knobs.params(seed),
-                known: &known,
-                span: pick.frames.clone(),
-                new_frames: pick.new_frames,
-                tail: pick.tail,
-                take_samples: Some(&part_samples),
-                window: Some(window.clone()),
-            };
+            let req = make(seed);
             vram.reset();
             let started = Instant::now();
             let (audio, stages) = loaded.voice.render_inpaint_timed(&req, &mut |_, _| {}, None, true)?;
             let total_s = started.elapsed().as_secs_f64();
             let audio_s = audio.wave.len() as f64 / RATE as f64;
-            let slug: String = pick.text.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
             let wav = out.join(format!("w{word_index:02}_{slug}_c{seed}.wav"));
             write_wav(&wav, &audio.wave, RATE)?;
             let peak = vram.peak_mb().saturating_sub(idle);
@@ -675,6 +739,131 @@ fn read_words(path: &Path) -> Result<Vec<jeuvoice_omnivoice::inpaint::TimedWord>
         });
     }
     Ok(out)
+}
+
+/// The paragraph retake: N candidates of one part in one decode loop against N single runs.
+///
+/// This is the "Try 3 more" path: the same part text and prompt, three seeds. The batched run
+/// writes `part N: <id>_b<seed>.wav`, the single runs are timed for the comparison, and the tokens
+/// of each candidate are compared with its single run.
+fn retake_command(argv: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let args = Args::new(argv);
+    let sentences_path = PathBuf::from(args.get("--sentences").ok_or("retake needs --sentences <jsonl>")?);
+    let variant = args.str("--variant").ok_or("retake needs --variant <name>")?;
+    let out = PathBuf::from(args.get("--out").ok_or("retake needs --out <dir>")?);
+    let seeds: Vec<u64> = match args.str("--seeds") {
+        Some(text) => text.split(',').map(|s| s.trim().parse()).collect::<Result<_, _>>()?,
+        None => SEEDS.to_vec(),
+    };
+    std::fs::create_dir_all(&out)?;
+    let mut sentences = read_sentences(&sentences_path)?;
+    if let Some(ids) = args.str("--ids") {
+        let keep: Vec<String> = ids.split(',').map(|s| s.trim().to_string()).collect();
+        sentences.retain(|s| keep.contains(&s.id));
+    }
+    let idle = used_vram_mb().unwrap_or(0);
+    let loaded = load(&args)?;
+    let knobs = knobs_of(&args, &loaded.preset)?;
+    let vram = Vram::start();
+    let mut rows: Vec<serde_json::Value> = Vec::new();
+    for sentence in &sentences {
+        let parts = plan_parts_pron(&sentence.text, &terms_of(sentence, "en"), &terms_of(sentence, "quote"), &[], &[]);
+        let part = parts.first().ok_or_else(|| format!("item {} gives no part", sentence.id))?;
+        let make = |seed: u64| PartRequest {
+            text: &part.text,
+            language: Some(part.language.as_str()),
+            instruct: None,
+            prompt: loaded.prompt.as_ref(),
+            params: knobs.params(seed),
+            speed: 1.0,
+            tr: loaded.tr,
+        };
+        // The shape of this part is new to the graph cache: one control step fills it.
+        loaded.voice.render_tokens(&PartRequest { params: Params { num_step: 1, ..knobs.params(0) }, ..make(0) }, &mut |_, _| {}, None)?;
+        vram.reset();
+        let started = Instant::now();
+        let (audios, stages) = loaded.voice.render_many(&make(seeds[0]), &seeds, &mut |_, _| {}, None, true)?;
+        let batch_s = started.elapsed().as_secs_f64();
+        let peak = vram.peak_mb().saturating_sub(idle);
+        let audio_s = audios[0].wave.len() as f64 / RATE as f64;
+        for (i, audio) in audios.iter().enumerate() {
+            let wav = out.join(format!("{}_b{}.wav", sentence.id, seeds[i]));
+            write_wav(&wav, &audio.wave, RATE)?;
+            // The same row shape as `bench render`, so `bench_score` and `bench_ab` read the
+            // batched takes like any other folder.
+            rows.push(serde_json::json!({
+                "kind": "item",
+                "id": sentence.id,
+                "item_kind": sentence.kind,
+                "seed": seeds[i],
+                "language": part.language,
+                "text": sentence.text,
+                "text_norm": part.text,
+                "frames": audio.tokens.as_ref().map(|t| t.len),
+                "audio_s": audio.wave.len() as f64 / RATE as f64,
+                "prep_s": stages.prep_s,
+                "decode_s": stages.decode_s,
+                "decoder_s": 0.0,
+                "step_cond_s": stages.steps.cond_s(),
+                "step_uncond_s": stages.steps.uncond_s(),
+                "guided_steps": stages.steps.steps.iter().filter(|s| s.guided).count(),
+                "total_s": batch_s,
+                "rtf": batch_s / (audio.wave.len() as f64 / RATE as f64).max(1e-9),
+                "peak_vram_mb": peak,
+                "wav": wav.display().to_string(),
+                "tokens": serde_json::Value::Null,
+                "batch": true,
+            }));
+        }
+        let mut single_s = 0.0f64;
+        let mut identity = Vec::new();
+        for (i, &seed) in seeds.iter().enumerate() {
+            let started = Instant::now();
+            let (one, _) = loaded.voice.render_many(&make(seed), &[seed], &mut |_, _| {}, None, true)?;
+            single_s += started.elapsed().as_secs_f64();
+            let batched = audios[i].tokens.as_ref().expect("the batch keeps the tokens");
+            let single = one[0].tokens.as_ref().expect("a single render keeps the tokens");
+            identity.push(serde_json::json!({
+                "seed": seed,
+                "frames": single.len,
+                "differ": batched.ids.iter().zip(&single.ids).filter(|(a, b)| a != b).count(),
+            }));
+        }
+        println!(
+            "{}: {} candidates batched in {:.2} s against {:.2} s one by one (x{:.2}), {:.2} s audio, peak +{peak} MiB",
+            sentence.id,
+            seeds.len(),
+            batch_s,
+            single_s,
+            single_s / batch_s.max(1e-9),
+            audio_s
+        );
+        rows.push(serde_json::json!({
+            "kind": "batch",
+            "variant": variant,
+            "id": sentence.id,
+            "candidates": seeds.len(),
+            "frames": audios[0].tokens.as_ref().map(|t| t.len),
+            "batch_s": batch_s,
+            "single_s": single_s,
+            "speedup": single_s / batch_s.max(1e-9),
+            "audio_s": audio_s,
+            "prep_s": stages.prep_s,
+            "decode_s": stages.decode_s,
+            "step_cond_s": stages.steps.cond_s(),
+            "step_uncond_s": stages.steps.uncond_s(),
+            "peak_vram_mb": peak,
+            "identity": identity,
+        }));
+    }
+    rows.push(serde_json::json!({
+        "kind": "end",
+        "peak_vram_mb": vram.peak_mb().saturating_sub(idle),
+        "finished": now(),
+    }));
+    write_jsonl(&out.join("timings.jsonl"), &rows)?;
+    eprintln!("wrote {}", out.join("timings.jsonl").display());
+    Ok(())
 }
 
 /// One item row of `timings.jsonl`.

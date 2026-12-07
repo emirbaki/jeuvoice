@@ -23,8 +23,12 @@ use crate::{Result, TtsError};
 /// The most positions one pass can hold, from the decode plan. A render of 8.4 s uses 486; the
 /// prompt and the target of a long take stay under 1024.
 pub const T_MAX: usize = crate::decode::T_MAX;
-/// The two rows of a pass: the conditioned and the unconditioned input of the guidance.
-pub const BATCH: usize = 2;
+/// The most candidates one decode loop runs together. The picker and "Try 3 more" ask for three;
+/// a larger request is split into batches of this size.
+pub const MAX_CANDIDATES: usize = crate::decode::MAX_CANDIDATES;
+/// The rows of one pass: two per candidate, the conditioned and the unconditioned row of the
+/// classifier-free guidance.
+pub const BATCH: usize = 2 * MAX_CANDIDATES;
 
 /// The activations of one pass, flattened over the batch: a row of the sequence is one row of
 /// the tensors, so the GEMMs and the row kernels take slices with `Tensor::rows`.
@@ -84,8 +88,10 @@ impl Activations {
             gate_up: plan.add(DType::F16, &[rows, 2 * mlp]),
             logits: plan.add(DType::F32, &[rows, cfg.audio_head_rows()]),
             inv_freq: plan.add(DType::F32, &[hd / 2]),
-            conf: plan.add(DType::F32, &[cfg.num_audio_codebook * t]),
-            pick: plan.add(DType::I32, &[cfg.num_audio_codebook * t]),
+            // One confidence and one pick per (codebook, frame) of a candidate; a batch of
+            // candidates reuses the same slice for each one, and the largest batch is planned.
+            conf: plan.add(DType::F32, &[MAX_CANDIDATES * cfg.num_audio_codebook * t]),
+            pick: plan.add(DType::I32, &[MAX_CANDIDATES * cfg.num_audio_codebook * t]),
             ids: plan.add(DType::I32, &[b * cfg.num_audio_codebook, t]),
             mask: plan.add(DType::I32, &[b, t]),
             valid: plan.add(DType::I32, &[b]),
@@ -95,10 +101,10 @@ impl Activations {
 
 /// Every weight of the checkpoint by its file name, in the arena, plus the activations.
 pub struct OmniVoiceWeights {
-    /// Captured forward graphs, keyed by the number of positions and the first row of the
-    /// logits that the pass writes. Declared before `arena` so drop destroys the graphs before
-    /// the buffers their nodes read.
-    pub graphs: Mutex<HashMap<(usize, usize), Graph>>,
+    /// Captured forward graphs, keyed by the row count, the number of positions and the first
+    /// row of the logits that the pass writes. Declared before `arena` so drop destroys the
+    /// graphs before the buffers their nodes read.
+    pub graphs: Mutex<HashMap<(usize, usize, usize), Graph>>,
     pub arena: Arena,
     pub act: Activations,
     pub weight_bytes: usize,

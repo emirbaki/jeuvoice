@@ -16,11 +16,11 @@ use crate::TtsError;
 use crate::audio_decode::{decode_wave, post_process};
 use crate::audio_weights::AudioWeights;
 use crate::config::OmniVoiceConfig;
-use crate::decode::{Inpaint, Params, Tokens, decode, decode_inpaint, decode_inpaint_timed};
+use crate::decode::{Inpaint, Params, Tokens, decode, decode_inpaint_timed, decode_many, decode_many_timed};
 use crate::duration::{TrLength, estimate_frames_for};
 use crate::parts::{Part, seed_for};
 use crate::prompt_file::ClonePrompt;
-use crate::text::{Bpe, build_layout};
+use crate::text::{Bpe, Layout, build_layout};
 use crate::token_file;
 use crate::weights::OmniVoiceWeights;
 
@@ -207,26 +207,8 @@ impl Voice {
         cancel: Option<&AtomicBool>,
         per_step: bool,
     ) -> Result<(Tokens, TokenStages)> {
-        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
-            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
-            None => (None, &[][..], 0),
-        };
         let started = Instant::now();
-        // The duration estimate reads the prompt only when the prompt text says something.
-        let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
-        let frames = estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr);
-        let layout = build_layout(
-            &self.bpe,
-            self.cfg.num_audio_codebook,
-            self.cfg.audio_mask_id as i32,
-            req.text,
-            ref_text,
-            req.language,
-            req.instruct,
-            prompt_ids,
-            prompt_len,
-            frames,
-        )?;
+        let (prompt_len, frames, layout) = self.prepared(req)?;
         let prep_s = started.elapsed().as_secs_f64();
         let started = Instant::now();
         let mut steps = crate::decode::StepTimes::default();
@@ -250,6 +232,124 @@ impl Voice {
         };
         let decode_s = started.elapsed().as_secs_f64();
         Ok((tokens, TokenStages { prep_s, decode_s, steps }))
+    }
+
+    /// The duration estimate and the text layout of one request: the prompt length, the target
+    /// frames and the step-0 sequence.
+    fn prepared(&self, req: &PartRequest) -> Result<(usize, usize, Layout)> {
+        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
+            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
+            None => (None, &[][..], 0),
+        };
+        // The duration estimate reads the prompt only when the prompt text says something.
+        let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
+        let frames = estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr);
+        let layout = build_layout(
+            &self.bpe,
+            self.cfg.num_audio_codebook,
+            self.cfg.audio_mask_id as i32,
+            req.text,
+            ref_text,
+            req.language,
+            req.instruct,
+            prompt_ids,
+            prompt_len,
+            frames,
+        )?;
+        Ok((prompt_len, frames, layout))
+    }
+
+    /// Render N candidates of one part in one decode loop, each with its own seed.
+    ///
+    /// The tokens of candidate `i` are the tokens a single render with `seeds[i]` gives. A part
+    /// over the chunk threshold keeps the old path: its chunks decode one by one and the
+    /// candidates run one after another, because a chunked part has no single token row.
+    ///
+    /// `per_step` also fills the timings of the two passes, as [`Self::render_tokens_timed`] does.
+    pub fn render_many(
+        &self,
+        req: &PartRequest,
+        seeds: &[u64],
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+        per_step: bool,
+    ) -> Result<(Vec<PartAudio>, TokenStages)> {
+        if seeds.is_empty() {
+            return Err(TtsError::Render("a render of candidates needs at least one seed".into()));
+        }
+        if seeds.len() == 1 {
+            let (audio, stages) = self.render_many_one(req, seeds, progress, cancel, per_step)?;
+            return Ok((audio, stages));
+        }
+        if crate::chunk::split_part(req.text, self.expected_frames(req)).is_some() {
+            let mut out = Vec::with_capacity(seeds.len());
+            let mut stages = TokenStages::default();
+            for &seed in seeds {
+                let one = PartRequest { params: Params { seed, ..req.params }, ..*req };
+                let (audio, s) = self.render_many_one(&one, &[seed], progress, cancel, per_step)?;
+                stages.prep_s += s.prep_s;
+                stages.decode_s += s.decode_s;
+                out.extend(audio);
+            }
+            return Ok((out, stages));
+        }
+        let (audio, stages) = self.render_many_one(req, seeds, progress, cancel, per_step)?;
+        Ok((audio, stages))
+    }
+
+    /// One decode loop over `seeds`, then the audio decoder of every candidate.
+    fn render_many_one(
+        &self,
+        req: &PartRequest,
+        seeds: &[u64],
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+        per_step: bool,
+    ) -> Result<(Vec<PartAudio>, TokenStages)> {
+        let started = Instant::now();
+        let (prompt_len, frames, layout) = self.prepared(req)?;
+        let prep_s = started.elapsed().as_secs_f64();
+        let started = Instant::now();
+        let mut steps = crate::decode::StepTimes::default();
+        let tokens = if per_step {
+            decode_many_timed(
+                &self.weights,
+                &self.cfg,
+                &self.gpu,
+                &self.blas,
+                &layout,
+                prompt_len,
+                frames,
+                &req.params,
+                seeds,
+                None,
+                progress,
+                cancel,
+                &mut steps,
+            )?
+        } else {
+            decode_many(
+                &self.weights,
+                &self.cfg,
+                &self.gpu,
+                &self.blas,
+                &layout,
+                prompt_len,
+                frames,
+                &req.params,
+                seeds,
+                None,
+                progress,
+                cancel,
+            )?
+        };
+        let decode_s = started.elapsed().as_secs_f64();
+        let mut out = Vec::with_capacity(tokens.len());
+        for t in tokens {
+            let wave = self.wave_from_tokens(&t, req.prompt.map(|p| p.rms))?;
+            out.push(PartAudio { wave, tokens: Some(t) });
+        }
+        Ok((out, TokenStages { prep_s, decode_s, steps }))
     }
 
     /// The audio decoder and the post-process: the ids in, a finished 24 kHz part out.
@@ -285,6 +385,26 @@ impl Voice {
         cancel: Option<&AtomicBool>,
         per_step: bool,
     ) -> Result<(PartAudio, TokenStages)> {
+        let (mut audio, stages) = self.render_inpaint_many(req, &[req.params.seed], progress, cancel, per_step)?;
+        Ok((audio.remove(0), stages))
+    }
+
+    /// Render N candidates of one inpaint request in one decode loop, each with its own seed.
+    ///
+    /// Every candidate starts from the same take, masks the same span and keeps every frame
+    /// outside it, so the candidates differ only by their seed and their unmask order. The
+    /// window path splices each candidate into its own copy of the part.
+    pub fn render_inpaint_many(
+        &self,
+        req: &InpaintRequest,
+        seeds: &[u64],
+        progress: &mut dyn FnMut(usize, usize),
+        cancel: Option<&AtomicBool>,
+        per_step: bool,
+    ) -> Result<(Vec<PartAudio>, TokenStages)> {
+        if seeds.is_empty() {
+            return Err(TtsError::Render("an inpaint of candidates needs at least one seed".into()));
+        }
         let mut stages = TokenStages::default();
         // A window that covers the whole part is the old path: one post-process on the whole
         // wave keeps the sound the user already accepted.
@@ -299,8 +419,7 @@ impl Voice {
             && let Some(part) = req.take_samples
             && !part.is_empty()
         {
-            let audio = self.render_inpaint_window(req, window, part, progress, cancel, per_step, &mut stages)?;
-            return Ok((audio, stages));
+            return self.render_inpaint_window_many(req, window, part, seeds, progress, cancel, per_step);
         }
         let started = Instant::now();
         let target = crate::inpaint::build_target(req.known, req.span.clone(), req.new_frames, req.tail)?;
@@ -325,7 +444,7 @@ impl Voice {
         let input = Inpaint { known: &target.known, span: target.span.clone() };
         let started = Instant::now();
         let tokens = if per_step {
-            decode_inpaint_timed(
+            decode_many_timed(
                 &self.weights,
                 &self.cfg,
                 &self.gpu,
@@ -334,13 +453,14 @@ impl Voice {
                 prompt_len,
                 target.len,
                 &req.params,
+                seeds,
                 Some(&input),
                 progress,
                 cancel,
                 &mut stages.steps,
             )?
         } else {
-            decode_inpaint(
+            decode_many(
                 &self.weights,
                 &self.cfg,
                 &self.gpu,
@@ -349,39 +469,47 @@ impl Voice {
                 prompt_len,
                 target.len,
                 &req.params,
+                seeds,
                 Some(&input),
                 progress,
                 cancel,
             )?
         };
         stages.decode_s = started.elapsed().as_secs_f64();
-        // The wave of the target, before the post-process, so the tail samples cut cleanly.
-        let mut wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
-        if target.tail_frames > 0 {
-            let cut = crate::silence::silence_samples().min(wave.len());
-            wave.truncate(wave.len() - cut);
+        let mut out = Vec::with_capacity(tokens.len());
+        for tokens in tokens {
+            // The wave of the target, before the post-process, so the tail samples cut cleanly.
+            let mut wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
+            if target.tail_frames > 0 {
+                let cut = crate::silence::silence_samples().min(wave.len());
+                wave.truncate(wave.len() - cut);
+            }
+            let wave = post_process(&wave, req.prompt.map(|p| p.rms));
+            // The tail frames described samples that are no longer in the wave: leave them out.
+            let tokens = crate::inpaint::strip_tail(&tokens, target.tail_frames);
+            out.push(PartAudio { wave, tokens: Some(tokens) });
         }
-        let wave = post_process(&wave, req.prompt.map(|p| p.rms));
-        // The tail frames described samples that are no longer in the wave: leave them out.
-        let tokens = crate::inpaint::strip_tail(&tokens, target.tail_frames);
-        Ok((PartAudio { wave, tokens: Some(tokens) }, stages))
+        Ok((out, stages))
     }
 
-    /// The short-context path: decode the window around the span and splice it into the part.
+    /// The short-context path for N candidates: decode the window once for all of them and splice
+    /// each candidate into its own copy of the part.
     ///
-    /// The wave comes back as the whole part, so every caller keeps the old contract. The
-    /// level of the window is matched to the part before the splice, and each join gets a
-    /// 10 ms crossfade. The tokens come back as the whole take row.
-    fn render_inpaint_window(
+    /// The wave comes back as the whole part, so every caller keeps the old contract. The level
+    /// of the window is matched to the part before the splice, and each join gets a 10 ms
+    /// crossfade. The tokens come back as the whole take row.
+    #[allow(clippy::too_many_arguments)]
+    fn render_inpaint_window_many(
         &self,
         req: &InpaintRequest,
         window: Range<usize>,
         part: &[f32],
+        seeds: &[u64],
         progress: &mut dyn FnMut(usize, usize),
         cancel: Option<&AtomicBool>,
         per_step: bool,
-        stages: &mut TokenStages,
-    ) -> Result<PartAudio> {
+    ) -> Result<(Vec<PartAudio>, TokenStages)> {
+        let mut stages = TokenStages::default();
         let started = Instant::now();
         let known = crate::inpaint::slice_tokens(req.known, window.clone())?;
         let span = req.span.start - window.start..req.span.end - window.start;
@@ -407,7 +535,7 @@ impl Voice {
         let input = Inpaint { known: &target.known, span: target.span.clone() };
         let started = Instant::now();
         let tokens = if per_step {
-            decode_inpaint_timed(
+            decode_many_timed(
                 &self.weights,
                 &self.cfg,
                 &self.gpu,
@@ -416,13 +544,14 @@ impl Voice {
                 prompt_len,
                 target.len,
                 &req.params,
+                seeds,
                 Some(&input),
                 progress,
                 cancel,
                 &mut stages.steps,
             )?
         } else {
-            decode_inpaint(
+            decode_many(
                 &self.weights,
                 &self.cfg,
                 &self.gpu,
@@ -431,27 +560,32 @@ impl Voice {
                 prompt_len,
                 target.len,
                 &req.params,
+                seeds,
                 Some(&input),
                 progress,
                 cancel,
             )?
         };
         stages.decode_s = started.elapsed().as_secs_f64();
-        let mut wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
-        if target.tail_frames > 0 {
-            let cut = crate::silence::silence_samples().min(wave.len());
-            wave.truncate(wave.len() - cut);
+        let mut out = Vec::with_capacity(tokens.len());
+        for tokens in tokens {
+            let mut wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
+            if target.tail_frames > 0 {
+                let cut = crate::silence::silence_samples().min(wave.len());
+                wave.truncate(wave.len() - cut);
+            }
+            // The whole-part path normalises a part to one level. A window sits inside a part
+            // that already has that level, so match the level of the region it replaces instead.
+            let gain = crate::inpaint::level_gain(part, &wave, window.clone(), req.span.clone(), RATE);
+            for v in &mut wave {
+                *v *= gain;
+            }
+            let wave = crate::inpaint::splice_window(part, &wave, window.clone(), RATE);
+            let generated = crate::inpaint::strip_tail(&tokens, target.tail_frames);
+            let tokens = crate::inpaint::replace_window(req.known, window.clone(), &generated)?;
+            out.push(PartAudio { wave, tokens: Some(tokens) });
         }
-        // The whole-part path normalises a part to one level. A window sits inside a part that
-        // already has that level, so match the level of the region it replaces instead.
-        let gain = crate::inpaint::level_gain(part, &wave, window.clone(), req.span.clone(), RATE);
-        for v in &mut wave {
-            *v *= gain;
-        }
-        let wave = crate::inpaint::splice_window(part, &wave, window.clone(), RATE);
-        let generated = crate::inpaint::strip_tail(&tokens, target.tail_frames);
-        let tokens = crate::inpaint::replace_window(req.known, window, &generated)?;
-        Ok(PartAudio { wave, tokens: Some(tokens) })
+        Ok((out, stages))
     }
 
     /// Tokens and audio in one call.
@@ -898,7 +1032,7 @@ mod tests {
 
     #[test]
     fn every_chunk_gets_the_voice_prompt_of_the_part() {
-        let prompt = ClonePrompt::new(vec![1; 8], 0.126, "kısa bir referans.".into()).unwrap();
+        let prompt = ClonePrompt::new(vec![1; 8], 0.126, "kışa bir referans.".into()).unwrap();
         let chunks: Vec<String> = vec!["bir.".into(), "iki.".into()];
         let req = PartRequest { prompt: Some(&prompt), ..chunk_request("bir. iki.", 10) };
         let mut seen: Vec<(u64, Option<String>)> = Vec::new();
@@ -909,7 +1043,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             seen,
-            vec![(10, Some("kısa bir referans.".to_string())), (11, Some("kısa bir referans.".to_string()))],
+            vec![(10, Some("kışa bir referans.".to_string())), (11, Some("kışa bir referans.".to_string()))],
             "the prompt is the same for both chunks and the seed counts up"
         );
     }
