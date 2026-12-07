@@ -1,6 +1,6 @@
 //! The rolling log file, the startup lines, the panic hook and the report text.
 //!
-//! Every line holds the UTC time, the level, the module and the text. The file
+//! Every line holds the local time, the level, the module and the text. The file
 //! rotates at [`MAX_BYTES`] and the app keeps [`KEEP_FILES`] files in
 //! `<app data>/logs`. Secrets never reach the log: the startup lines hold no token
 //! and no key.
@@ -281,14 +281,56 @@ pub fn install_panic_hook() {
 }
 
 /// `2026-12-06 18:00:00.123` in UTC.
+/// The local wall-clock time of one line.
+///
+/// The log is for the user, so it shows the local time, not UTC. `GetLocalTime` gives the
+/// Windows wall clock with the daylight rule already applied; a build without it falls back to
+/// UTC.
 fn timestamp() -> String {
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    let secs = now.as_secs() as i64;
-    let millis = now.subsec_millis();
+    #[cfg(windows)]
+    {
+        let mut now = WinTime::default();
+        // SAFETY: the pointer is to a local SYSTEMTIME that the call fills.
+        unsafe { GetLocalTime(&mut now) };
+        if now.year != 0 {
+            return format!(
+                "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}",
+                now.year, now.month, now.day, now.hour, now.minute, now.second, now.milliseconds
+            );
+        }
+    }
+    let time = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    utc_stamp(time.as_secs() as i64, time.subsec_millis())
+}
+
+/// The UTC stamp, for a build without the Windows local time.
+#[cfg_attr(windows, allow(dead_code))]
+fn utc_stamp(secs: i64, millis: u32) -> String {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400);
     let (year, month, day) = civil_from_days(days);
     format!("{year:04}-{month:02}-{day:02} {:02}:{:02}:{:02}.{millis:03}", rem / 3_600, rem / 60 % 60, rem % 60)
+}
+
+/// The Windows wall clock, as `kernel32!GetLocalTime` fills it.
+#[cfg(windows)]
+#[repr(C)]
+#[derive(Default)]
+struct WinTime {
+    year: u16,
+    month: u16,
+    day_of_week: u16,
+    day: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+    milliseconds: u16,
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetLocalTime(time: *mut WinTime);
 }
 
 /// The Gregorian date from days since 1970-01-01 (Howard Hinnant's algorithm).
