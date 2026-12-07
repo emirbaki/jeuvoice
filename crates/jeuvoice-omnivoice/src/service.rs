@@ -151,10 +151,24 @@ impl Voice {
         cache_dir: Option<&Path>,
         keep_host: bool,
     ) -> Result<(Voice, Option<crate::weights::HostWeights>)> {
+        Self::load_cached_with(model_dir, adapter, adapter_scale, cache_dir, keep_host, crate::weights::WeightFormat::F16)
+    }
+
+    /// [`Self::load_cached`] with the block matrices as f16 or as int8. A voice loaded from a
+    /// host copy keeps the format of that copy.
+    pub fn load_cached_with(
+        model_dir: &Path,
+        adapter: Option<&Path>,
+        adapter_scale: f32,
+        cache_dir: Option<&Path>,
+        keep_host: bool,
+        format: crate::weights::WeightFormat,
+    ) -> Result<(Voice, Option<crate::weights::HostWeights>)> {
         let gpu = Gpu::open(0)?;
         let blas = Blas::load(&gpu)?;
         let cfg = OmniVoiceConfig::from_file(&model_dir.join("config.json"))?;
-        let (weights, host) = OmniVoiceWeights::load_cached(&gpu, model_dir, adapter, adapter_scale, &cfg, cache_dir, keep_host)?;
+        let (weights, host) =
+            OmniVoiceWeights::load_cached_with(&gpu, model_dir, adapter, adapter_scale, &cfg, cache_dir, keep_host, format)?;
         let bpe = Bpe::load(&model_dir.join("tokenizer.json"))?;
         let audio = AudioWeights::load(&gpu, model_dir)?;
         Ok((Voice { gpu, blas, cfg, bpe, weights, audio }, host))
@@ -521,6 +535,22 @@ impl Voice {
             _ => (None, None),
         };
         estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr)
+    }
+
+    /// The bytes of the model weights in the arena: f16 everywhere, or int8 codes for the four
+    /// linear matrices of each block.
+    pub fn weight_bytes(&self) -> usize {
+        self.weights.weight_bytes
+    }
+
+    /// The bytes of the activations that the arena holds for one pass.
+    pub fn activation_bytes(&self) -> usize {
+        self.weights.activation_bytes
+    }
+
+    /// How the block matrices are stored.
+    pub fn weight_format(&self) -> crate::weights::WeightFormat {
+        self.weights.format
     }
 }
 

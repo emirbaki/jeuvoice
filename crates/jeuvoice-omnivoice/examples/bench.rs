@@ -29,6 +29,7 @@ use jeuvoice_omnivoice::parts::plan_parts_pron;
 use jeuvoice_omnivoice::prompt_file::ClonePrompt;
 use jeuvoice_omnivoice::service::{PartRequest, RATE, Voice, write_wav};
 use jeuvoice_omnivoice::token_file;
+use jeuvoice_omnivoice::weights::WeightFormat;
 
 /// The seeds of the bench: three per item, so the seed spread can be scored.
 const SEEDS: [u64; 3] = [1, 101, 2001];
@@ -37,7 +38,7 @@ const SEEDS: [u64; 3] = [1, 101, 2001];
 const POSITION_TEMPERATURE: f32 = 5.0;
 
 /// The text of `bench golden`. Short, so the check costs one decode.
-const GOLDEN_TEXT: &str = "merhaba dünya";
+const GOLDEN_TEXT: &str = "merhaba dÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¼nya";
 const GOLDEN_SEED: u64 = 42;
 
 fn main() {
@@ -79,6 +80,8 @@ struct Knobs {
     guidance: f32,
     /// Guidance only on these steps; outside them the conditioned row alone. `None` is today.
     cfg_steps: Option<(usize, usize)>,
+    /// f16 everywhere, or int8 codes for the four linear matrices of each block.
+    weights: WeightFormat,
     mode: Mode,
     position_temperature: f32,
 }
@@ -90,6 +93,7 @@ impl Default for Knobs {
             t_shift: 0.1,
             guidance: 2.5,
             cfg_steps: None,
+            weights: WeightFormat::F16,
             mode: Mode::Product,
             position_temperature: POSITION_TEMPERATURE,
         }
@@ -156,17 +160,20 @@ impl Args {
     }
 }
 
-fn knobs_of(args: &Args, preset: &Preset) -> Result<Knobs, Box<dyn std::error::Error>> {
-    if let Some(weights) = args.get("--weights")
-        && weights != "f16"
-    {
-        return Err("only --weights f16 runs today; the int8 weights are the next task".into());
+/// The weight format of the run: --weights f16|int8, default f16.
+fn weight_format_of(args: &Args) -> Result<WeightFormat, Box<dyn std::error::Error>> {
+    match args.get("--weights") {
+        None => Ok(WeightFormat::F16),
+        Some(tag) => WeightFormat::from_tag(tag).ok_or_else(|| format!("--weights needs f16 or int8, not {tag}").into()),
     }
+}
+
+fn knobs_of(args: &Args, preset: &Preset, weights: WeightFormat) -> Result<Knobs, Box<dyn std::error::Error>> {
     let batch: usize = args.number("--batch-candidates")?.unwrap_or(1);
     if batch != 1 {
         return Err("--batch-candidates is a stub: batched candidates come with the int8 task".into());
     }
-    let mut knobs = Knobs { num_step: preset.num_step, guidance: preset.guidance, ..Knobs::default() };
+    let mut knobs = Knobs { num_step: preset.num_step, guidance: preset.guidance, weights, ..Knobs::default() };
     if let Some(value) = args.number("--num-step")? {
         knobs.num_step = value;
     }
@@ -321,9 +328,11 @@ struct Loaded {
     preset: Preset,
     cold_s: f64,
     warm_s: f64,
+    /// The bytes of the model weights in the arena.
+    weight_bytes: usize,
 }
 
-fn load(args: &Args) -> Result<Loaded, Box<dyn std::error::Error>> {
+fn load(args: &Args, format: WeightFormat) -> Result<Loaded, Box<dyn std::error::Error>> {
     let appdata = std::env::var("APPDATA").ok();
     let models = jeuvoice_omnivoice::paths::data_models_dir(None, appdata.as_deref())?;
     let preset_dir = match args.str("--preset") {
@@ -361,8 +370,9 @@ fn load(args: &Args) -> Result<Loaded, Box<dyn std::error::Error>> {
 
     let cache = models.parent().map(|p| p.join("weights-cache"));
     let started = Instant::now();
-    let (first, host) = Voice::load_cached(&model_dir, adapter.as_deref(), scale, cache.as_deref(), true)?;
+    let (first, host) = Voice::load_cached_with(&model_dir, adapter.as_deref(), scale, cache.as_deref(), true, format)?;
     let cold_s = started.elapsed().as_secs_f64();
+    let weight_bytes = first.weight_bytes();
     // The warm load is the app's second load: the prepared weights come straight from host RAM.
     // The first voice goes before the second opens the card, or the two do not fit on 4 GB.
     let (voice, warm_s) = match host {
@@ -375,12 +385,14 @@ fn load(args: &Args) -> Result<Loaded, Box<dyn std::error::Error>> {
         None => (first, cold_s),
     };
     eprintln!(
-        "load: cold {cold_s:.2} s, warm {warm_s:.2} s; adapter {} at scale {scale}; prompt {}",
+        "load: cold {cold_s:.2} s, warm {warm_s:.2} s; adapter {} at scale {scale}; prompt {}; weights {} MB ({})",
         adapter.as_ref().map_or("none".to_string(), |p| p.display().to_string()),
-        prompt.as_ref().map_or("none".to_string(), |p| format!("{} frames", p.frames()))
+        prompt.as_ref().map_or("none".to_string(), |p| format!("{} frames", p.frames())),
+        weight_bytes / (1024 * 1024),
+        format.tag()
     );
     let tr = TrLength { on: true, rate: Some(args.number("--tr-rate")?.unwrap_or_else(|| preset.tr_rate(&models))) };
-    Ok(Loaded { voice, prompt, tr, preset, cold_s, warm_s })
+    Ok(Loaded { voice, prompt, tr, preset, cold_s, warm_s, weight_bytes })
 }
 
 /// The clone prompt of a reference clip, with the app's front end.
@@ -433,8 +445,9 @@ fn render_command(argv: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     // The idle level is read before the model loads: the peak of a run must be the whole card of
     // a render, model and activations, above the desktop's own use.
     let idle = used_vram_mb().unwrap_or(0);
-    let loaded = load(&args)?;
-    let knobs = knobs_of(&args, &loaded.preset)?;
+    let format = weight_format_of(&args)?;
+    let loaded = load(&args, format)?;
+    let knobs = knobs_of(&args, &loaded.preset, format)?;
     let vram = Vram::start();
     eprintln!("idle video memory {idle} MiB; {} items x {} seeds", sentences.len(), seeds.len());
 
@@ -446,6 +459,8 @@ fn render_command(argv: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         "load_cold_s": loaded.cold_s,
         "load_warm_s": loaded.warm_s,
         "prompt_frames": loaded.prompt.as_ref().map(|p| p.frames()).unwrap_or(0),
+        "weight_bytes": loaded.weight_bytes,
+        "weights": knobs.weights.tag(),
         "tr_rate": loaded.tr.rate,
         "num_step": knobs.num_step,
         "t_shift": knobs.t_shift,
@@ -569,8 +584,9 @@ fn inpaint_command(argv: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let part_samples = part.samples;
 
     let idle = used_vram_mb().unwrap_or(0);
-    let loaded = load(&args)?;
-    let knobs = knobs_of(&args, &loaded.preset)?;
+    let format = weight_format_of(&args)?;
+    let loaded = load(&args, format)?;
+    let knobs = knobs_of(&args, &loaded.preset, format)?;
     let vram = Vram::start();
     let mut rows: Vec<serde_json::Value> = Vec::new();
     rows.push(serde_json::json!({
@@ -720,7 +736,7 @@ fn item_row(
 fn golden_command(argv: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let out = PathBuf::from(argv.first().ok_or("golden needs an output file")?);
     let args = Args::new(argv);
-    let loaded = load(&args)?;
+    let loaded = load(&args, WeightFormat::F16)?;
     let params = Knobs { cfg_steps: None, ..Knobs::default() }.params(GOLDEN_SEED);
     let req = PartRequest { text: GOLDEN_TEXT, language: Some("tr"), instruct: None, prompt: None, params, speed: 1.0, tr: loaded.tr };
     let tokens = loaded.voice.render_tokens(&req, &mut |_, _| {}, None)?;

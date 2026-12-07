@@ -93,6 +93,51 @@ impl Activations {
     }
 }
 
+/// How the linear matrices of the 28 blocks are stored on the card.
+///
+/// `F16` is the engine of 2026-12-06: every weight is f16 (1.23 GB of backbone weights).
+/// `Int8` keeps the four linear matrices of each block (qkv, o, gate_up, down) as int8 codes with
+/// one f16 scale per output channel: the backbone drops to about two thirds, and the activations,
+/// the embeddings, the norms and the audio head stay f16. The codes are exact in f16, so the
+/// tensor cores still take f16 operands (see `jeuvoice_gpu::ops::gemm_w8a16`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeightFormat {
+    F16,
+    Int8,
+}
+
+impl WeightFormat {
+    /// The name the weight cache key and the environment variable use.
+    pub fn tag(self) -> &'static str {
+        match self {
+            WeightFormat::F16 => "f16",
+            WeightFormat::Int8 => "int8",
+        }
+    }
+
+    /// The format of `JEUVOICE_WEIGHTS`, or `None` for an unknown word.
+    pub fn from_tag(text: &str) -> Option<WeightFormat> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "f16" => Some(WeightFormat::F16),
+            "int8" => Some(WeightFormat::Int8),
+            _ => None,
+        }
+    }
+}
+
+/// True for the four linear matrices of a block that the int8 path quantizes. The embeddings,
+/// the norms and the audio head never match.
+fn quantizable(name: &str) -> bool {
+    name.ends_with(".self_attn.qkv_proj.weight")
+        || name.ends_with(".self_attn.o_proj.weight")
+        || name.ends_with(".mlp.gate_up_proj.weight")
+        || name.ends_with(".mlp.down_proj.weight")
+}
+
+/// The suffix of the int8 codes and of their scales in the cache and the host copy.
+const INT8_SUFFIX: &str = "#int8";
+const SCALE_SUFFIX: &str = "#scale";
+
 /// Every weight of the checkpoint by its file name, in the arena, plus the activations.
 pub struct OmniVoiceWeights {
     /// Captured forward graphs, keyed by the number of positions and the first row of the
@@ -105,7 +150,11 @@ pub struct OmniVoiceWeights {
     pub activation_bytes: usize,
     /// The seconds the load took, the LoRA merge and the uploads included.
     pub load_seconds: f64,
+    /// How the block matrices are stored.
+    pub format: WeightFormat,
     tensors: HashMap<String, Tensor>,
+    /// The int8 codes and the f16 scales of the quantized matrices, by weight name.
+    int8: HashMap<String, (Tensor, Tensor)>,
 }
 
 /// True when this weight stays in f32: the norms (the LayerNorm and the per-head q/k norm).
@@ -124,6 +173,7 @@ pub struct HostTensor {
 pub enum HostData {
     F16(Vec<half::f16>),
     F32(Vec<f32>),
+    I8(Vec<i8>),
 }
 
 impl HostData {
@@ -131,6 +181,7 @@ impl HostData {
         match self {
             HostData::F16(v) => v.len() * 2,
             HostData::F32(v) => v.len() * 4,
+            HostData::I8(v) => v.len(),
         }
     }
 }
@@ -156,6 +207,12 @@ impl HostWeights {
 /// The key of a prepared weight set: the base and adapter files and the strength. A changed
 /// file, adapter or strength gives another key, so a stale cache is never read.
 pub fn weights_key(model_dir: &Path, adapter: Option<&Path>, strength: f32) -> Result<String> {
+    weights_key_for(model_dir, adapter, strength, WeightFormat::F16)
+}
+
+/// The key of a prepared weight set in one weight format. The format is part of the key, so an
+/// f16 cache is never read as an int8 one.
+pub fn weights_key_for(model_dir: &Path, adapter: Option<&Path>, strength: f32, format: WeightFormat) -> Result<String> {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     fn text(h: &mut u64, s: &str) {
         for b in s.as_bytes() {
@@ -182,6 +239,10 @@ pub fn weights_key(model_dir: &Path, adapter: Option<&Path>, strength: f32) -> R
         }
     }
     text(&mut h, &strength.to_bits().to_string());
+    if format != WeightFormat::F16 {
+        // The f16 key stays as it was, so an install keeps its existing cache file.
+        text(&mut h, format.tag());
+    }
     Ok(format!("{h:016x}"))
 }
 
@@ -278,12 +339,17 @@ impl CacheWriter {
 fn dtype_byte(dtype: DType) -> u8 {
     match dtype {
         DType::F16 => 1,
+        DType::I8 => 2,
         _ => 0,
     }
 }
 
 fn byte_dtype(b: u8) -> DType {
-    if b == 1 { DType::F16 } else { DType::F32 }
+    match b {
+        1 => DType::F16,
+        2 => DType::I8,
+        _ => DType::F32,
+    }
 }
 
 fn f32_bytes(values: &[f32]) -> &[u8] {
@@ -294,6 +360,11 @@ fn f32_bytes(values: &[f32]) -> &[u8] {
 fn half_bytes(values: &[half::f16]) -> &[u8] {
     // SAFETY: `f16` is two plain bytes and the slice keeps the data alive for the call.
     unsafe { std::slice::from_raw_parts(values.as_ptr().cast::<u8>(), values.len() * 2) }
+}
+
+fn i8_bytes(values: &[i8]) -> &[u8] {
+    // SAFETY: `i8` is one plain byte and the slice keeps the data alive for the call.
+    unsafe { std::slice::from_raw_parts(values.as_ptr().cast::<u8>(), values.len()) }
 }
 
 impl OmniVoiceWeights {
@@ -334,12 +405,28 @@ impl OmniVoiceWeights {
         cache_dir: Option<&Path>,
         keep_host: bool,
     ) -> Result<(OmniVoiceWeights, Option<HostWeights>)> {
+        Self::load_cached_with(gpu, model_dir, adapter, adapter_strength, cfg, cache_dir, keep_host, WeightFormat::F16)
+    }
+
+    /// [`Self::load_cached`] in the chosen weight format. `Int8` quantizes the four linear
+    /// matrices of the 28 blocks after the LoRA merge; everything else stays f16 or f32.
+    #[allow(clippy::too_many_arguments)]
+    pub fn load_cached_with(
+        gpu: &Gpu,
+        model_dir: &Path,
+        adapter: Option<&Path>,
+        adapter_strength: f32,
+        cfg: &OmniVoiceConfig,
+        cache_dir: Option<&Path>,
+        keep_host: bool,
+        format: WeightFormat,
+    ) -> Result<(OmniVoiceWeights, Option<HostWeights>)> {
         cfg.check()?;
         if !adapter_strength.is_finite() {
             return Err(TtsError::ModelLoad(format!("the adapter strength {adapter_strength} is not a number")));
         }
         let started = Instant::now();
-        let key = weights_key(model_dir, adapter, adapter_strength)?;
+        let key = weights_key_for(model_dir, adapter, adapter_strength, format)?;
         if let Some(dir) = cache_dir {
             let path = dir.join(format!("merged-{key}.f16"));
             if path.is_file() {
@@ -372,7 +459,7 @@ impl OmniVoiceWeights {
         // The plan: every float tensor of the checkpoint, and the activations after them. The
         // fused matrices (P3) replace their parts, so the parts are not planned.
         let mut plan = ArenaPlan::new();
-        let mut planned: Vec<(String, Tensor, bool)> = Vec::new();
+        let mut planned: Vec<PlannedWeight> = Vec::new();
         let mut fused: HashMap<String, Vec<String>> = HashMap::new();
         for name in base.names() {
             let e = base.get(name).expect("the name came from the index");
@@ -385,14 +472,27 @@ impl OmniVoiceWeights {
             match fused_group(name) {
                 Some((fused_name, parts)) => {
                     let (rows, cols) = fused_shape(&base, &parts)?;
-                    let t = plan.add(DType::F16, &[rows, cols]);
-                    planned.push((fused_name.clone(), t, false));
+                    if format == WeightFormat::Int8 && quantizable(&fused_name) {
+                        let data = plan.add(DType::I8, &[rows, cols]);
+                        let scale = plan.add(DType::F16, &[rows]);
+                        planned.push(PlannedWeight { name: fused_name.clone(), data, scale: Some(scale), f32_keep: false });
+                    } else {
+                        let data = plan.add(DType::F16, &[rows, cols]);
+                        planned.push(PlannedWeight { name: fused_name.clone(), data, scale: None, f32_keep: false });
+                    }
                     fused.insert(fused_name, parts);
                 }
                 None => {
                     let f32_keep = stays_f32(name);
-                    let dtype = if f32_keep { DType::F32 } else { DType::F16 };
-                    planned.push((name.to_string(), plan.add(dtype, &e.shape), f32_keep));
+                    if format == WeightFormat::Int8 && !f32_keep && quantizable(name) {
+                        let (rows, cols) = (e.shape[0], e.shape[1]);
+                        let data = plan.add(DType::I8, &[rows, cols]);
+                        let scale = plan.add(DType::F16, &[rows]);
+                        planned.push(PlannedWeight { name: name.to_string(), data, scale: Some(scale), f32_keep: false });
+                    } else {
+                        let dtype = if f32_keep { DType::F32 } else { DType::F16 };
+                        planned.push(PlannedWeight { name: name.to_string(), data: plan.add(dtype, &e.shape), scale: None, f32_keep });
+                    }
                 }
             }
         }
@@ -407,7 +507,10 @@ impl OmniVoiceWeights {
             None => AdapterScale::trained(1.0, 1),
         };
 
-        let mut writer = cache_dir.and_then(|dir| match CacheWriter::create(dir, &key, planned.len()) {
+        // An int8 matrix writes two entries (the codes and the scales), so the count is not the
+        // number of planned weights.
+        let entries = planned.iter().map(|p| if p.scale.is_some() { 2 } else { 1 }).sum();
+        let mut writer = cache_dir.and_then(|dir| match CacheWriter::create(dir, &key, entries) {
             Ok(w) => Some(w),
             Err(e) => {
                 eprintln!("the voice weight cache is not written: {e}");
@@ -416,42 +519,76 @@ impl OmniVoiceWeights {
         });
         let mut host_entries = keep_host.then(Vec::new);
         let mut tensors = HashMap::new();
-        for (name, t, f32_keep) in planned {
+        let mut int8: HashMap<String, (Tensor, Tensor)> = HashMap::new();
+        for p in planned {
+            let PlannedWeight { name, data, scale: scale_t, f32_keep } = p;
             // A fused matrix reads its parts in order, each with its own LoRA merge.
             let values = match fused.remove(&name) {
                 None => read_merged(&base, adapter_idx.as_ref(), &name, scale)?,
                 Some(parts) => {
-                    let mut all = Vec::with_capacity(t.numel());
+                    let mut all = Vec::with_capacity(data.numel());
                     for part in &parts {
                         all.extend(read_merged(&base, adapter_idx.as_ref(), part, scale)?);
                     }
                     all
                 }
             };
-            if f32_keep {
-                arena.upload(gpu, &t, &values)?;
+            if let Some(scale_t) = scale_t {
+                // Symmetric per-row quantization of the merged f32 weights: the LoRA merge is
+                // already in the values, so the codes describe the adapter as trained.
+                let (rows, cols) = (data.shape()[0], data.shape()[1]);
+                let (codes, scales) = jeuvoice_gpu::ops::quantize_rows(&values, rows, cols);
+                arena.upload(gpu, &data, &codes)?;
+                arena.upload(gpu, &scale_t, &scales)?;
                 if let Some(w) = writer.as_mut() {
-                    w.entry(&name, t.dtype(), &t.shape(), f32_bytes(&values))?;
+                    w.entry(&format!("{name}{INT8_SUFFIX}"), DType::I8, &data.shape(), i8_bytes(&codes))?;
+                    w.entry(&format!("{name}{SCALE_SUFFIX}"), DType::F16, &scale_t.shape(), half_bytes(&scales))?;
+                }
+                if let Some(entries) = host_entries.as_mut() {
+                    entries.push(HostTensor {
+                        name: format!("{name}{INT8_SUFFIX}"),
+                        dtype: DType::I8,
+                        shape: data.shape().to_vec(),
+                        data: HostData::I8(codes),
+                    });
+                    entries.push(HostTensor {
+                        name: format!("{name}{SCALE_SUFFIX}"),
+                        dtype: DType::F16,
+                        shape: scale_t.shape().to_vec(),
+                        data: HostData::F16(scales),
+                    });
+                }
+                int8.insert(name, (data, scale_t));
+            } else if f32_keep {
+                arena.upload(gpu, &data, &values)?;
+                if let Some(w) = writer.as_mut() {
+                    w.entry(&name, data.dtype(), &data.shape(), f32_bytes(&values))?;
                 }
                 if let Some(entries) = host_entries.as_mut() {
                     entries.push(HostTensor {
                         name: name.clone(),
-                        dtype: t.dtype(),
-                        shape: t.shape().to_vec(),
+                        dtype: data.dtype(),
+                        shape: data.shape().to_vec(),
                         data: HostData::F32(values),
                     });
                 }
+                tensors.insert(name, data);
             } else {
                 let half: Vec<half::f16> = values.iter().map(|&v| half::f16::from_f32(v)).collect();
-                arena.upload(gpu, &t, &half)?;
+                arena.upload(gpu, &data, &half)?;
                 if let Some(w) = writer.as_mut() {
-                    w.entry(&name, t.dtype(), &t.shape(), half_bytes(&half))?;
+                    w.entry(&name, data.dtype(), &data.shape(), half_bytes(&half))?;
                 }
                 if let Some(entries) = host_entries.as_mut() {
-                    entries.push(HostTensor { name: name.clone(), dtype: t.dtype(), shape: t.shape().to_vec(), data: HostData::F16(half) });
+                    entries.push(HostTensor {
+                        name: name.clone(),
+                        dtype: data.dtype(),
+                        shape: data.shape().to_vec(),
+                        data: HostData::F16(half),
+                    });
                 }
+                tensors.insert(name, data);
             }
-            tensors.insert(name, t);
         }
 
         // The RoPE table, once. The positions follow the head-row layout of the pass, and
@@ -474,7 +611,9 @@ impl OmniVoiceWeights {
                 weight_bytes,
                 activation_bytes,
                 load_seconds: started.elapsed().as_secs_f64(),
+                format,
                 tensors,
+                int8,
             },
             host,
         ))
@@ -491,13 +630,17 @@ impl OmniVoiceWeights {
         let activation_bytes = plan.total_bytes() - weight_bytes;
         let arena = Arena::new(gpu, &plan)?;
         let mut tensors = HashMap::new();
+        let mut all: HashMap<String, Tensor> = HashMap::new();
         for (e, t) in host.entries.iter().zip(planned) {
             match &e.data {
                 HostData::F16(v) => arena.upload(gpu, &t, v)?,
                 HostData::F32(v) => arena.upload(gpu, &t, v)?,
+                HostData::I8(v) => arena.upload(gpu, &t, v)?,
             }
-            tensors.insert(e.name.clone(), t);
+            all.insert(e.name.clone(), t);
         }
+        let (format, int8) = split_int8(&mut all);
+        tensors.extend(all);
         let inv = jeuvoice_gpu::ops::rope_inv_freq(cfg.rope_theta, cfg.head_dim);
         arena.upload(gpu, &act.inv_freq, &inv)?;
         Ok(OmniVoiceWeights {
@@ -507,7 +650,9 @@ impl OmniVoiceWeights {
             weight_bytes,
             activation_bytes,
             load_seconds: started.elapsed().as_secs_f64(),
+            format,
             tensors,
+            int8,
         })
     }
 
@@ -562,10 +707,21 @@ impl OmniVoiceWeights {
         let arena = Arena::new(gpu, &plan)?;
         let mut tensors = HashMap::new();
         let mut host_entries = keep_host.then(Vec::new);
+        let mut all: HashMap<String, Tensor> = HashMap::new();
         for (m, t) in meta.iter().zip(planned) {
             reader.seek(SeekFrom::Start(m.data_pos)).map_err(cache_error)?;
-            let count = (m.bytes as usize) / if m.dtype == DType::F16 { 2 } else { 4 };
+            let count = (m.bytes as usize) / m.dtype.size();
             match m.dtype {
+                DType::I8 => {
+                    let mut data = vec![0i8; count];
+                    reader
+                        .read_exact(unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), m.bytes as usize) })
+                        .map_err(cache_error)?;
+                    arena.upload(gpu, &t, &data)?;
+                    if let Some(entries) = host_entries.as_mut() {
+                        entries.push(HostTensor { name: m.name.clone(), dtype: m.dtype, shape: m.shape.clone(), data: HostData::I8(data) });
+                    }
+                }
                 DType::F16 => {
                     let mut data = vec![half::f16::ZERO; count];
                     reader
@@ -597,8 +753,10 @@ impl OmniVoiceWeights {
                     }
                 }
             }
-            tensors.insert(m.name.clone(), t);
+            all.insert(m.name.clone(), t);
         }
+        let (format, int8) = split_int8(&mut all);
+        tensors.extend(all);
         let inv = jeuvoice_gpu::ops::rope_inv_freq(cfg.rope_theta, cfg.head_dim);
         arena.upload(gpu, &act.inv_freq, &inv)?;
         let host = host_entries.map(|entries| HostWeights { key: key.to_string(), entries });
@@ -610,7 +768,9 @@ impl OmniVoiceWeights {
                 weight_bytes,
                 activation_bytes,
                 load_seconds: started.elapsed().as_secs_f64(),
+                format,
                 tensors,
+                int8,
             },
             host,
         ))
@@ -635,6 +795,11 @@ impl OmniVoiceWeights {
         self.tensors.contains_key(name)
     }
 
+    /// The int8 codes and the f16 scales of `name`, when the model holds it as int8.
+    pub fn get_int8(&self, name: &str) -> Option<(&Tensor, &Tensor)> {
+        self.int8.get(name).map(|(codes, scale)| (codes, scale))
+    }
+
     pub fn len(&self) -> usize {
         self.tensors.len()
     }
@@ -642,6 +807,33 @@ impl OmniVoiceWeights {
     pub fn is_empty(&self) -> bool {
         self.tensors.is_empty()
     }
+}
+
+/// One planned weight: the arena tensor(s) that hold it.
+struct PlannedWeight {
+    name: String,
+    /// The f16 or f32 weights, or the int8 codes.
+    data: Tensor,
+    /// The f16 per-row scales of an int8 matrix.
+    scale: Option<Tensor>,
+    f32_keep: bool,
+}
+
+/// Split the uploaded tensors into the plain weights and the int8 pairs.
+///
+/// The cache and the host copy name the codes `name#int8` and the scales `name#scale`, so the
+/// model rebuilds its int8 map from the names alone, whichever path loaded it.
+fn split_int8(all: &mut HashMap<String, Tensor>) -> (WeightFormat, HashMap<String, (Tensor, Tensor)>) {
+    let mut int8 = HashMap::new();
+    let keys: Vec<String> = all.keys().cloned().collect();
+    for key in keys {
+        let Some(name) = key.strip_suffix(INT8_SUFFIX) else { continue };
+        let Some(codes) = all.remove(&key) else { continue };
+        let Some(scale) = all.remove(&format!("{name}{SCALE_SUFFIX}")) else { continue };
+        int8.insert(name.to_string(), (codes, scale));
+    }
+    let format = if int8.is_empty() { WeightFormat::F16 } else { WeightFormat::Int8 };
+    (format, int8)
 }
 
 /// The parts of the fused attention matrix, in row order: q | k | v.

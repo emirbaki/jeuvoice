@@ -1047,10 +1047,16 @@ impl LocalVoice for RustVoice {
         }
         .map_err(|e| e.to_string())?;
         let started = std::time::Instant::now();
-        // `JEUVOICE_WEIGHT_CACHE=0` turns the disk cache and the host copy off, so a developer
+        // `JEUVOICE_WEIGHTS=0` turns the disk cache and the host copy off, so a developer
         // can measure the old load path on the same build.
         let cache_on = std::env::var("JEUVOICE_WEIGHT_CACHE").map(|v| v != "0").unwrap_or(true);
-        let key = jeuvoice_omnivoice::weights::weights_key(&dir, adapter, adapter_scale).map_err(|e| e.to_string())?;
+        // `JEUVOICE_WEIGHTS=int8` runs the dev build of the int8 block weights. The default is
+        // f16 until the user approves the int8 voice.
+        let format = std::env::var("JEUVOICE_WEIGHTS")
+            .ok()
+            .and_then(|v| jeuvoice_omnivoice::weights::WeightFormat::from_tag(&v))
+            .unwrap_or(jeuvoice_omnivoice::weights::WeightFormat::F16);
+        let key = jeuvoice_omnivoice::weights::weights_key_for(&dir, adapter, adapter_scale, format).map_err(|e| e.to_string())?;
         // A host copy of the same key is the fastest load: no disk, no merge.
         if cache_on
             && let Some(host) = self.host.as_ref()
@@ -1066,9 +1072,15 @@ impl LocalVoice for RustVoice {
         let force_host = std::env::var("JEUVOICE_WEIGHT_HOST").map(|v| v == "1").unwrap_or(false);
         let keep_host = cache_on && (force_host || crate::services::mem::free_ram_gb().is_some_and(|gb| gb >= 6.0));
         let cache = app_data_dir().join("weights-cache");
-        let (voice, host) =
-            jeuvoice_omnivoice::service::Voice::load_cached(&dir, adapter, adapter_scale, cache_on.then_some(cache.as_path()), keep_host)
-                .map_err(|e| e.to_string())?;
+        let (voice, host) = jeuvoice_omnivoice::service::Voice::load_cached_with(
+            &dir,
+            adapter,
+            adapter_scale,
+            cache_on.then_some(cache.as_path()),
+            keep_host,
+            format,
+        )
+        .map_err(|e| e.to_string())?;
         if !keep_host {
             eprintln!("the host weight copy is skipped: free RAM is under 6 GB");
         }
