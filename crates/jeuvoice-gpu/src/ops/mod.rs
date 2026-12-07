@@ -21,6 +21,7 @@ mod rmsnorm;
 mod rope;
 mod softmax;
 mod swiglu;
+mod w8a8;
 pub use attention::{
     ATTN_SCALE, AttnKind, BidirScratch, attention, attention_bidir, attention_bidir_grouped, attention_flash128, merge_heads, split_heads,
 };
@@ -44,6 +45,7 @@ pub use rmsnorm::{rmsnorm, rmsnorm_naive};
 pub use rope::{RopeKind, rmsnorm_rows, rmsnorm_rows_naive, rmsnorm_rows_warp, rope, rope_inv_freq, rope_rows, rope_with};
 pub use softmax::{SoftmaxKind, softmax_rows, softmax_rows_with};
 pub use swiglu::{SwigluKind, swiglu, swiglu_strided, swiglu_with};
+pub use w8a8::{ACT_MAX, dequant_i32, gemm_w8a8, quantize_act};
 
 use crate::{Arena, DType, Gpu, GpuError, Tensor};
 
