@@ -1,0 +1,157 @@
+# W8A8 V1 as the app default
+
+Date: 2026-12-07
+Branch: `w8a8-default`, from `main` (5ed082e). Worktree
+`C:\Users\emir-\orca\workspaces\jeuvoice\bench`. No merge, no push.
+
+The user listened to `outputs/bench/ab_w8a8_v1` (V1, alpha 0.75, all 112 block matrices W8A8):
+V1 won 1, f16 won 1, same 18. V1 is approved, so this branch brings the W8A8 work onto the current
+`main` and makes it the app default.
+
+**Result in one line:** the app runs the 8-bit engine by default (Settings: "Faster engine
+(8-bit)"), alpha is 0.75 with its own cache key, a failed W8A8 load falls back to f16 with one log
+line, the peak of a render drops from 1689 to 1171 MiB above idle, and num03 keeps its "davullar"
+about 9% longer in W8A8.
+
+## 1. What came over from `w8a8`
+
+The branch is a port, not a merge: `main` had moved (the weight cache became `weights_cache.rs`, the
+forward pass gained taps, the service was refactored), so the five W8A8 commits were re-applied on
+the new shape.
+
+| piece | source | note |
+|---|---|---|
+| `quantize_rows_i8`, `dequant_i32_f16/f32` | `5852135` | the three W8A8 kernels |
+| `ops::w8a8` (`quantize_act`, `dequant_i32`, `gemm_w8a8`) | `5852135` | the chain |
+| `ops::gemm_int8` (`quantize_rows`, `Q_MAX`) | `91c131b` | the weight quantizer only |
+| `Blas::gemm_i8_i32` | `5852135` | cuBLAS `CUDA_R_8I`/`CUDA_R_32I`/`COMPUTE_32I` |
+| `DType::I8`, `CacheDtype::I8` | `5852135`, `338d055` | tensor and cache element types |
+| `WeightFormat`, `KeepF16`, `SmoothStats`, `smooth_scales`, the fold | `9b06df7`, `dad28f8` | the model side |
+| `forward::gemm/accumulate` routing, the calibration taps | `9b06df7` | f16 and W8A8 in one path |
+| `Voice::load_cached_with`, `forward_taps`, `forward_logits`, `read_f16`, `weight_bytes` | `9b06df7` | service |
+| `tests/w8a8.rs`, `tests/w8a8_gpu.rs` | `5852135`, `9b06df7` | kernel chain and whole-model logits |
+
+Not brought: the W8A16 format (`gemm_w8a16`, `WeightFormat::Int8`) because the app ships only f16
+and W8A8; the tuning tools (`bench sensitivity`, `bench tokens`) and the bench runner; the tuning
+seed reader (a tuning load that read the f16 cache as its source); and the three handoffs.
+
+## 2. The exponent and the cache key
+
+`pub const SMOOTH_ALPHA: f32 = 0.75;` in `weights.rs` is the shipped exponent. The calibration file
+holds only the per-channel `max|X|`; the fold computes `s = max|X|^a / max|W|^(1-a)` at load, so a
+new exponent needs no new calibration.
+
+`weights_key_with(model_dir, adapter, strength, format, alpha)` is the key of one prepared set: the
+format tag, the `JEUVOICE_SMOOTH` mode, and `-a0.75` for W8A8. An old alpha 0.5 cache, or the f16
+cache, is never read as the new one. The SmoothStats path stays the plain f16 key, so the existing
+`smooth-<key>.json` still matches.
+
+## 3. The app
+
+* `settings.fast_engine: bool`, `#[serde(default)]` true, saved with the other settings.
+* Settings tab, inside the engine block: a switch `key("fast-engine")`, "Faster engine (8-bit)" /
+  "Hızlı motor (8-bit)", on by default. The next engine load reads it; the Restart engine button
+  applies it.
+* `JEUVOICE_WEIGHTS=f16|w8a8` is the dev override and wins over the switch. An unknown value is
+  ignored.
+* The fallback in `RustVoice::load`: when the W8A8 load fails for any reason (no int8 kernel, a
+  cuBLAS error, a bad cache, a missing calibration), one `log::warn!` line says why and the f16
+  engine loads. The app does not stop.
+* A reload now drops the old voice arena before it builds the new one. Two arenas of 749 MB do not
+  fit on the 4 GB card, and the old code built the second before dropping the first.
+
+## 4. num03: "davullar"
+
+5 seeds (1, 101, 2001, 7, 42) per format, one take each, the app's settings (32 steps, t_shift 0.1,
+guidance 2.5, the Sami prompt), rendered with `examples/engine_probe.rs`. Whisper large-v3-turbo,
+word timestamps, the bench's stretch limit 0.113 s per syllable (da-vul-lar, 3 syllables).
+
+| format | audio | CER | davullar, s/syllable | over the limit |
+|---|---|---|---|---|
+| f16 | 3.39 s | 0.186 | 0.151 (0.147-0.153) | 4/5 (one take was heard as "davlar") |
+| W8A8 | 3.40 s | 0.238 | 0.164 (0.147-0.193) | 5/5 |
+
+So the word is slow in both formats, and W8A8 draws it out about 9% more (the worst take 0.193
+against 0.153). The overall duration is the same to 10 ms. The CER difference is mostly the date
+phrase ("29 Ekim 1923'te"), which both formats mangle and Whisper writes differently ("22 Ekim
+Düşüm Düşüm'de" against "Dinimize iki minlükte"); no other word failed. Files:
+`outputs/bench/w8a8_default/num03/` (10 wavs) and `num03_score.json`.
+
+## 5. The video memory question
+
+The old table (f16 2393, W8A16 2273, W8A8 2414 MiB) came from the bench loader, not from the
+engine: that loader built the clone prompt *inside* the timed section and made two loads (cold, then
+a host reload), and the WDDM driver keeps a freed allocation reserved, so the whole-card peak
+carried a second arena. The new `examples/engine_probe.rs` measures the app path: idle, after the
+prompt, after the load, and the peak of the takes.
+
+| | f16 | W8A8 |
+|---|---|---|
+| weights in the arena | 1168 MB | 749 MB |
+| activations in the arena | 214 MB | 214 MB |
+| card after the load, above idle | +1532 MiB | +1112 MiB |
+| card after the prompt (encoder released) | +0 | +0 |
+| **peak of the takes, above idle** | **+1689 MiB** | **+1171 MiB** |
+
+The gain is real and complete: 420 MiB after the load, 518 MiB at the peak (the extra 98 is the
+audio decoder, which loads on the first take). Nothing wastes it: the f16 weights are not on the
+card in W8A8 mode (the plan allocates only int8 codes and f16 scales), the activation arena is the
+same 214 MB in both (the W8A8 scratch adds 6 MB of int8 input and 50 MB of i32 accumulator inside
+that), and there is no f16 copy on the device.
+
+**Whisper, for the card question.** The CudaWhisper test (`cuda_transcribe`, whole-card sampler,
+same idle 133 MiB) peaks at **+1772 MiB**. So:
+
+* W8A8 OmniVoice 1171 + Whisper 1772 = 2943 MiB of the 4096 MiB card, before the two CUDA contexts
+  and the desktop. Tight but plausible.
+* f16 OmniVoice 1689 + Whisper 1772 = 3461 MiB, which leaves almost nothing for the contexts and
+  the driver.
+
+The 8-bit engine is what makes the two models fit together in principle. The card owner still
+unloads one before the other; that rule is not changed here.
+
+## 6. Gates
+
+* `scripts\check-all.cmd` passes (six stages, the release app build with `cuda-kernels` included).
+* The W8A8 logits test runs in the GPU tests:
+  `scripts\cargo.cmd oxide test -- -p jeuvoice-omnivoice --features cuda-kernels --release --test w8a8_gpu -- --ignored --test-threads 1`
+  passes in 29 s on the base model. The kernel test `-p jeuvoice-gpu --test w8a8` passes in 53 s.
+* The release exe with the CUDA kernels:
+  `C:\Users\emir-\orca\workspaces\jeuvoice\bench\target\release\jeuvoice-app.exe` (43.8 MB). It
+  contains `quantize_rows_i8`, `gemm_i8_i32`, the `sm_75` target and the PTX header.
+* The f16 golden token test (`decode_golden`) is not on `main`; it lives on the `w8a8` branch. Its
+  input `merhaba dünya` does not touch this change (no W8A8 code runs on the f16 path), and the
+  text vector and weights tests of `main` pass in check-all.
+
+## 7. Files
+
+| file | change |
+|---|---|
+| `crates/jeuvoice-gpu/src/kernels/mod.rs` | the three W8A8 kernels |
+| `crates/jeuvoice-gpu/src/ops/w8a8.rs`, `gemm_int8.rs`, `mod.rs` | the chain and the quantizer |
+| `crates/jeuvoice-gpu/src/blas.rs` | `gemm_i8_i32` and the int8 cublas constants |
+| `crates/jeuvoice-gpu/src/tensor.rs` | `DType::I8` |
+| `crates/jeuvoice-gpu/src/ops/layernorm.rs`, `rmsnorm.rs` | the I8 arms |
+| `crates/jeuvoice-gpu/tests/w8a8.rs` | the kernel chain test |
+| `crates/jeuvoice-omnivoice/src/weights.rs` | the format, the keep list, the SmoothQuant fold, alpha 0.75, the key, the int8 plan and cache entries |
+| `crates/jeuvoice-omnivoice/src/weights_cache.rs` | `CacheDtype::I8` |
+| `crates/jeuvoice-omnivoice/src/forward.rs` | the GEMM routing and the calibration taps |
+| `crates/jeuvoice-omnivoice/src/service.rs` | `load_cached_with`, `forward_taps`, `forward_logits`, the accessors |
+| `crates/jeuvoice-omnivoice/tests/w8a8_gpu.rs` | the whole-model logits test |
+| `crates/jeuvoice-omnivoice/examples/engine_probe.rs` | the render and memory probe |
+| `crates/jeuvoice-app/src/settings.rs`, `settings_tab.rs`, `state.rs`, `main.rs`, `services/local_engine.rs` | the switch, the default, the fallback, the one-arena reload |
+
+Outside the repo: `D:\MLProjelerim\tts_lab\outputs\bench\w8a8_default\` (num03 takes, the score
+JSON, the text).
+
+## 8. Open items
+
+* **The calibration file must ship.** The 8-bit engine needs `smooth-<f16 key>.json` next to the
+  weight cache. It exists on this machine from the earlier `bench calibrate`, and the app falls
+  back to f16 without it, so a fresh install runs f16 until someone makes the file. The next
+  decision is how to make it: ship it in the installer (the key uses the model path and the file
+  mtimes, so it must be generated on the target machine) or run a calibration once at first start.
+* The Settings switch applies on Restart engine, as the task asked. A user who toggles it sees no
+  effect until then.
+* The 9% longer "davullar" in W8A8 is the V1 trade the ear accepted; it is recorded, not fixed.
+* The other losing pairs of the first blind set still have no metric that sees them.
