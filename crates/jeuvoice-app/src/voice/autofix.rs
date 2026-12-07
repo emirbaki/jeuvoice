@@ -1197,6 +1197,14 @@ fn prune_picks(dir: &Path, cap: u64, keep: &[PathBuf]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "cuda-kernels")]
+    use crate::services::jobs::{JobEnd, wait_job};
+    #[cfg(feature = "cuda-kernels")]
+    use crate::voice::state::write_wav_16;
+    #[cfg(feature = "cuda-kernels")]
+    use jeuvoice_core::project::TakePart;
+    #[cfg(feature = "cuda-kernels")]
+    use std::time::Duration;
 
     fn word(text: &str, start: f64, end: f64) -> Word {
         Word { text: text.into(), start, end, prob: 1.0 }
