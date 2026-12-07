@@ -121,7 +121,9 @@ fn is_consonant(c: char) -> bool {
 /// The ``plain -> circumflex`` form of a written word, with its attached suffix kept.
 ///
 /// The longest data root wins, and the rest must read as Turkish suffixes: `dükkanda` gives
-/// `dükkânda`, while `mekanizma` stays as it is.
+/// `dükkânda`, while `mekanizma` stays as it is. A word that the Turkish word list knows and
+/// that is longer than the root keeps its written form: `insan` is its own word, not `inşa` + `n`,
+/// and `tulum` is not `tulu` + `m`.
 pub fn circumflex_form(word: &str) -> Option<String> {
     if word.chars().any(|c| "âîûÂÎÛ".contains(c)) {
         return None;
@@ -131,6 +133,12 @@ pub fn circumflex_form(word: &str) -> Option<String> {
         if let Some(rest) = low.strip_prefix(plain.as_str())
             && suffix_chain(rest)
         {
+            // A longer word of the list wins over a shorter table root: `insan` is its own word,
+            // not `inşa` + `n`, and `tulum` is not `tulu` + `m`. `dükkanda` keeps the fold,
+            // because its own root is the table root.
+            if longest_word_root(&low).is_some_and(|root| root > plain.chars().count()) {
+                continue;
+            }
             let cut = plain.chars().count();
             let prefix: String = word.chars().take(cut).collect();
             let tail: String = word.chars().skip(cut).collect();
@@ -263,16 +271,33 @@ pub fn rule_spoken(word: &str) -> String {
     match_case(word, &s)
 }
 
+/// The length in characters of the longest prefix of `low` that the word list knows and whose rest
+/// reads as a suffix chain. `insanlarının` gives 5 (`insan`), `dükkanda` gives 6 (`dükkan`).
+fn longest_word_root(low: &str) -> Option<usize> {
+    let words = turkish_words();
+    for cut in (1..=low.chars().count()).rev() {
+        let prefix: String = low.chars().take(cut).collect();
+        let rest: String = low.chars().skip(cut).collect();
+        if !suffix_chain(&rest) {
+            continue;
+        }
+        if words.contains(prefix.as_str()) {
+            return Some(cut);
+        }
+    }
+    None
+}
+
 /// True when `word` or one of its suffix-stripped roots is in the Turkish list.
 ///
 /// The list holds roots, so an inflected word (`sadakati`, `kütüphanede`, `genellikle`) must
 /// still count as Turkish. The softening forms (`boyunluğun` -> `boyunluk`) are tried too.
 fn known_turkish(word: &str) -> bool {
     let low = tr_lower(word);
-    let words = turkish_words();
-    if words.contains(low.as_str()) {
+    if longest_word_root(&low).is_some() {
         return true;
     }
+    let words = turkish_words();
     let soft = |root: &str| -> Vec<String> {
         let mut out = vec![root.to_string()];
         if let Some(last) = root.chars().last() {
@@ -300,9 +325,7 @@ fn known_turkish(word: &str) -> bool {
         }
         // A softened root of three letters is too easy to confuse with a short Turkish
         // word (tab + le -> tap): the softening needs a longer root.
-        if words.contains(prefix.as_str())
-            || (prefix.chars().count() >= 4 && soft(&prefix).iter().any(|root| words.contains(root.as_str())))
-        {
+        if prefix.chars().count() >= 4 && soft(&prefix).iter().any(|root| words.contains(root.as_str())) {
             return true;
         }
     }
@@ -613,6 +636,20 @@ mod tests {
         assert_eq!(apply("mekanizma", &[]), "mekanizma", "the middle of a longer word stays");
         assert_eq!(apply("hala", &[]), "hala", "a homophone is not changed without the user");
         assert_eq!(apply("hâlâ", &[]), "hâlâ");
+    }
+
+    #[test]
+    fn a_word_of_the_list_is_not_a_shorter_root_with_a_suffix() {
+        // `insa -> inşâ` and `tulu -> tulû` are roots of the table. A known word that only covers
+        // one more letter must keep its own form.
+        assert_eq!(apply("insan", &[]), "insan");
+        assert_eq!(apply("insanları", &[]), "insanları");
+        assert_eq!(apply("insanlarının", &[]), "insanlarının");
+        assert_eq!(apply("İnsanın dili", &[]), "İnsanın dili");
+        assert_eq!(apply("tulum", &[]), "tulum");
+        // The rows still apply to the whole words they name.
+        assert_eq!(apply("inşa", &[]), "inşâ");
+        assert_eq!(apply("insa", &[]), "inşâ", "the ASCII spelling is corrected as a whole word");
     }
 
     #[test]
