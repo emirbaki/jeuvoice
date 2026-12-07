@@ -164,11 +164,27 @@ impl Voice {
         keep_host: bool,
         format: crate::weights::WeightFormat,
     ) -> Result<(Voice, Option<crate::weights::HostWeights>)> {
+        Self::load_tuned(model_dir, adapter, adapter_scale, cache_dir, keep_host, format, &crate::weights::KeepF16::default(), None)
+    }
+
+    /// The load of a tuning run: `keep` names the projections that stay f16, `alpha` overrides
+    /// the SmoothQuant exponent of the calibration file. Both are part of the cache key.
+    #[allow(clippy::too_many_arguments)]
+    pub fn load_tuned(
+        model_dir: &Path,
+        adapter: Option<&Path>,
+        adapter_scale: f32,
+        cache_dir: Option<&Path>,
+        keep_host: bool,
+        format: crate::weights::WeightFormat,
+        keep: &crate::weights::KeepF16,
+        alpha: Option<f32>,
+    ) -> Result<(Voice, Option<crate::weights::HostWeights>)> {
         let gpu = Gpu::open(0)?;
         let blas = Blas::load(&gpu)?;
         let cfg = OmniVoiceConfig::from_file(&model_dir.join("config.json"))?;
         let (weights, host) =
-            OmniVoiceWeights::load_cached_with(&gpu, model_dir, adapter, adapter_scale, &cfg, cache_dir, keep_host, format)?;
+            OmniVoiceWeights::load_cached_with(&gpu, model_dir, adapter, adapter_scale, &cfg, cache_dir, keep_host, format, keep, alpha)?;
         let bpe = Bpe::load(&model_dir.join("tokenizer.json"))?;
         let audio = AudioWeights::load(&gpu, model_dir)?;
         Ok((Voice { gpu, blas, cfg, bpe, weights, audio }, host))
@@ -304,6 +320,46 @@ impl Voice {
             0,
             taps,
         )
+    }
+
+    /// One forward pass and the logits of every position and codebook, for a tuning tool.
+    pub fn forward_logits(&self, req: &PartRequest) -> Result<(usize, Vec<f32>)> {
+        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
+            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
+            None => (None, &[][..], 0),
+        };
+        let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
+        let frames = estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr);
+        let layout = build_layout(
+            &self.bpe,
+            self.cfg.num_audio_codebook,
+            self.cfg.audio_mask_id as i32,
+            req.text,
+            ref_text,
+            req.language,
+            req.instruct,
+            prompt_ids,
+            prompt_len,
+            frames,
+        )?;
+        crate::forward::forward(
+            &self.weights,
+            &self.cfg,
+            &self.gpu,
+            &self.blas,
+            &layout.ids,
+            &layout.audio_mask,
+            1,
+            layout.len,
+            None,
+            None,
+            0,
+            &mut |_, _, _| {},
+        )?;
+        let rows = self.weights.act.logits.rows(0, layout.len);
+        self.gpu.stream().synchronize().map_err(|e| TtsError::Render(e.to_string()))?;
+        let logits = self.weights.arena.download::<f32>(&self.gpu, &rows)?;
+        Ok((layout.len, logits))
     }
 
     /// The audio decoder and the post-process: the ids in, a finished 24 kHz part out.

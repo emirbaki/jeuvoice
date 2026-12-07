@@ -144,6 +144,135 @@ impl WeightFormat {
     }
 }
 
+/// The projections of one block that a keep list can name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Projection {
+    Qkv,
+    O,
+    GateUp,
+    Down,
+}
+
+impl Projection {
+    /// The projection a weight name belongs to, or `None` for anything else.
+    pub fn of(name: &str) -> Option<(usize, Projection)> {
+        let layer = name.strip_prefix("llm.layers.")?.split('.').next()?.parse::<usize>().ok()?;
+        let kind = if name.ends_with(".self_attn.qkv_proj.weight") {
+            Projection::Qkv
+        } else if name.ends_with(".self_attn.o_proj.weight") {
+            Projection::O
+        } else if name.ends_with(".mlp.gate_up_proj.weight") {
+            Projection::GateUp
+        } else if name.ends_with(".mlp.down_proj.weight") {
+            Projection::Down
+        } else {
+            return None;
+        };
+        Some((layer, kind))
+    }
+}
+
+/// The block matrices that stay f16 in an int8 run.
+///
+/// The spec is a comma separated list, each item one of
+/// * `qkv`, `o`, `gate_up`, `down`: that projection in every layer;
+/// * `layer3`: all four projections of layer 3;
+/// * `layer3:down`: one projection of one layer.
+///
+/// An empty spec keeps nothing, which is the plain W8A8 run.
+#[derive(Debug, Clone, Default)]
+pub struct KeepF16 {
+    rules: Vec<(Option<usize>, Option<Projection>)>,
+    /// True for a `!` spec: the rules name what stays f16 by *not* matching.
+    drop_list: bool,
+    spec: String,
+}
+
+impl KeepF16 {
+    /// A spec that starts with `!` is a drop list: it keeps every projection the list does not
+    /// name, which is how "quantize only this one" is written (`!layer3:down`).
+    pub fn parse(spec: &str) -> Result<KeepF16> {
+        let spec = spec.trim();
+        let (drop_list, body) = match spec.strip_prefix('!') {
+            Some(rest) => (true, rest),
+            None => (false, spec),
+        };
+        let mut rules = Vec::new();
+        for item in body.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let (layer, kind) = match item.split_once(':') {
+                Some((layer, kind)) => {
+                    let layer = parse_layer(layer.strip_prefix("layer").unwrap_or(layer))?;
+                    (Some(layer), Some(parse_projection(kind)?))
+                }
+                None => match item.strip_prefix("layer") {
+                    Some(number) => (Some(parse_layer(number)?), None),
+                    None => (None, Some(parse_projection(item)?)),
+                },
+            };
+            rules.push((layer, kind));
+        }
+        Ok(KeepF16 { rules, drop_list, spec: spec.to_string() })
+    }
+
+    pub fn keeps(&self, name: &str) -> bool {
+        if self.rules.is_empty() {
+            return false;
+        }
+        let Some((layer, kind)) = Projection::of(name) else { return false };
+        let named = self.rules.iter().any(|(l, k)| l.is_none_or(|l| l == layer) && k.is_none_or(|k| k == kind));
+        if self.drop_list { !named } else { named }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+
+    /// The spec as it was written, for the cache key and the report.
+    pub fn spec(&self) -> &str {
+        &self.spec
+    }
+
+    /// The weights a spec keeps, for a report.
+    pub fn names(&self, layers: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        for layer in 0..layers {
+            for kind in [Projection::Qkv, Projection::O, Projection::GateUp, Projection::Down] {
+                let name = weight_name(layer, kind);
+                if self.keeps(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        out
+    }
+}
+
+fn parse_layer(text: &str) -> Result<usize> {
+    text.trim().parse().map_err(|_| TtsError::ModelLoad(format!("the keep list has no layer number in {text:?}")))
+}
+
+fn parse_projection(text: &str) -> Result<Projection> {
+    match text.trim() {
+        "qkv" => Ok(Projection::Qkv),
+        "o" => Ok(Projection::O),
+        "gate_up" => Ok(Projection::GateUp),
+        "down" => Ok(Projection::Down),
+        other => Err(TtsError::ModelLoad(format!("the keep list knows qkv, o, gate_up and down, not {other:?}"))),
+    }
+}
+
+/// The weight name of one projection of one layer, as the checkpoint and the cache name it.
+pub fn weight_name(layer: usize, kind: Projection) -> String {
+    format!(
+        "llm.layers.{layer}.{}",
+        match kind {
+            Projection::Qkv => "self_attn.qkv_proj.weight",
+            Projection::O => "self_attn.o_proj.weight",
+            Projection::GateUp => "mlp.gate_up_proj.weight",
+            Projection::Down => "mlp.down_proj.weight",
+        }
+    )
+}
 /// True for the four linear matrices of a block that the int8 path quantizes. The embeddings,
 /// the norms and the audio head never match.
 fn quantizable(name: &str) -> bool {
@@ -335,6 +464,56 @@ impl HostWeights {
     pub fn bytes(&self) -> usize {
         self.entries.iter().map(|e| e.data.bytes()).sum()
     }
+}
+
+/// Read named entries of a weight cache into host tensors.
+///
+/// A tuning load changes a few matrices of an otherwise f16 model. Reading the 1.2 GB f16 cache
+/// costs a few seconds; reading the checkpoint and merging the adapter costs twenty. The reader
+/// takes the entries the plan names and skips the rest of the file.
+fn read_cache_host(path: &Path, wanted: &std::collections::HashSet<String>) -> Result<HashMap<String, HostData>> {
+    let file = File::open(path).map_err(cache_error)?;
+    let mut reader = BufReader::with_capacity(1 << 20, file);
+    let mut magic = [0u8; 4];
+    reader.read_exact(&mut magic).map_err(cache_error)?;
+    if &magic != CACHE_MAGIC {
+        return Err(TtsError::ModelLoad("the weight cache has no known magic".into()));
+    }
+    if read_u32(&mut reader)? != CACHE_VERSION {
+        return Err(TtsError::ModelLoad("the weight cache has another version".into()));
+    }
+    let key_len = read_u32(&mut reader)? as usize;
+    let mut key = vec![0u8; key_len];
+    reader.read_exact(&mut key).map_err(cache_error)?;
+    let count = read_u32(&mut reader)? as usize;
+    let mut out = HashMap::new();
+    for _ in 0..count {
+        let name_len = read_u32(&mut reader)? as usize;
+        let mut name = vec![0u8; name_len];
+        reader.read_exact(&mut name).map_err(cache_error)?;
+        let name = String::from_utf8_lossy(&name).into_owned();
+        let mut head = [0u8; 2];
+        reader.read_exact(&mut head).map_err(cache_error)?;
+        let dtype = byte_dtype(head[0]);
+        let ndim = head[1] as usize;
+        for _ in 0..ndim {
+            read_u32(&mut reader)?;
+        }
+        let bytes = read_u64(&mut reader)? as usize;
+        if !wanted.contains(&name) {
+            reader.seek(SeekFrom::Current(bytes as i64)).map_err(cache_error)?;
+            continue;
+        }
+        let mut raw = vec![0u8; bytes];
+        reader.read_exact(&mut raw).map_err(cache_error)?;
+        let data = match dtype {
+            DType::F16 => HostData::F16(raw.as_chunks::<2>().0.iter().map(|c| half::f16::from_bits(u16::from_le_bytes(*c))).collect()),
+            DType::I8 => HostData::I8(raw.iter().map(|&b| b as i8).collect()),
+            _ => HostData::F32(raw.as_chunks::<4>().0.iter().map(|c| f32::from_le_bytes(*c)).collect()),
+        };
+        out.insert(name, data);
+    }
+    Ok(out)
 }
 
 /// The key of a prepared weight set: the base and adapter files and the strength. A changed
@@ -538,7 +717,18 @@ impl OmniVoiceWeights {
         cache_dir: Option<&Path>,
         keep_host: bool,
     ) -> Result<(OmniVoiceWeights, Option<HostWeights>)> {
-        Self::load_cached_with(gpu, model_dir, adapter, adapter_strength, cfg, cache_dir, keep_host, WeightFormat::F16)
+        Self::load_cached_with(
+            gpu,
+            model_dir,
+            adapter,
+            adapter_strength,
+            cfg,
+            cache_dir,
+            keep_host,
+            WeightFormat::F16,
+            &KeepF16::default(),
+            None,
+        )
     }
 
     /// [`Self::load_cached`] in the chosen weight format. `Int8` quantizes the four linear
@@ -553,6 +743,8 @@ impl OmniVoiceWeights {
         cache_dir: Option<&Path>,
         keep_host: bool,
         format: WeightFormat,
+        keep: &KeepF16,
+        alpha: Option<f32>,
     ) -> Result<(OmniVoiceWeights, Option<HostWeights>)> {
         cfg.check()?;
         if !adapter_strength.is_finite() {
@@ -565,6 +757,15 @@ impl OmniVoiceWeights {
         let mut key = weights_key_for(model_dir, adapter, adapter_strength, format)?;
         if !mode.is_empty() && format == WeightFormat::W8A8 {
             key.push_str(&format!("-{mode}"));
+        }
+        // A keep list or another alpha makes another set of codes, so it makes another cache.
+        if format == WeightFormat::W8A8 {
+            if !keep.is_empty() {
+                key.push_str(&format!("-k{:x}", fnv(keep.spec())));
+            }
+            if let Some(a) = alpha {
+                key.push_str(&format!("-a{a:.2}"));
+            }
         }
         if let Some(dir) = cache_dir {
             let path = dir.join(format!("merged-{key}.f16"));
@@ -611,7 +812,7 @@ impl OmniVoiceWeights {
             match fused_group(name) {
                 Some((fused_name, parts)) => {
                     let (rows, cols) = fused_shape(&base, &parts)?;
-                    if format.is_int8() && quantizable(&fused_name) {
+                    if format.is_int8() && quantizable(&fused_name) && !keep.keeps(&fused_name) {
                         let data = plan.add(DType::I8, &[rows, cols]);
                         let scale = plan.add(DType::F16, &[rows]);
                         planned.push(PlannedWeight { name: fused_name.clone(), data, scale: Some(scale), inv_s: None, f32_keep: false });
@@ -623,7 +824,7 @@ impl OmniVoiceWeights {
                 }
                 None => {
                     let f32_keep = stays_f32(name);
-                    if format.is_int8() && !f32_keep && quantizable(name) {
+                    if format.is_int8() && !f32_keep && quantizable(name) && !keep.keeps(name) {
                         let (rows, cols) = (e.shape[0], e.shape[1]);
                         let data = plan.add(DType::I8, &[rows, cols]);
                         let scale = plan.add(DType::F16, &[rows]);
@@ -677,11 +878,34 @@ impl OmniVoiceWeights {
             None => AdapterScale::trained(1.0, 1),
         };
 
+        // A tuning load of an int8 format reads the f16 cache of the same model as its source:
+        // the f16 copies of the kept matrices come straight from it, and the quantized ones are
+        // made from those values. The f16 cache is keyed without the format, so its key is the
+        // plain one.
+        let seed = if format.is_int8() {
+            match cache_dir {
+                Some(dir) => {
+                    let plain = weights_key(model_dir, adapter, adapter_strength)?;
+                    let path = dir.join(format!("merged-{plain}.f16"));
+                    if path.is_file() {
+                        let wanted: std::collections::HashSet<String> = planned.iter().map(|p| p.name.clone()).collect();
+                        Some(read_cache_host(&path, &wanted)?)
+                    } else {
+                        None
+                    }
+                }
+                None => None,
+            }
+        } else {
+            None
+        };
         // An int8 matrix writes two entries (the codes and the scales), and a W8A8 linear that
         // keeps its 1/s outside the norm writes a third, so the count is not the number of
         // planned weights.
-        let entries = planned.iter().map(|p| 1 + usize::from(p.scale.is_some()) + usize::from(p.inv_s.is_some())).sum();
-        let mut writer = cache_dir.and_then(|dir| match CacheWriter::create(dir, &key, entries) {
+        let entries = cache_entries(&planned);
+        // With a seed the codes are cheap to rebuild, and a 1.2 GB cache file per tuning run is
+        // not worth the disk.
+        let mut writer = cache_dir.filter(|_| seed.is_none()).and_then(|dir| match CacheWriter::create(dir, &key, entries) {
             Ok(w) => Some(w),
             Err(e) => {
                 eprintln!("the voice weight cache is not written: {e}");
@@ -694,17 +918,29 @@ impl OmniVoiceWeights {
         let mut inv_map: HashMap<String, Tensor> = HashMap::new();
         for p in planned {
             let PlannedWeight { name, data, scale: scale_t, inv_s: inv_t, f32_keep } = p;
-            // A fused matrix reads its parts in order, each with its own LoRA merge.
-            let mut values = match fused.remove(&name) {
-                None => read_merged(&base, adapter_idx.as_ref(), &name, scale)?,
-                Some(parts) => {
-                    let mut all = Vec::with_capacity(data.numel());
-                    for part in &parts {
-                        all.extend(read_merged(&base, adapter_idx.as_ref(), part, scale)?);
-                    }
-                    all
+            // A fused matrix reads its parts in order, each with its own LoRA merge. The seed
+            // already holds the merged values of this model, so it wins when it has the name.
+            let mut values = if let Some(seed) = &seed {
+                match seed.get(&name) {
+                    Some(HostData::F16(v)) => v.iter().map(|x| x.to_f32()).collect(),
+                    Some(HostData::F32(v)) => v.clone(),
+                    _ => Vec::new(),
                 }
+            } else {
+                Vec::new()
             };
+            if values.is_empty() {
+                values = match fused.remove(&name) {
+                    None => read_merged(&base, adapter_idx.as_ref(), &name, scale)?,
+                    Some(parts) => {
+                        let mut all = Vec::with_capacity(data.numel());
+                        for part in &parts {
+                            all.extend(read_merged(&base, adapter_idx.as_ref(), part, scale)?);
+                        }
+                        all
+                    }
+                };
+            }
             if let Some(scale_t) = scale_t {
                 // Symmetric per-row quantization of the merged f32 weights: the LoRA merge is
                 // already in the values, so the codes describe the adapter as trained.
@@ -727,11 +963,12 @@ impl OmniVoiceWeights {
                     // int8 model. A developer uses it to tell a fold bug from a kernel bug;
                     // `norm` and `act` keep the fold on one side only.
                     let mode = std::env::var("JEUVOICE_SMOOTH").unwrap_or_default();
+                    let alpha = alpha.unwrap_or(stats.alpha);
                     let s = match mode.as_str() {
                         "0" => vec![1.0f32; cols],
                         "norm" if !folds_into_norm(&name) => vec![1.0f32; cols],
                         "act" if folds_into_norm(&name) => vec![1.0f32; cols],
-                        _ => smooth_scales(max_x, &max_w, stats.alpha),
+                        _ => smooth_scales(max_x, &max_w, alpha),
                     };
                     if std::env::var("JEUVOICE_SMOOTH_DEBUG").is_ok() && name.ends_with("layers.0.self_attn.qkv_proj.weight") {
                         let mut sorted = s.clone();
@@ -1060,6 +1297,21 @@ impl OmniVoiceWeights {
     pub fn is_empty(&self) -> bool {
         self.tensors.is_empty()
     }
+}
+
+/// A small stable hash of a string, for a cache key.
+fn fnv(text: &str) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in text.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// The shortest of the entry counts: one per weight, plus one for each int8 pair and divisor.
+fn cache_entries(planned: &[PlannedWeight]) -> usize {
+    planned.iter().map(|p| 1 + usize::from(p.scale.is_some()) + usize::from(p.inv_s.is_some())).sum()
 }
 
 /// One planned weight: the arena tensor(s) that hold it.

@@ -16,7 +16,7 @@ use jeuvoice_omnivoice::forward::forward;
 use jeuvoice_omnivoice::text::{Bpe, build_layout};
 use jeuvoice_omnivoice::weights::{OmniVoiceWeights, WeightFormat};
 
-const TEXT: &str = "merhaba dÃ¼nya";
+const TEXT: &str = "merhaba dünya";
 
 #[test]
 #[ignore = "needs the GPU and the base OmniVoice model"]
@@ -31,8 +31,11 @@ fn the_int8_logits_stay_close_to_f16() {
     let layout =
         build_layout(&bpe, cfg.num_audio_codebook, cfg.audio_mask_id as i32, TEXT, None, Some("tr"), None, &[], 0, frames).unwrap();
 
-    let (f16, _) = OmniVoiceWeights::load_cached_with(&gpu, &dir, None, 1.0, &cfg, None, false, WeightFormat::F16).unwrap();
-    let (int8, _) = OmniVoiceWeights::load_cached_with(&gpu, &dir, None, 1.0, &cfg, None, false, WeightFormat::Int8).unwrap();
+    let (f16, _) =
+        OmniVoiceWeights::load_cached_with(&gpu, &dir, None, 1.0, &cfg, None, false, WeightFormat::F16, &Default::default(), None).unwrap();
+    let (int8, _) =
+        OmniVoiceWeights::load_cached_with(&gpu, &dir, None, 1.0, &cfg, None, false, WeightFormat::Int8, &Default::default(), None)
+            .unwrap();
     assert_eq!(f16.format, WeightFormat::F16);
     assert_eq!(int8.format, WeightFormat::Int8);
     eprintln!(

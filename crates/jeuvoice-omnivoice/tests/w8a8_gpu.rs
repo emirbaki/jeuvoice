@@ -35,8 +35,32 @@ fn the_w8a8_logits_stay_close_to_f16() {
     let layout =
         build_layout(&bpe, cfg.num_audio_codebook, cfg.audio_mask_id as i32, TEXT, None, Some("tr"), None, &[], 0, frames).unwrap();
 
-    let (f16, _) = OmniVoiceWeights::load_cached_with(&gpu, &dir, None, 1.0, &cfg, cache.as_deref(), false, WeightFormat::F16).unwrap();
-    let (w8a8, _) = OmniVoiceWeights::load_cached_with(&gpu, &dir, None, 1.0, &cfg, cache.as_deref(), false, WeightFormat::W8A8).unwrap();
+    let (f16, _) = OmniVoiceWeights::load_cached_with(
+        &gpu,
+        &dir,
+        None,
+        1.0,
+        &cfg,
+        cache.as_deref(),
+        false,
+        WeightFormat::F16,
+        &Default::default(),
+        None,
+    )
+    .unwrap();
+    let (w8a8, _) = OmniVoiceWeights::load_cached_with(
+        &gpu,
+        &dir,
+        None,
+        1.0,
+        &cfg,
+        cache.as_deref(),
+        false,
+        WeightFormat::W8A8,
+        &Default::default(),
+        None,
+    )
+    .unwrap();
     assert_eq!(f16.format, WeightFormat::F16);
     assert_eq!(w8a8.format, WeightFormat::W8A8);
     eprintln!("weights: f16 {} MB, w8a8 {} MB", f16.weight_bytes / (1024 * 1024), w8a8.weight_bytes / (1024 * 1024));
