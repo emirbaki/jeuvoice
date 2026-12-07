@@ -194,17 +194,38 @@ fn match_case(written: &str, spoken: &str) -> String {
     out
 }
 
+/// True when every letter of `text` is upper case: an acronym or a company name, `SAP`.
+fn is_all_caps(text: &str) -> bool {
+    let mut letters = text.chars().filter(|c| c.is_alphabetic());
+    match letters.next() {
+        Some(first) => first.is_uppercase() && letters.all(|c| !c.is_lowercase()),
+        None => false,
+    }
+}
+
+/// True when a table key may match `word`.
+///
+/// An ALL-CAPS key that is also a normal Turkish word names an acronym or a company (`SAP`, `AS`),
+/// so it matches an ALL-CAPS token only: `Sap` and `sap` keep the Turkish reading. An ALL-CAPS key
+/// that is not a Turkish word (`IBM`) still matches in any case.
+fn case_ok(key: &str, word: &str) -> bool {
+    !is_all_caps(key) || is_all_caps(word) || !known_turkish(key)
+}
+
 /// The built-in spoken form of a whole word, case-insensitive.
 fn builtin_word(word: &str) -> Option<String> {
     let low = tr_lower(word);
-    builtin().iter().find(|(written, _)| tr_lower(written) == low).map(|(_, spoken)| spoken.clone())
+    builtin().iter().find(|(written, _)| tr_lower(written) == low && case_ok(written, word)).map(|(_, spoken)| spoken.clone())
 }
 
 /// A table lookup that accepts both Turkish lower case and plain Unicode lower case.
 fn table_word(word: &str, table: &[(String, String)]) -> Option<String> {
     let low = tr_lower(word);
     let plain = word.to_lowercase();
-    table.iter().find(|(written, _)| tr_lower(written) == low || written.to_lowercase() == plain).map(|(_, spoken)| spoken.clone())
+    table
+        .iter()
+        .find(|(written, _)| (tr_lower(written) == low || written.to_lowercase() == plain) && case_ok(written, word))
+        .map(|(_, spoken)| spoken.clone())
 }
 
 /// The open-list spoken form of a word, if it is there. A suggestion, not an approval.
@@ -345,7 +366,9 @@ fn table_phrase(text: &str, tokens: &[Tok], i: usize, table: &[(String, String)]
         }
         let written = span.iter().map(|t| split_suffix(&t.text).0).collect::<Vec<_>>().join(" ");
         let low = tr_lower(&written);
-        if let Some((_, spoken)) = table.iter().find(|(key, _)| tr_lower(key) == low || key.to_lowercase() == written.to_lowercase()) {
+        if let Some((_, spoken)) =
+            table.iter().find(|(key, _)| (tr_lower(key) == low || key.to_lowercase() == written.to_lowercase()) && case_ok(key, &written))
+        {
             return Some((spoken.clone(), len));
         }
     }
@@ -413,14 +436,14 @@ fn split_suffix(word: &str) -> (&str, &str) {
     }
 }
 
-/// The user dictionary as a lookup: lowercased written word -> spoken form.
-fn user_map(user: &[(String, String)]) -> Vec<(String, String)> {
-    user.iter().map(|(word, spoken)| (tr_lower(word), spoken.clone())).collect()
+/// The user dictionary as a lookup: the lowercased key, the key as written, and the spoken form.
+fn user_map(user: &[(String, String)]) -> Vec<(String, String, String)> {
+    user.iter().map(|(word, spoken)| (tr_lower(word), word.clone(), spoken.clone())).collect()
 }
 
-fn user_spoken<'a>(map: &'a [(String, String)], word: &str) -> Option<&'a str> {
+fn user_spoken<'a>(map: &'a [(String, String, String)], word: &str) -> Option<&'a str> {
     let low = tr_lower(word);
-    map.iter().find(|(key, _)| *key == low).map(|(_, spoken)| spoken.as_str())
+    map.iter().find(|(key, written, _)| *key == low && case_ok(written, word)).map(|(_, _, spoken)| spoken.as_str())
 }
 
 /// The text the model reads: user dictionary, built-in table, approved open rows, circumflex.
@@ -619,6 +642,23 @@ mod tests {
 
     fn user(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    }
+
+    #[test]
+    fn an_all_caps_row_matches_only_an_all_caps_word() {
+        // "SAP" is the company; "Sap" and "sap" are the Turkish word for a stem.
+        let rows = user(&[("SAP", "es ey pi")]);
+        assert_eq!(apply("Sap", &rows), "Sap");
+        assert_eq!(apply("sap", &rows), "sap");
+        assert_eq!(apply("SAP", &rows), "Es ey pi");
+        // The approved open row for the company leaves the Turkish word alone.
+        assert_eq!(apply("Sap'ın dalları", &[]), "Sap'ın dalları");
+        assert_eq!(apply("SAP'ın", &[]), "Es ey pi'ın");
+        // An acronym key that is not a Turkish word keeps matching in any case: "ibm" is the
+        // company, not a word.
+        assert_eq!(apply("ibm", &[]), "aybiem");
+        // A mixed-case name still matches in any case.
+        assert_eq!(apply("beethoven", &user(&[("Beethoven", "Betovın")])), "Betovın");
     }
 
     #[test]
