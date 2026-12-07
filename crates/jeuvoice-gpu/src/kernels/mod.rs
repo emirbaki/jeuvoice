@@ -24,6 +24,9 @@ pub const TC_THREADS: u32 = 128;
 /// (ldmatrix rows), and the padding moves each row to other memory banks.
 const TC_LDA: usize = TC_BK + 8;
 const TC_LDB: usize = TC_BN + 8;
+/// The shared row of the int8 weight tile: the codes keep their `[n, k]` order, so a row of the
+/// tile is contiguous in `k` and the transpose happens in `ldmatrix.trans`.
+const TC_LDW: usize = TC_BK + 8;
 /// The head width of attention, and one row of the output: one thread per dimension.
 /// Values for each block of `log10_max_f32`: 8 for each of the `ROW_BLOCK` threads.
 pub const LOG_MAX_CHUNK: usize = ROW_BLOCK as usize * 8;
@@ -2955,6 +2958,283 @@ pub mod device {
                         if r < m && c0 + j < n {
                             // SAFETY: inside C (checked), and each output has one owner lane.
                             unsafe { *c.add(r * n + c0 + j) = v[h * 2 + j] as f16 };
+                        }
+                        j += 1;
+                    }
+                    h += 1;
+                }
+                ni += 1;
+            }
+            mi += 1;
+        }
+    }
+
+    /// 8 int8 values of a W row as f16, as one 16-byte value: the tile load of `gemm_w8a16_*`.
+    ///
+    /// The int8 codes are in -127..=127, and every whole number up to 2048 is exact in f16, so
+    /// this conversion adds no error. The only error of the int8 path is the rounding of the
+    /// weight itself, done once at load time.
+    ///
+    /// # Safety
+    /// For `row_ok`, `p` points at element `col` of a row that holds `cols` values.
+    #[device]
+    pub unsafe fn w8_chunk8(p: *const i8, row_ok: bool, col: usize, cols: usize) -> Q16 {
+        let mut b = [0i8; 8];
+        if row_ok && col + 8 <= cols && (p as usize) % 8 == 0 {
+            // SAFETY: the 8 codes are inside the row, and the address is 8-byte aligned.
+            let raw = unsafe { *(p as *const u64) };
+            let mut j = 0;
+            while j < 8 {
+                b[j] = (raw >> (8 * j)) as u8 as i8;
+                j += 1;
+            }
+        } else {
+            let mut j = 0;
+            while j < 8 {
+                if row_ok && col + j < cols {
+                    // SAFETY: col + j < cols, inside the row.
+                    b[j] = unsafe { *p.add(j) };
+                }
+                j += 1;
+            }
+        }
+        Q16([
+            pack_h2(b[0] as f16, b[1] as f16),
+            pack_h2(b[2] as f16, b[3] as f16),
+            pack_h2(b[4] as f16, b[5] as f16),
+            pack_h2(b[6] as f16, b[7] as f16),
+        ])
+    }
+
+    /// The weight-only int8 GEMM: row-major `C [m, n] = alpha · A [m, k] · Dᵀ + beta · C`, with
+    /// `A` f16, the int8 codes `W [n, k]` and one f16 scale per output channel `S [n]`.
+    ///
+    /// The kernel is `gemm_tc2_f16` with two changes:
+    /// - the B tile is built from the int8 codes (`w8_chunk8`). The codes keep their `[n, k]`
+    ///   order in shared memory, so the copy reads 8 codes and writes one 16-byte row, and
+    ///   `ldmatrix.trans` turns the tile into the fragment of `k x n`;
+    /// - the per-channel scale goes on the f32 accumulator in the epilogue, so the codes enter
+    ///   the tensor cores unchanged and the correction is exact.
+    ///
+    /// The row of `W` is one output channel, so a row's codes are contiguous in `k`: the tile
+    /// copy reads 8 of them at a time and the global traffic is half of an f16 matrix.
+    ///
+    /// # Safety
+    /// `a` is valid for `m * k` f16, `w` for `n * k` i8, `s` for `n` f16, `c` for `m * n` f16,
+    /// and `c` overlaps none of them. The grid is `(ceil(n / TC_BN), ceil(m / TC_BM))` with
+    /// `TC_THREADS` threads.
+    #[kernel]
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn gemm_w8a16_f16(m: u32, n: u32, k: u32, a: *const f16, w: *const i8, s: *const f16, c: *mut f16, alpha: f32, beta: f32) {
+        static mut SA3: SharedArray<f16, { TC_BM * TC_LDA }, 16> = SharedArray::UNINIT;
+        static mut SW3: SharedArray<f16, { TC_BN * TC_LDW }, 16> = SharedArray::UNINIT;
+        let (m, n, k) = (m as usize, n as usize, k as usize);
+        let tid = thread::threadIdx_x() as usize;
+        let lane = tid % 32;
+        let (wm, wn) = ((tid / 32) / 2, (tid / 32) % 2);
+        let bm0 = thread::blockIdx_y() as usize * TC_BM;
+        let bn0 = thread::blockIdx_x() as usize * TC_BN;
+        // SAFETY: as in `gemm_tc_f16`.
+        let (sa, sw) = unsafe { (SharedArray::as_raw_mut_ptr(&raw mut SA3), SharedArray::as_raw_mut_ptr(&raw mut SW3)) };
+        // Each thread copies 2 chunks of A (64 rows x 4 chunks) and 2 of W (64 rows x 4 chunks).
+        let a_chunk = |q: usize, k0: usize| -> Q16 {
+            let (r, c8) = (q / 4, (q % 4) * 8);
+            let (gr, gc) = (bm0 + r, k0 + c8);
+            // SAFETY: load_chunk8 reads only inside row gr of A, and only when gr < m.
+            unsafe { load_chunk8(a.wrapping_add(gr * k + gc), gr < m, gc, k) }
+        };
+        let w_chunk = |q: usize, k0: usize| -> Q16 {
+            let (r, c8) = (q / 4, (q % 4) * 8);
+            let (gr, gc) = (bn0 + r, k0 + c8);
+            // SAFETY: w8_chunk8 reads only inside row gr of W, and only when gr < n.
+            unsafe { w8_chunk8(w.wrapping_add(gr * k + gc), gr < n, gc, k) }
+        };
+        let (q0, q1) = (tid, tid + TC_THREADS as usize);
+        let mut ra = [a_chunk(q0, 0), a_chunk(q1, 0)];
+        let mut rw = [w_chunk(q0, 0), w_chunk(q1, 0)];
+
+        let mut acc = [[0.0f32; 4]; 8];
+        let mut k0 = 0;
+        while k0 < k {
+            let mut i = 0;
+            while i < 2 {
+                let q = tid + i * TC_THREADS as usize;
+                // SAFETY: the two chunks are inside SA3 and SW3, 16-byte aligned.
+                unsafe {
+                    *(sa.add((q / 4) * TC_LDA + (q % 4) * 8) as *mut Q16) = ra[i];
+                    *(sw.add((q / 4) * TC_LDW + (q % 4) * 8) as *mut Q16) = rw[i];
+                }
+                i += 1;
+            }
+            thread::sync_threads();
+            if k0 + TC_BK < k {
+                // The next tile: these loads run while the mma loop below works.
+                ra = [a_chunk(q0, k0 + TC_BK), a_chunk(q1, k0 + TC_BK)];
+                rw = [w_chunk(q0, k0 + TC_BK), w_chunk(q1, k0 + TC_BK)];
+            }
+
+            let mut ks = 0;
+            while ks < TC_BK {
+                let mut fa = [[0u32; 2]; 2];
+                let mut mi = 0;
+                while mi < 2 {
+                    let row = wm * 32 + mi * 16 + (lane % 16);
+                    // SAFETY: as in `gemm_tc_f16`.
+                    fa[mi] = unsafe { cuda_device::wmma::ldmatrix_x2(sa.add(row * TC_LDA + ks) as *const u32) };
+                    mi += 1;
+                }
+                // The W tile is `[n, k]`; the four 8-row groups of the warp are the four n
+                // column tiles, and the transpose gives the `k x n` fragment of `mma`.
+                let nrow = wn * 32 + (lane / 8) * 8 + (lane % 8);
+                let fb = unsafe { cuda_device::wmma::ldmatrix_x4(sw.add(nrow * TC_LDW + ks) as *const u32) };
+                let mut mi = 0;
+                while mi < 2 {
+                    let mut ni = 0;
+                    while ni < 4 {
+                        // SAFETY: all 32 lanes run this call with their own fragments.
+                        acc[mi * 4 + ni] = unsafe { cuda_device::wmma::mma_m16n8k8_f32_f16(acc[mi * 4 + ni], fa[mi], fb[ni]) };
+                        ni += 1;
+                    }
+                    mi += 1;
+                }
+                ks += 8;
+            }
+            thread::sync_threads();
+            k0 += TC_BK;
+        }
+
+        // The epilogue, by the accumulator layout: c[0], c[1] at row g, c[2], c[3] at row g + 8.
+        let (g, t) = (lane / 4, lane % 4);
+        let mut mi = 0;
+        while mi < 2 {
+            let mut ni = 0;
+            while ni < 4 {
+                let r0 = bm0 + wm * 32 + mi * 16 + g;
+                let c0 = bn0 + wn * 32 + ni * 8 + 2 * t;
+                let v = acc[mi * 4 + ni];
+                let mut h = 0;
+                while h < 2 {
+                    let r = r0 + h * 8;
+                    let mut j = 0;
+                    while j < 2 {
+                        let col = c0 + j;
+                        if r < m && col < n {
+                            // SAFETY: inside C (checked), inside S (col < n), and each output has
+                            // one owner lane.
+                            let scaled = unsafe { v[h * 2 + j] * (*s.add(col) as f32) * alpha };
+                            unsafe {
+                                let old = if beta == 0.0 { 0.0 } else { *c.add(r * n + col) as f32 };
+                                *c.add(r * n + col) = (scaled + beta * old) as f16;
+                            }
+                        }
+                        j += 1;
+                    }
+                    h += 1;
+                }
+                ni += 1;
+            }
+            mi += 1;
+        }
+    }
+
+    /// `gemm_w8a16_f16` into an f32 output, for a projection accumulated into the residual
+    /// stream. Same tile loads and mma; only the epilogue differs.
+    ///
+    /// # Safety
+    /// As `gemm_w8a16_f16`, with `c` valid for `m * n` f32.
+    #[kernel]
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn gemm_w8a16_f32(m: u32, n: u32, k: u32, a: *const f16, w: *const i8, s: *const f16, c: *mut f32, alpha: f32, beta: f32) {
+        static mut SA4: SharedArray<f16, { TC_BM * TC_LDA }, 16> = SharedArray::UNINIT;
+        static mut SW4: SharedArray<f16, { TC_BN * TC_LDW }, 16> = SharedArray::UNINIT;
+        let (m, n, k) = (m as usize, n as usize, k as usize);
+        let tid = thread::threadIdx_x() as usize;
+        let lane = tid % 32;
+        let (wm, wn) = ((tid / 32) / 2, (tid / 32) % 2);
+        let bm0 = thread::blockIdx_y() as usize * TC_BM;
+        let bn0 = thread::blockIdx_x() as usize * TC_BN;
+        // SAFETY: as in `gemm_w8a16_f16`.
+        let (sa, sw) = unsafe { (SharedArray::as_raw_mut_ptr(&raw mut SA4), SharedArray::as_raw_mut_ptr(&raw mut SW4)) };
+        let a_chunk = |q: usize, k0: usize| -> Q16 {
+            let (r, c8) = (q / 4, (q % 4) * 8);
+            let (gr, gc) = (bm0 + r, k0 + c8);
+            unsafe { load_chunk8(a.wrapping_add(gr * k + gc), gr < m, gc, k) }
+        };
+        let w_chunk = |q: usize, k0: usize| -> Q16 {
+            let (r, c8) = (q / 4, (q % 4) * 8);
+            let (gr, gc) = (bn0 + r, k0 + c8);
+            unsafe { w8_chunk8(w.wrapping_add(gr * k + gc), gr < n, gc, k) }
+        };
+        let (q0, q1) = (tid, tid + TC_THREADS as usize);
+        let mut ra = [a_chunk(q0, 0), a_chunk(q1, 0)];
+        let mut rw = [w_chunk(q0, 0), w_chunk(q1, 0)];
+
+        let mut acc = [[0.0f32; 4]; 8];
+        let mut k0 = 0;
+        while k0 < k {
+            let mut i = 0;
+            while i < 2 {
+                let q = tid + i * TC_THREADS as usize;
+                // SAFETY: as in `gemm_w8a16_f16`.
+                unsafe {
+                    *(sa.add((q / 4) * TC_LDA + (q % 4) * 8) as *mut Q16) = ra[i];
+                    *(sw.add((q / 4) * TC_LDW + (q % 4) * 8) as *mut Q16) = rw[i];
+                }
+                i += 1;
+            }
+            thread::sync_threads();
+            if k0 + TC_BK < k {
+                ra = [a_chunk(q0, k0 + TC_BK), a_chunk(q1, k0 + TC_BK)];
+                rw = [w_chunk(q0, k0 + TC_BK), w_chunk(q1, k0 + TC_BK)];
+            }
+
+            let mut ks = 0;
+            while ks < TC_BK {
+                let mut fa = [[0u32; 2]; 2];
+                let mut mi = 0;
+                while mi < 2 {
+                    let row = wm * 32 + mi * 16 + (lane % 16);
+                    fa[mi] = unsafe { cuda_device::wmma::ldmatrix_x2(sa.add(row * TC_LDA + ks) as *const u32) };
+                    mi += 1;
+                }
+                let nrow = wn * 32 + (lane / 8) * 8 + (lane % 8);
+                let fb = unsafe { cuda_device::wmma::ldmatrix_x4(sw.add(nrow * TC_LDW + ks) as *const u32) };
+                let mut mi = 0;
+                while mi < 2 {
+                    let mut ni = 0;
+                    while ni < 4 {
+                        acc[mi * 4 + ni] = unsafe { cuda_device::wmma::mma_m16n8k8_f32_f16(acc[mi * 4 + ni], fa[mi], fb[ni]) };
+                        ni += 1;
+                    }
+                    mi += 1;
+                }
+                ks += 8;
+            }
+            thread::sync_threads();
+            k0 += TC_BK;
+        }
+
+        let (g, t) = (lane / 4, lane % 4);
+        let mut mi = 0;
+        while mi < 2 {
+            let mut ni = 0;
+            while ni < 4 {
+                let r0 = bm0 + wm * 32 + mi * 16 + g;
+                let c0 = bn0 + wn * 32 + ni * 8 + 2 * t;
+                let v = acc[mi * 4 + ni];
+                let mut h = 0;
+                while h < 2 {
+                    let r = r0 + h * 8;
+                    let mut j = 0;
+                    while j < 2 {
+                        let col = c0 + j;
+                        if r < m && col < n {
+                            // SAFETY: inside C (checked), inside S (col < n), one owner lane.
+                            let scaled = unsafe { v[h * 2 + j] * (*s.add(col) as f32) * alpha };
+                            unsafe {
+                                let old = if beta == 0.0 { 0.0 } else { *c.add(r * n + col) };
+                                *c.add(r * n + col) = scaled + beta * old;
+                            }
                         }
                         j += 1;
                     }

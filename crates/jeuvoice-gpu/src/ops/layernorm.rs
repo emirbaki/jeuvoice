@@ -107,7 +107,7 @@ pub fn layernorm_with(
                 )
             }?;
         }
-        (DType::I32, _) => panic!("layernorm takes F32 or F16"),
+        (DType::I32 | DType::I8, _) => panic!("layernorm takes F32 or F16"),
     }
     Ok(())
 }

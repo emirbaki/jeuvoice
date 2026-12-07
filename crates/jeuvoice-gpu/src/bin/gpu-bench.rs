@@ -9,8 +9,8 @@ use jeuvoice_gpu::ops::{
     AttnKind, BidirScratch, ConvKind, DecodeAttnKind, GemmKind, LayerNormKind, ProbsOut, RopeKind, SoftmaxKind, SwigluKind, Width,
     attention, attention_bidir_grouped, attention_decode_with, attention_flash128, bias_add_rows, bias_gelu_with, conv_transpose_scatter,
     conv1d, conv1d_im2col, conv1d_im2col_gen, copy_f16, decode_split_scratch, embed_audio_sum, embed_one, embed_with, fill_f16,
-    gemm_lesson, groupnorm_gelu, layernorm_with, posconv_depthwise, product_topk, rmsnorm, rmsnorm_naive, rmsnorm_rows, rmsnorm_rows_naive,
-    rmsnorm_rows_warp, rope_with, rvq_gather, snake, softmax_rows_with, swiglu_strided, swiglu_with,
+    gemm_lesson, gemm_w8a16, groupnorm_gelu, layernorm_with, posconv_depthwise, product_topk, rmsnorm, rmsnorm_naive, rmsnorm_rows,
+    rmsnorm_rows_naive, rmsnorm_rows_warp, rope_with, rvq_gather, snake, softmax_rows_with, swiglu_strided, swiglu_with,
 };
 use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, GpuError};
 
@@ -122,6 +122,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         if name.contains(&filter) {
             rows.push(bench_gemm_lesson(&gpu, name, kind, 1500, 1280, 1280)?);
+        }
+    }
+
+    // The int8 weight GEMM of the voice backbone: the same encoder shape, and the model's own
+    // qkv and gate_up shapes at one sequence of 256 positions.
+    for (name, m, n, k) in
+        [("gemm_w8a16_f16", 1500, 1280, 1280), ("gemm_w8a16_qkv", 256, 4096, 1024), ("gemm_w8a16_gateup", 256, 6144, 1024)]
+    {
+        if name.contains(&filter) {
+            rows.push(bench_gemm_w8a16(&gpu, name, m, n, k)?);
         }
     }
 
@@ -534,6 +544,30 @@ fn bench_gemm_lesson(gpu: &Gpu, name: &str, kind: GemmKind, m: usize, n: usize, 
         t,
         rate: (flops as f64 / (t.us * 1e-6) / 1e12, "TF/s"),
         pct: pct_of_tensor_limit(flops, &t, gpu.info()),
+    })
+}
+
+/// The int8 weight GEMM: `A [m, k]` f16 against `W [n, k]` int8 with one f16 scale per row.
+fn bench_gemm_w8a16(gpu: &Gpu, name: &str, m: usize, n: usize, k: usize) -> Result<Row, GpuError> {
+    let mut plan = ArenaPlan::new();
+    let a = plan.add(DType::F16, &[m, k]);
+    let w = plan.add(DType::I8, &[n, k]);
+    let s = plan.add(DType::F16, &[n]);
+    let c = plan.add(DType::F16, &[m, n]);
+    let arena = Arena::new(gpu, &plan)?;
+    arena.upload(gpu, &a, &vec![f16::from_f32(0.01); m * k])?;
+    arena.upload(gpu, &w, &vec![1i8; n * k])?;
+    arena.upload(gpu, &s, &vec![f16::from_f32(0.001); n])?;
+    let t = time_on_stream(gpu, 3, 10, || gemm_w8a16(gpu, &arena, &a, &w, &s, &c, 1.0, 0.0))?;
+    let flops = 2 * (m * n * k) as u64;
+    // The traffic of one call: the codes (half of an f16 matrix), the activations and the output.
+    let bytes = (n * k + m * k * 2 + m * n * 2) as u64;
+    Ok(Row {
+        name: name.into(),
+        size: format!("{m}x{n}x{k}"),
+        t,
+        rate: (flops as f64 / (t.us * 1e-6) / 1e12, "TF/s"),
+        pct: pct_of_memory_limit(bytes, &t, gpu.info()),
     })
 }
 
