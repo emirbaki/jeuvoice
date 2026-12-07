@@ -129,6 +129,8 @@ fn init() -> App {
     services::card::owner().register(whisper.clone());
     services::clone_prompt::register_card_family();
     let settings = Settings::load();
+    #[cfg(feature = "cuda-kernels")]
+    services::local_engine::set_fast_engine(settings.fast_engine);
     // The start lines: version, OS, card, driver, models and the settings that matter.
     logging::log_startup(&settings);
     App::new(Deps {
@@ -179,6 +181,129 @@ mod tests {
 
     fn failed() -> Result<LoadedModel, WhisperError> {
         Err(WhisperError::ModelLoad("no GPU in this test".into()))
+    }
+
+    /// The check flow of the voice tab on the real models: generate 3 takes, check them with
+    /// Whisper, then Try 3 more. It prints the phase times, so the card sharing shows in numbers.
+    ///
+    ///     JEUVOICE_CARD_SHARE=0 cargo test -p jeuvoice-app --bins the_check_flow_time -- --ignored --nocapture
+    #[test]
+    #[cfg(feature = "cuda-kernels")]
+    #[ignore = "needs the GPU, both models and the Sami preset; it measures the check flow"]
+    fn the_check_flow_time() {
+        use crate::services::card;
+        use crate::services::engine_api::{JobState, RenderRequest};
+        use crate::services::{local_engine, speech};
+        use std::time::{Duration, Instant};
+
+        let whisper = speech::WhisperService::start(speech::WhisperConfig {
+            loader: model_loader(true),
+            ensure_model: None,
+            cache_dir: None,
+            card: card::owner().clone(),
+            model_path: model_path(),
+        });
+        card::owner().register(whisper.clone());
+
+        let data = directories::ProjectDirs::from("com", "Jeu", "JeuVoice").expect("an app data folder").data_dir().to_path_buf();
+        let preset_dir = data.join("presets").join("Sami");
+        let preset =
+            jeuvoice_core::preset::list_presets(&data.join("presets")).into_iter().find(|p| p.name == "Sami").expect("the Sami preset");
+        let ref_audio = preset.ref_audio.as_ref().map(|r| preset_dir.join(r).to_string_lossy().into_owned());
+        let wire: crate::services::engine_api::Preset =
+            serde_json::from_value(jeuvoice_core::preset::to_engine_json(&preset, ref_audio.clone(), preset.ref_text.clone()))
+                .expect("the preset reaches the engine");
+        // The prompt is made once, as the app does when the user checks the clip: a preset
+        // without the prompt file re-encodes the clip on every render.
+        let root = tempfile::tempdir().expect("a temp folder");
+        let mut wire = wire;
+        if let (Some(clip), Some(text)) = (ref_audio.as_deref(), preset.ref_text.as_deref()) {
+            let prompt = crate::services::clone_prompt::make_prompt(std::path::Path::new(clip), text).expect("the clip prompt");
+            let file = root.path().join("prompt.jvp");
+            prompt.write(&file).expect("the prompt file");
+            wire.ref_prompt = Some(file.to_string_lossy().into_owned());
+            wire.ref_audio = None;
+            // The prompt is made; the encoder must let go of the card for the voice, as the
+            // app's prepare does.
+            let _ = crate::services::clone_prompt::release();
+        }
+        let adapter = match &preset.model.adapter {
+            jeuvoice_core::preset::AdapterRef::HfRepo { repo, .. } => {
+                let models =
+                    jeuvoice_omnivoice::paths::data_models_dir(None, std::env::var("APPDATA").ok().as_deref()).expect("the models folder");
+                jeuvoice_omnivoice::paths::adapter_dir_of(&models, &repo.replace('/', "__"))
+            }
+            jeuvoice_core::preset::AdapterRef::Local { dir } => Some(std::path::PathBuf::from(dir)),
+            jeuvoice_core::preset::AdapterRef::None => None,
+        };
+
+        let api = local_engine::rust_engine().expect("the voice engine");
+        let wait = |job: &crate::services::engine_api::JobId| loop {
+            let status = api.job(job).expect("the job answers");
+            match status.state {
+                JobState::Done => return status,
+                JobState::Failed | JobState::Cancelled => panic!("the job failed: {:?}", status.error),
+                _ => std::thread::sleep(Duration::from_millis(50)),
+            }
+        };
+        let load = || {
+            let started = Instant::now();
+            let adapter = adapter.as_deref().map(|p| p.to_string_lossy().into_owned());
+            let job = api.load(&preset.model.base, adapter.as_deref(), preset.adapter_strength(), "auto").expect("the load starts");
+            wait(&job);
+            started.elapsed().as_secs_f64()
+        };
+        let render3 = |round: &str| -> Vec<std::path::PathBuf> {
+            let dir = root.path().join(round);
+            std::fs::create_dir_all(&dir).expect("a render folder");
+            let mut files = Vec::new();
+            for seed in 1..=3u64 {
+                let req = RenderRequest {
+                    script: "Bilim insanları yıllarca bu sorunun cevabını aradılar.".into(),
+                    paragraphs: None,
+                    preset: wire.clone(),
+                    terms: Default::default(),
+                    base_seed: seed,
+                    part_overrides: Default::default(),
+                    out_dir: dir.join(format!("s{seed}")),
+                };
+                std::fs::create_dir_all(&req.out_dir).expect("a take folder");
+                let job = api.render(&req).expect("the render starts");
+                let status = wait(&job);
+                let parts = status.render_result().expect("a render result").parts;
+                files.extend(parts.into_iter().map(|p| std::path::PathBuf::from(p.file)));
+            }
+            files
+        };
+        let check3 = |files: &[std::path::PathBuf]| {
+            for file in files {
+                let audio = jeuvoice_core::audio::decode(file).expect("the take decodes");
+                let samples = jeuvoice_core::audio::to_whisper(&audio);
+                let opts = jeuvoice_whisper::TranscribeOptions { language: "tr".into(), use_gpu: true };
+                whisper.transcribe_blocking(&samples, &opts, &mut |_| {}).expect("the check transcribes");
+            }
+        };
+
+        let voice1 = load();
+        let started = Instant::now();
+        let first = render3("first");
+        let render1 = started.elapsed().as_secs_f64();
+        let started = Instant::now();
+        check3(&first);
+        let check1 = started.elapsed().as_secs_f64();
+        let voice2 = load();
+        let started = Instant::now();
+        let second = render3("second");
+        let render2 = started.elapsed().as_secs_f64();
+        let started = Instant::now();
+        check3(&second);
+        let check2 = started.elapsed().as_secs_f64();
+        eprintln!(
+            "check flow: load {voice1:.2} s, render 3 {render1:.2} s, check 3 {check1:.2} s; try 3 more: load {voice2:.2} s, render 3 {render2:.2} s, check 3 {check2:.2} s; generate to checked {:.2} s then {:.2} s; holders {:?}",
+            voice1 + render1 + check1,
+            voice2 + render2 + check2,
+            card::owner().holders()
+        );
     }
 
     #[test]

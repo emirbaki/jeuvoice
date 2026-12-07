@@ -464,6 +464,11 @@ impl CardFamily for WhisperService {
         self.inner.alive.load(Ordering::SeqCst)
     }
 
+    /// The measured peak of CudaWhisper with the large-v3-turbo model, MiB above idle.
+    fn peak_mb(&self) -> Option<u32> {
+        Some(1772)
+    }
+
     fn unload(&self) -> Result<(), String> {
         self.inner.hand_over();
         Ok(())
@@ -640,7 +645,20 @@ fn load(inner: &Arc<Inner>, device: Device, job: &Job) -> ModelOutcome {
         inner.card.release(Family::Whisper);
         return ModelOutcome::Retry;
     }
-    let loaded = match (inner.loader)(device) {
+    let mut loaded = (inner.loader)(device);
+    // The voice may sit on the card and the new model may not fit next to it: free the voice and
+    // try one more time.
+    if let Err(e) = &loaded
+        && device == Device::Gpu
+        && crate::services::card::is_out_of_memory(e.detail())
+        && inner.card.holds(Family::Voice)
+    {
+        log::warn!("the transcription model did not fit next to the voice model ({e}); the voice model unloads and the load runs again");
+        if inner.card.evict(Family::Voice).is_ok() && !inner.handover() {
+            loaded = (inner.loader)(device);
+        }
+    }
+    let loaded = match loaded {
         Ok(loaded) => loaded,
         Err(e) => {
             eprintln!("the speech model did not load: {}", e.detail());
@@ -907,7 +925,7 @@ mod tests {
         worker.join().unwrap().unwrap();
         let waited = voice.join().unwrap().expect("the voice takes the card after the job");
         assert!(waited >= Duration::from_millis(250), "the voice waited {waited:?}");
-        assert_eq!(card.holder(), Some(Family::Voice), "the voice holds the card now");
+        assert!(card.holds(Family::Voice), "the voice holds the card now");
         assert!(!svc.holds_card(), "the transcription model let go");
     }
 
@@ -937,7 +955,7 @@ mod tests {
         assert_eq!(loads.load(Ordering::SeqCst), 1);
         assert_eq!(gpu.devices(), vec![true]);
         assert!(voice.unloads.load(Ordering::SeqCst) >= 1, "the voice let go for Whisper");
-        assert_eq!(card.holder(), Some(Family::Whisper));
+        assert!(card.holds(Family::Whisper));
     }
 
     #[test]

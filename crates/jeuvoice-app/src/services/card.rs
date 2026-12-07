@@ -1,9 +1,12 @@
-//! The card owner: one model family on the graphics card at a time.
+//! The card owner: which model family holds the graphics card.
 //!
-//! The card is 4 GB on this laptop. The main voice model needs about 1.4 GB, the clone encoder
-//! about 0.5 GB and Whisper about 1.8 GB, so two of them do not fit together. A render with a
-//! full card took 202 s instead of 6 s (measured). This module keeps the rule: a load of one
-//! family unloads the others first and waits until each one has let go.
+//! The card is 4 GB on this laptop. The clone encoder needs the card alone. The voice model and
+//! Whisper reloaded each other on every check, which cost a few seconds per check, until the
+//! 8-bit voice made them fit together: a voice render peaks at +1171 MiB in W8A8 (749 MB of
+//! weights) and CudaWhisper at +1772 MiB, so both fit a 4096 MiB card with room to spare. A load
+//! now leaves the other model alone when the measured free memory covers the known peak of the
+//! new family plus a margin; otherwise it unloads it and waits, as before. The encoder and the
+//! f16 voice keep the old rule, where the measured peaks do not leave the margin.
 //!
 //! The families report their own state through [`CardFamily`], so the app tests the rule with
 //! fakes and no GPU.
@@ -48,10 +51,20 @@ pub trait CardFamily: Send + Sync {
     fn busy(&self) -> bool {
         false
     }
+    /// The measured peak of this family on the card, in MiB above idle, when it is known. A
+    /// family that does not give one never shares the card.
+    fn peak_mb(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// How long the owner waits for a family to let go of the card.
 const WAIT_LIMIT: Duration = Duration::from_secs(5);
+
+/// The room the owner keeps free between the sum of the peaks and the card size, in MiB. The
+/// driver and a second CUDA context take a part of the card that nvidia-smi does not name, and
+/// the peaks are measurements, not bounds.
+const SHARE_MARGIN_MB: u32 = 300;
 
 /// What a non-blocking [`CardOwner::try_acquire`] found.
 #[derive(Debug)]
@@ -70,23 +83,47 @@ const POLL: Duration = Duration::from_millis(20);
 /// The rule: which family holds the card, and which one may take it.
 pub struct CardOwner {
     families: Mutex<Vec<Arc<dyn CardFamily>>>,
-    holder: Mutex<Option<Family>>,
+    /// The families that hold the card now: the voice and Whisper can hold it together.
+    holders: Mutex<Vec<Family>>,
     /// One `acquire` at a time. The `families` and `holder` locks are held only for a moment,
-    /// never during an unload: the voice worker reads `holder()` in its own load step, so a
+    /// never during an unload: the voice worker reads `holds()` in its own load step, so a
     /// long hold of that lock makes the worker and the owner wait for each other.
     turn: Mutex<()>,
     limit: Duration,
+    /// A test's free-memory answer, in MiB.
+    #[cfg(test)]
+    test_free: Mutex<Option<u32>>,
 }
 
 impl CardOwner {
     pub fn new(families: Vec<Arc<dyn CardFamily>>) -> Self {
-        Self { families: Mutex::new(families), holder: Mutex::new(None), turn: Mutex::new(()), limit: WAIT_LIMIT }
+        Self {
+            families: Mutex::new(families),
+            holders: Mutex::new(Vec::new()),
+            turn: Mutex::new(()),
+            limit: WAIT_LIMIT,
+            #[cfg(test)]
+            test_free: Mutex::new(None),
+        }
     }
 
     /// A test sets its own limit, so it does not wait 5 s for a stuck family.
     #[cfg(test)]
     fn with_limit(families: Vec<Arc<dyn CardFamily>>, limit: Duration) -> Self {
-        Self { families: Mutex::new(families), holder: Mutex::new(None), turn: Mutex::new(()), limit }
+        Self {
+            families: Mutex::new(families),
+            holders: Mutex::new(Vec::new()),
+            turn: Mutex::new(()),
+            limit,
+            #[cfg(test)]
+            test_free: Mutex::new(None),
+        }
+    }
+
+    /// A test sets the free video memory, in MiB.
+    #[cfg(test)]
+    fn set_free_mb(&self, free: u32) {
+        *self.test_free.lock().unwrap_or_else(|e| e.into_inner()) = Some(free);
     }
 
     /// Add a family. The app registers each model when it is built, so a family that no tab
@@ -95,10 +132,16 @@ impl CardOwner {
         self.families.lock().unwrap_or_else(|e| e.into_inner()).push(family);
     }
 
-    /// The family that holds the card, if any. The voice worker of a GPU build reads it.
+    /// The families that hold the card now, oldest first.
     #[cfg_attr(not(feature = "cuda-kernels"), allow(dead_code))]
-    pub fn holder(&self) -> Option<Family> {
-        *self.holder.lock().unwrap_or_else(|e| e.into_inner())
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn holders(&self) -> Vec<Family> {
+        self.holders.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// True when `family` holds the card now.
+    pub fn holds(&self, family: Family) -> bool {
+        self.holders.lock().unwrap_or_else(|e| e.into_inner()).contains(&family)
     }
 
     /// Make room for `family`: unload every other family that holds the card and wait until
@@ -142,20 +185,82 @@ impl CardOwner {
             if !other.holds_card() {
                 continue;
             }
+            if self.shares(family, other.family()) {
+                continue;
+            }
             on_wait(other.family());
             other.unload()?;
             self.wait_free(other.as_ref())?;
+            self.drop_holder(other.family());
         }
-        *self.holder.lock().unwrap_or_else(|e| e.into_inner()) = Some(family);
+        self.add_holder(family);
         Ok(())
+    }
+
+    /// True when `family` may load next to `other` without unloading it.
+    fn shares(&self, family: Family, other: Family) -> bool {
+        // A dev switch keeps the old swap for a measurement.
+        if std::env::var("JEUVOICE_CARD_SHARE").map(|v| v == "0").unwrap_or(false) {
+            return false;
+        }
+        // Only the voice and Whisper share: the encoder needs the whole card for its own load.
+        let pair_ok = matches!((family, other), (Family::Voice, Family::Whisper) | (Family::Whisper, Family::Voice));
+        if !pair_ok {
+            return false;
+        }
+        let (Some(new_peak), Some(_other_peak)) = (self.peak_of(family), self.peak_of(other)) else {
+            return false;
+        };
+        self.free_mb().is_some_and(|free| free >= new_peak + SHARE_MARGIN_MB)
+    }
+
+    /// The peak a registered family reports, in MiB.
+    fn peak_of(&self, family: Family) -> Option<u32> {
+        self.families.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| f.family() == family).and_then(|f| f.peak_mb())
+    }
+
+    /// The free video memory of the whole card, in MiB.
+    #[cfg(not(test))]
+    fn free_mb(&self) -> Option<u32> {
+        free_vram_mb()
+    }
+
+    /// A test gives the usage directly; without one, the real card answers, so a GPU test can
+    /// exercise the sharing.
+    #[cfg(test)]
+    fn free_mb(&self) -> Option<u32> {
+        let set = *self.test_free.lock().unwrap_or_else(|e| e.into_inner());
+        set.or_else(free_vram_mb)
+    }
+
+    fn add_holder(&self, family: Family) {
+        let mut holders = self.holders.lock().unwrap_or_else(|e| e.into_inner());
+        if !holders.contains(&family) {
+            holders.push(family);
+        }
+    }
+
+    fn drop_holder(&self, family: Family) {
+        self.holders.lock().unwrap_or_else(|e| e.into_inner()).retain(|f| *f != family);
     }
 
     /// Note that `family` let go of the card. Another family can take it.
     pub fn release(&self, family: Family) {
-        let mut holder = self.holder.lock().unwrap_or_else(|e| e.into_inner());
-        if *holder == Some(family) {
-            *holder = None;
+        self.drop_holder(family);
+    }
+
+    /// Unload one family and wait until it is free, for a load that did not fit next to it.
+    pub fn evict(&self, family: Family) -> Result<(), String> {
+        let _turn = self.turn.lock().unwrap_or_else(|e| e.into_inner());
+        let target = self.families.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|f| f.family() == family).cloned();
+        if let Some(target) = target
+            && target.holds_card()
+        {
+            target.unload()?;
+            self.wait_free(target.as_ref())?;
         }
+        self.drop_holder(family);
+        Ok(())
     }
 
     /// Poll until the family reports that it is free. The driver returns the memory a moment
@@ -184,6 +289,24 @@ pub fn owner() -> &'static Arc<CardOwner> {
     OWNER.get_or_init(|| Arc::new(CardOwner::new(Vec::new())))
 }
 
+/// True when an error is the driver refusing an allocation: a model that does not fit next to
+/// the other one. The text comes from the CUDA layer in plain words, so the check reads words.
+pub fn is_out_of_memory(text: &str) -> bool {
+    let text = text.to_lowercase();
+    text.contains("out of memory")
+        || text.contains("out_of_memory")
+        || text.contains("outofmemory")
+        || text.contains("memory allocation")
+        || text.contains("free memory")
+}
+
+/// The free video memory of the whole card, in MiB. WDDM does not report per process, so the
+/// whole-card figure is the one that decides.
+fn free_vram_mb() -> Option<u32> {
+    let out = std::process::Command::new("nvidia-smi").args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"]).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -194,11 +317,16 @@ mod tests {
         family: Family,
         loaded: AtomicBool,
         unloads: AtomicUsize,
+        peak: Option<u32>,
     }
 
     impl Fake {
         fn new(family: Family, loaded: bool) -> Arc<Self> {
-            Arc::new(Self { family, loaded: AtomicBool::new(loaded), unloads: AtomicUsize::new(0) })
+            Arc::new(Self { family, loaded: AtomicBool::new(loaded), unloads: AtomicUsize::new(0), peak: None })
+        }
+
+        fn with_peak(family: Family, loaded: bool, peak: u32) -> Arc<Self> {
+            Arc::new(Self { family, loaded: AtomicBool::new(loaded), unloads: AtomicUsize::new(0), peak: Some(peak) })
         }
 
         fn unload_count(&self) -> usize {
@@ -220,6 +348,10 @@ mod tests {
             self.loaded.store(false, Ordering::SeqCst);
             Ok(())
         }
+
+        fn peak_mb(&self) -> Option<u32> {
+            self.peak
+        }
     }
 
     #[test]
@@ -233,7 +365,7 @@ mod tests {
         assert_eq!(whisper.unload_count(), 1, "Whisper holds the card");
         assert_eq!(encoder.unload_count(), 1, "the encoder holds the card");
         assert_eq!(voice.unload_count(), 0, "the voice does not unload itself");
-        assert_eq!(owner.holder(), Some(Family::Voice));
+        assert!(owner.holds(Family::Voice));
     }
 
     #[test]
@@ -325,13 +457,13 @@ mod tests {
         owner.register(whisper.clone());
         owner.acquire(Family::Encoder).unwrap();
         assert_eq!(whisper.unload_count(), 1, "a family registered after the owner still counts");
-        assert_eq!(owner.holder(), Some(Family::Encoder));
+        assert!(owner.holds(Family::Encoder));
     }
 
     #[test]
     fn holder_answers_while_an_acquire_waits_for_an_unload() {
         // A family whose unload blocks until the test releases it. The voice worker reads
-        // `holder()` in its own load step, so `holder()` must not wait for the unload: else the
+        // `holds()` in its own load step, so `holds()` must not wait for the unload: else the
         // worker and the owner wait for each other.
         struct Slow {
             loaded: Arc<AtomicBool>,
@@ -368,14 +500,14 @@ mod tests {
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         let o = owner.clone();
         let h = std::thread::spawn(move || {
-            let _ = o.holder();
+            let _ = o.holders();
             done_tx.send(()).ok();
         });
-        done_rx.recv_timeout(Duration::from_secs(5)).expect("holder() waited for the unload");
+        done_rx.recv_timeout(Duration::from_secs(5)).expect("holders() waited for the unload");
         release_tx.send(()).ok();
         t.join().unwrap().unwrap();
         h.join().unwrap();
-        assert_eq!(owner.holder(), Some(Family::Encoder));
+        assert!(owner.holds(Family::Encoder));
     }
 
     #[test]
@@ -421,14 +553,89 @@ mod tests {
     }
 
     #[test]
+    fn the_voice_and_whisper_share_the_card_when_it_fits() {
+        // The measured peaks: 8-bit voice 1171, Whisper 1772. The voice is loaded, so the card
+        // holds about 133 (desktop) + 1171; a whisper load needs 1772 and a 300 MiB margin.
+        let whisper = Fake::with_peak(Family::Whisper, false, 1772);
+        let voice = Fake::with_peak(Family::Voice, true, 1171);
+        let owner = CardOwner::new(vec![whisper.clone(), voice.clone()]);
+        owner.acquire(Family::Voice).unwrap();
+        owner.set_free_mb(4096 - 133 - 1171);
+        owner.acquire(Family::Whisper).unwrap();
+        assert_eq!(voice.unload_count(), 0, "the voice stays next to Whisper");
+        assert!(owner.holds(Family::Voice) && owner.holds(Family::Whisper));
+
+        // The voice loads next to a loaded Whisper too.
+        let whisper = Fake::with_peak(Family::Whisper, true, 1772);
+        let voice = Fake::with_peak(Family::Voice, false, 1171);
+        let owner = CardOwner::new(vec![whisper.clone(), voice.clone()]);
+        owner.acquire(Family::Whisper).unwrap();
+        owner.set_free_mb(4096 - 133 - 1772);
+        owner.acquire(Family::Voice).unwrap();
+        assert_eq!(whisper.unload_count(), 0, "Whisper stays next to the voice");
+        assert!(owner.holds(Family::Voice) && owner.holds(Family::Whisper));
+    }
+
+    #[test]
+    fn a_full_card_keeps_the_swap() {
+        // The f16 voice needs 1689 and 300 MiB of margin; with 4096 - 133 - 1772 = 2191 free,
+        // that is still enough, so the f16 example needs a second app on the card to fail.
+        let whisper = Fake::with_peak(Family::Whisper, true, 1772);
+        let voice = Fake::with_peak(Family::Voice, false, 1689);
+        let owner = CardOwner::new(vec![whisper.clone(), voice.clone()]);
+        owner.set_free_mb(1600);
+        owner.acquire(Family::Voice).unwrap();
+        assert_eq!(whisper.unload_count(), 1, "1600 MiB free is not enough for the f16 voice");
+        assert!(!owner.holds(Family::Whisper) && owner.holds(Family::Voice));
+    }
+
+    #[test]
+    fn the_encoder_never_shares() {
+        let encoder = Fake::with_peak(Family::Encoder, true, 500);
+        let whisper = Fake::with_peak(Family::Whisper, false, 1772);
+        let owner = CardOwner::new(vec![encoder.clone(), whisper.clone()]);
+        owner.set_free_mb(3500);
+        owner.acquire(Family::Whisper).unwrap();
+        assert_eq!(encoder.unload_count(), 1, "the encoder needs the card alone");
+    }
+
+    #[test]
+    fn a_family_without_a_peak_does_not_share() {
+        let whisper = Fake::new(Family::Whisper, true);
+        let voice = Fake::with_peak(Family::Voice, false, 1171);
+        let owner = CardOwner::new(vec![whisper.clone(), voice]);
+        owner.set_free_mb(3500);
+        owner.acquire(Family::Voice).unwrap();
+        assert_eq!(whisper.unload_count(), 1, "no peak, no sharing");
+    }
+
+    #[test]
+    fn an_out_of_memory_line_is_recognised() {
+        assert!(is_out_of_memory("The GPU failed: CUDA_ERROR_OUT_OF_MEMORY"));
+        assert!(is_out_of_memory("the graphics card needs 93 MB of free memory, but only 85 MB is free"));
+        assert!(!is_out_of_memory("the model file is missing"));
+    }
+
+    #[test]
+    fn evicting_one_family_frees_it_and_keeps_the_others() {
+        let whisper = Fake::with_peak(Family::Whisper, true, 1772);
+        let voice = Fake::with_peak(Family::Voice, true, 1171);
+        let owner = CardOwner::new(vec![whisper.clone(), voice.clone()]);
+        owner.acquire(Family::Voice).unwrap();
+        owner.evict(Family::Whisper).unwrap();
+        assert_eq!(whisper.unload_count(), 1);
+        assert!(owner.holds(Family::Voice) && !owner.holds(Family::Whisper));
+    }
+
+    #[test]
     fn a_release_lets_another_family_take_the_card() {
         let voice = Fake::new(Family::Voice, false);
         let owner = CardOwner::new(vec![voice]);
         owner.acquire(Family::Voice).unwrap();
-        assert_eq!(owner.holder(), Some(Family::Voice));
+        assert!(owner.holds(Family::Voice));
         owner.release(Family::Voice);
-        assert_eq!(owner.holder(), None);
+        assert!(owner.holders().is_empty());
         owner.release(Family::Whisper);
-        assert_eq!(owner.holder(), None, "a release of another family changes nothing");
+        assert!(owner.holders().is_empty(), "a release of another family changes nothing");
     }
 }

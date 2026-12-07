@@ -9,12 +9,14 @@ pub enum DType {
     F16,
     F32,
     I32,
+    I8,
 }
 
 impl DType {
     /// Bytes for one element.
     pub fn size(self) -> usize {
         match self {
+            DType::I8 => 1,
             DType::F16 => 2,
             DType::F32 | DType::I32 => 4,
         }
@@ -26,6 +28,7 @@ mod sealed {
     impl Sealed for half::f16 {}
     impl Sealed for f32 {}
     impl Sealed for i32 {}
+    impl Sealed for i8 {}
 }
 
 /// A Rust element type that matches one `DType`.
@@ -44,6 +47,9 @@ impl Element for f32 {
 }
 impl Element for i32 {
     const DTYPE: DType = DType::I32;
+}
+impl Element for i8 {
+    const DTYPE: DType = DType::I8;
 }
 
 /// A tensor in an arena: byte offset, element type, shape and strides (in elements).

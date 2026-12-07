@@ -266,6 +266,51 @@ pub fn app_data_dir() -> PathBuf {
 }
 
 /// The Rust voice engine: the app sees [`EngineApi`], the model lives on one worker thread.
+/// The "Faster engine (8-bit)" switch of the settings, read at the next engine load.
+static FAST_ENGINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Set the 8-bit engine on or off. The next load reads it; a running engine keeps its format.
+pub fn set_fast_engine(on: bool) {
+    FAST_ENGINE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// True when the next load runs the SmoothQuant calibration first: the 8-bit engine is on and
+/// the stats file of this model and adapter is missing.
+pub fn will_calibrate(base: &str, adapter: Option<&Path>, adapter_scale: f32) -> bool {
+    if weight_format() != jeuvoice_omnivoice::weights::WeightFormat::W8A8 {
+        return false;
+    }
+    use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
+    let given = Path::new(base);
+    let dir = if given.join("model.safetensors").is_file() {
+        given.to_path_buf()
+    } else {
+        match model_dir(&default_cache_root(), std::env::var("JEUVOICE_OMNIVOICE_MODEL").ok().as_deref()) {
+            Ok(dir) => dir,
+            Err(_) => return false,
+        }
+    };
+    let cache = app_data_dir().join("weights-cache");
+    match jeuvoice_omnivoice::weights::SmoothStats::path(&cache, &dir, adapter, adapter_scale) {
+        Ok(path) => !path.is_file(),
+        Err(_) => false,
+    }
+}
+
+/// The weight format of the next load: the dev override first, then the settings switch.
+fn weight_format() -> jeuvoice_omnivoice::weights::WeightFormat {
+    if let Some(tag) = std::env::var("JEUVOICE_WEIGHTS").ok()
+        && let Some(format) = jeuvoice_omnivoice::weights::WeightFormat::from_tag(&tag)
+    {
+        return format;
+    }
+    if FAST_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
+        jeuvoice_omnivoice::weights::WeightFormat::W8A8
+    } else {
+        jeuvoice_omnivoice::weights::WeightFormat::F16
+    }
+}
+
 pub struct LocalEngine {
     table: Arc<Mutex<Table>>,
     tx: mpsc::Sender<Command>,
@@ -489,7 +534,8 @@ fn worker_loop(
             Command::Stop => break,
             Command::Load { model, adapter, adapter_scale, job } => {
                 let same = loaded_with.as_ref().is_some_and(|(m, a, s)| m == &model && a == &adapter && *s == adapter_scale);
-                let other_family = matches!(card.holder(), Some(f) if f != Family::Voice);
+                // Whisper may share the card now; only the encoder takes it away.
+                let other_family = card.holds(Family::Encoder);
                 if same && holds.load(Ordering::SeqCst) && !other_family {
                     // The same model, adapter and strength are on the card: nothing to do.
                     update(&table, &job, |s| {
@@ -501,9 +547,16 @@ fn worker_loop(
                     continue;
                 }
                 let started = std::time::Instant::now();
+                // The 8-bit engine calibrates once when its stats file is missing; the job
+                // message says so while the f16 model runs the calibration sentences.
+                let preparing = will_calibrate(&model, adapter.as_deref(), adapter_scale);
                 update(&table, &job, |s| {
                     s.state = JobState::Running;
-                    s.message = crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into();
+                    s.message = if preparing {
+                        crate::i18n::tr!("Preparing the faster engine…", "Hızlı motor hazırlanıyor…").into()
+                    } else {
+                        crate::i18n::tr!("Loading the voice model…", "Ses modeli yükleniyor…").into()
+                    };
                 });
                 // One model family on the card: Whisper and the encoder go first. A running
                 // transcription finishes first; the job says why it waits.
@@ -913,6 +966,17 @@ impl CardFamily for VoiceCard {
         self.holds.load(Ordering::SeqCst)
     }
 
+    /// The measured peak of the voice model on the 4 GB card, MiB above idle: 1171 in W8A8.
+    ///
+    /// The f16 voice weighs 1689 and does not share the card: the user asked for the old swap
+    /// in f16, and its margin on this card is under 200 MiB.
+    fn peak_mb(&self) -> Option<u32> {
+        match weight_format() {
+            jeuvoice_omnivoice::weights::WeightFormat::W8A8 => Some(1171),
+            _ => None,
+        }
+    }
+
     fn unload(&self) -> Result<(), String> {
         if self.busy.load(Ordering::SeqCst) {
             // The worker answers only after the render, which can take minutes. Say so now.
@@ -1061,16 +1125,8 @@ impl RustVoice {
     pub fn new() -> Self {
         Self { voice: None, host: None }
     }
-}
 
-impl Default for RustVoice {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl LocalVoice for RustVoice {
-    fn load(&mut self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<(), String> {
+    fn load_inner(&mut self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<(), String> {
         use jeuvoice_omnivoice::config::{default_cache_root, model_dir};
 
         // The preset names the Hugging Face repo. A path is used as it is, so a test and a
@@ -1083,10 +1139,14 @@ impl LocalVoice for RustVoice {
         }
         .map_err(|e| e.to_string())?;
         let started = std::time::Instant::now();
+        // Release the old arena before the new one is built: a reload would otherwise hold two
+        // model arenas on the card at the same time, and the 4 GB card fits only one.
+        self.voice = None;
         // `JEUVOICE_WEIGHT_CACHE=0` turns the disk cache and the host copy off, so a developer
         // can measure the old load path on the same build.
         let cache_on = std::env::var("JEUVOICE_WEIGHT_CACHE").map(|v| v != "0").unwrap_or(true);
-        let key = jeuvoice_omnivoice::weights::weights_key(&dir, adapter, adapter_scale).map_err(|e| e.to_string())?;
+        let format = weight_format();
+        let key = jeuvoice_omnivoice::weights::weights_key_with(&dir, adapter, adapter_scale, format, None).map_err(|e| e.to_string())?;
         // A host copy of the same key is the fastest load: no disk, no merge.
         if cache_on
             && let Some(host) = self.host.as_ref()
@@ -1102,20 +1162,67 @@ impl LocalVoice for RustVoice {
         let force_host = std::env::var("JEUVOICE_WEIGHT_HOST").map(|v| v == "1").unwrap_or(false);
         let keep_host = cache_on && (force_host || crate::services::mem::free_ram_gb().is_some_and(|gb| gb >= 6.0));
         let cache = app_data_dir().join("weights-cache");
+        let cache_dir = cache_on.then_some(cache.as_path());
+        let mut fallback: Option<String> = None;
         let (voice, host) =
-            jeuvoice_omnivoice::service::Voice::load_cached(&dir, adapter, adapter_scale, cache_on.then_some(cache.as_path()), keep_host)
-                .map_err(|e| e.to_string())?;
+            match jeuvoice_omnivoice::service::Voice::load_cached_with(&dir, adapter, adapter_scale, cache_dir, keep_host, format) {
+                Ok(pair) => pair,
+                Err(e) if format == jeuvoice_omnivoice::weights::WeightFormat::W8A8 => {
+                    // The 8-bit engine must never stop the app: one log line, then f16.
+                    log::warn!("the 8-bit engine did not load ({e}); the f16 engine loads instead");
+                    fallback = Some(e.to_string());
+                    jeuvoice_omnivoice::service::Voice::load_cached_with(
+                        &dir,
+                        adapter,
+                        adapter_scale,
+                        cache_dir,
+                        keep_host,
+                        jeuvoice_omnivoice::weights::WeightFormat::F16,
+                    )
+                    .map_err(|e| e.to_string())?
+                }
+                Err(e) => return Err(e.to_string()),
+            };
         if !keep_host {
             log::warn!("the host weight copy is skipped: free RAM is under 6 GB");
         }
         log::info!(
-            "the voice model loads in {:.1} s{}",
+            "the voice model loads in {:.1} s ({} weights{}){}",
             started.elapsed().as_secs_f64(),
+            voice.weight_format().tag(),
+            fallback.as_ref().map(|why| format!(", fell back from 8-bit: {why}")).unwrap_or_default(),
             host.as_ref().map(|h| format!(", {} MB in host RAM", h.bytes() / (1024 * 1024))).unwrap_or_default()
         );
         self.voice = Some(voice);
         self.host = host;
         Ok(())
+    }
+}
+
+impl Default for RustVoice {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LocalVoice for RustVoice {
+    fn load(&mut self, model: &str, adapter: Option<&Path>, adapter_scale: f32) -> Result<(), String> {
+        match self.load_inner(model, adapter, adapter_scale) {
+            Err(e) if crate::services::card::is_out_of_memory(&e) && crate::services::card::owner().holds(Family::Whisper) => {
+                // The one-owner rule was loosened and the card did not take both: free the
+                // transcription model and try once more.
+                log::warn!(
+                    "the voice model did not fit next to the transcription model ({e}); the transcription model unloads and the load runs again"
+                );
+                let card = crate::services::card::owner();
+                if let Err(why) = card.evict(Family::Whisper) {
+                    log::warn!("the transcription model did not unload: {why}");
+                    return Err(e);
+                }
+                self.load_inner(model, adapter, adapter_scale)
+            }
+            other => other,
+        }
     }
 
     fn warm_up(&mut self) -> Result<(), String> {
@@ -1502,7 +1609,7 @@ mod tests {
         assert_eq!(*during.lock().unwrap(), vec![false], "the encoder ran beside the main model");
         assert_eq!(unloads.load(Ordering::SeqCst), 1);
         assert_eq!(loads.load(Ordering::SeqCst), 2, "the voice loads again after the encoder");
-        assert_eq!(card.holder(), Some(Family::Voice));
+        assert!(card.holds(Family::Voice));
     }
 
     #[test]
@@ -2157,7 +2264,7 @@ mod tests {
             assert!(part.audio_s > 6.0 && part.audio_s < 10.0, "the part is {:.2} s long", part.audio_s);
             // After the render, the voice is on the card again and the encoder is not.
             assert!(api.health().unwrap().model_loaded, "round {round}: the voice is not loaded again");
-            assert_eq!(card::owner().holder(), Some(Family::Voice), "round {round}: the card holder");
+            assert!(card::owner().holds(Family::Voice), "round {round}: the card holder");
             assert!(!jeuvoice_omnivoice::audio_encode::encoder_holds_card(), "round {round}: the encoder stays on the card");
         }
 
@@ -2176,14 +2283,14 @@ mod tests {
         api.set_warm_up(false);
         let job = api.load("k2-fsa/OmniVoice", None, 1.0, "auto").unwrap();
         assert_eq!(wait(&api, &job).state, JobState::Done);
-        assert_eq!(card.holder(), Some(Family::Voice));
+        assert!(card.holds(Family::Voice));
 
         let job = api.render(&request(dir.path())).unwrap();
         let status = wait(&api, &job);
         assert_eq!(status.state, JobState::Failed, "{:?}", status.error);
         let error = status.error.unwrap_or_default();
         assert!(error.contains("graphics card"), "a plain message: {error}");
-        assert_eq!(card.holder(), None, "the card is free");
+        assert!(card.holders().is_empty(), "the card is free");
         assert_eq!(unloads.load(Ordering::SeqCst), 1, "the model went");
         assert!(!api.health().unwrap().model_loaded, "health says the model is not loaded");
 

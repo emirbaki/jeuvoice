@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -20,6 +20,10 @@ use crate::index::TensorIndex;
 use crate::lora::{AdapterScale, LORA_A, Shapes, check_adapter, interpolate_into, merge_into, other_half, replaced_name};
 use crate::weights_cache::{CacheDtype, CacheWriter, read_meta};
 use crate::{Result, TtsError};
+
+fn cache_error(e: std::io::Error) -> TtsError {
+    TtsError::ModelLoad(format!("the weight cache does not read: {e}"))
+}
 
 /// The most positions one pass can hold, from the decode plan. A render of 8.4 s uses 486; the
 /// prompt and the target of a long take stay under 1024.
@@ -61,6 +65,12 @@ pub struct Activations {
     pub gate_up: Tensor,
     /// `[batches·t, audio_head_rows]` f32: the logits of every codebook.
     pub logits: Tensor,
+    /// `[batches·t, d_mlp]` i8 and `[batches·t]` f16: the quantized GEMM input of the W8A8 path
+    /// and its per-row scale. The largest GEMM width is the MLP's 3072.
+    pub x_i8: Tensor,
+    pub x_scale: Tensor,
+    /// `[batches·t, 2·d_mlp]` i32: the int8 product of the W8A8 path before the scales.
+    pub acc_i32: Tensor,
     /// `[head_dim / 2]` f32: the RoPE inverse frequencies.
     pub inv_freq: Tensor,
 }
@@ -84,6 +94,9 @@ impl Activations {
             gate: plan.add(DType::F16, &[rows, mlp]),
             gate_up: plan.add(DType::F16, &[rows, 2 * mlp]),
             logits: plan.add(DType::F32, &[rows, cfg.audio_head_rows()]),
+            x_i8: plan.add(DType::I8, &[rows, mlp]),
+            x_scale: plan.add(DType::F16, &[rows]),
+            acc_i32: plan.add(DType::I32, &[rows, 2 * mlp]),
             inv_freq: plan.add(DType::F32, &[hd / 2]),
             conf: plan.add(DType::F32, &[cfg.num_audio_codebook * t]),
             pick: plan.add(DType::I32, &[cfg.num_audio_codebook * t]),
@@ -91,6 +104,321 @@ impl Activations {
             mask: plan.add(DType::I32, &[b, t]),
             valid: plan.add(DType::I32, &[b]),
         }
+    }
+}
+
+/// How the linear matrices of the 28 blocks are stored on the card.
+///
+/// `F16` is the engine of 2026-12-06: every weight is f16 (1.23 GB of backbone weights).
+/// `Int8` keeps the four linear matrices of each block (qkv, o, gate_up, down) as int8 codes with
+/// one f16 scale per output channel: the backbone drops to about two thirds, the activations stay
+/// f16 and the kernel dequantizes the weights (W8A16).
+/// `W8A8` adds the activation quantize and SmoothQuant: the codes carry the per-input-channel
+/// scale of the fold, the activations are int8 per row, and the product runs on the int8 tensor
+/// cores at about twice the f16 rate. The embeddings, the norms and the audio head stay f16.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WeightFormat {
+    F16,
+    W8A8,
+}
+
+impl WeightFormat {
+    /// The name the weight cache key and the environment variable use.
+    pub fn tag(self) -> &'static str {
+        match self {
+            WeightFormat::F16 => "f16",
+            WeightFormat::W8A8 => "w8a8",
+        }
+    }
+
+    /// The format of `JEUVOICE_WEIGHTS`, or `None` for an unknown word.
+    pub fn from_tag(text: &str) -> Option<WeightFormat> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "f16" => Some(WeightFormat::F16),
+            "w8a8" => Some(WeightFormat::W8A8),
+            _ => None,
+        }
+    }
+
+    /// True for a format that holds the block matrices as int8 codes.
+    pub fn is_quantized(self) -> bool {
+        matches!(self, WeightFormat::W8A8)
+    }
+}
+
+/// The projections of one block that a keep list can name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Projection {
+    Qkv,
+    O,
+    GateUp,
+    Down,
+}
+
+impl Projection {
+    /// The projection a weight name belongs to, or `None` for anything else.
+    pub fn of(name: &str) -> Option<(usize, Projection)> {
+        let layer = name.strip_prefix("llm.layers.")?.split('.').next()?.parse::<usize>().ok()?;
+        let kind = if name.ends_with(".self_attn.qkv_proj.weight") {
+            Projection::Qkv
+        } else if name.ends_with(".self_attn.o_proj.weight") {
+            Projection::O
+        } else if name.ends_with(".mlp.gate_up_proj.weight") {
+            Projection::GateUp
+        } else if name.ends_with(".mlp.down_proj.weight") {
+            Projection::Down
+        } else {
+            return None;
+        };
+        Some((layer, kind))
+    }
+}
+
+/// The block matrices that stay f16 in an int8 run.
+///
+/// The spec is a comma separated list, each item one of
+/// * `qkv`, `o`, `gate_up`, `down`: that projection in every layer;
+/// * `layer3`: all four projections of layer 3;
+/// * `layer3:down`: one projection of one layer.
+///
+/// An empty spec keeps nothing, which is the plain W8A8 run.
+#[derive(Debug, Clone, Default)]
+pub struct KeepF16 {
+    rules: Vec<(Option<usize>, Option<Projection>)>,
+    /// True for a `!` spec: the rules name what stays f16 by *not* matching.
+    drop_list: bool,
+    spec: String,
+}
+
+impl KeepF16 {
+    /// A spec that starts with `!` is a drop list: it keeps every projection the list does not
+    /// name, which is how "quantize only this one" is written (`!layer3:down`).
+    pub fn parse(spec: &str) -> Result<KeepF16> {
+        let spec = spec.trim();
+        let (drop_list, body) = match spec.strip_prefix('!') {
+            Some(rest) => (true, rest),
+            None => (false, spec),
+        };
+        let mut rules = Vec::new();
+        for item in body.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let (layer, kind) = match item.split_once(':') {
+                Some((layer, kind)) => {
+                    let layer = parse_layer(layer.strip_prefix("layer").unwrap_or(layer))?;
+                    (Some(layer), Some(parse_projection(kind)?))
+                }
+                None => match item.strip_prefix("layer") {
+                    Some(number) => (Some(parse_layer(number)?), None),
+                    None => (None, Some(parse_projection(item)?)),
+                },
+            };
+            rules.push((layer, kind));
+        }
+        Ok(KeepF16 { rules, drop_list, spec: spec.to_string() })
+    }
+
+    pub fn keeps(&self, name: &str) -> bool {
+        if self.rules.is_empty() {
+            return false;
+        }
+        let Some((layer, kind)) = Projection::of(name) else { return false };
+        let named = self.rules.iter().any(|(l, k)| l.is_none_or(|l| l == layer) && k.is_none_or(|k| k == kind));
+        if self.drop_list { !named } else { named }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+
+    /// The spec as it was written, for the cache key and the report.
+    pub fn spec(&self) -> &str {
+        &self.spec
+    }
+
+    /// The weights a spec keeps, for a report.
+    pub fn names(&self, layers: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        for layer in 0..layers {
+            for kind in [Projection::Qkv, Projection::O, Projection::GateUp, Projection::Down] {
+                let name = weight_name(layer, kind);
+                if self.keeps(&name) {
+                    out.push(name);
+                }
+            }
+        }
+        out
+    }
+}
+
+fn parse_layer(text: &str) -> Result<usize> {
+    text.trim().parse().map_err(|_| TtsError::ModelLoad(format!("the keep list has no layer number in {text:?}")))
+}
+
+fn parse_projection(text: &str) -> Result<Projection> {
+    match text.trim() {
+        "qkv" => Ok(Projection::Qkv),
+        "o" => Ok(Projection::O),
+        "gate_up" => Ok(Projection::GateUp),
+        "down" => Ok(Projection::Down),
+        other => Err(TtsError::ModelLoad(format!("the keep list knows qkv, o, gate_up and down, not {other:?}"))),
+    }
+}
+
+/// The weight name of one projection of one layer, as the checkpoint and the cache name it.
+pub fn weight_name(layer: usize, kind: Projection) -> String {
+    format!(
+        "llm.layers.{layer}.{}",
+        match kind {
+            Projection::Qkv => "self_attn.qkv_proj.weight",
+            Projection::O => "self_attn.o_proj.weight",
+            Projection::GateUp => "mlp.gate_up_proj.weight",
+            Projection::Down => "mlp.down_proj.weight",
+        }
+    )
+}
+/// True for the four linear matrices of a block that the int8 path quantizes. The embeddings,
+/// the norms and the audio head never match.
+fn quantizable(name: &str) -> bool {
+    name.ends_with(".self_attn.qkv_proj.weight")
+        || name.ends_with(".self_attn.o_proj.weight")
+        || name.ends_with(".mlp.gate_up_proj.weight")
+        || name.ends_with(".mlp.down_proj.weight")
+}
+
+/// True for a linear whose `1/s` rides in the norm weight (qkv and gate_up).
+fn folds_into_norm(name: &str) -> bool {
+    name.ends_with(".self_attn.qkv_proj.weight") || name.ends_with(".mlp.gate_up_proj.weight")
+}
+
+/// The per-input-channel SmoothQuant scale of one linear: `s = max|X|^alpha / max|W|^(1-alpha)`.
+///
+/// `max_x` is the per-channel maximum of the input activations over the calibration sentences and
+/// `max_w` the per-channel maximum of the weight over its output channels (the same vector for
+/// every row). Both are clamped away from zero, and `s` is clamped to `1e-3 ..= 1e3`, so a channel
+/// that is zero in one side cannot make the fold explode.
+pub fn smooth_scales(max_x: &[f32], max_w: &[f32], alpha: f32) -> Vec<f32> {
+    assert_eq!(max_x.len(), max_w.len(), "smooth_scales: the two vectors differ in width");
+    max_x
+        .iter()
+        .zip(max_w)
+        .map(|(&x, &w)| {
+            let s = x.max(1e-8).powf(alpha) / w.max(1e-8).powf(1.0 - alpha);
+            s.clamp(1e-3, 1e3)
+        })
+        .collect()
+}
+
+/// The per-channel maximum of `|w[i][j]|` over the rows of a `[rows, cols]` row-major matrix.
+pub fn channel_max(values: &[f32], rows: usize, cols: usize) -> Vec<f32> {
+    assert_eq!(values.len(), rows * cols, "channel_max: the values do not fill {rows} rows of {cols}");
+    let mut out = vec![0.0f32; cols];
+    for r in 0..rows {
+        for (j, &v) in values[r * cols..(r + 1) * cols].iter().enumerate() {
+            if v.abs() > out[j] {
+                out[j] = v.abs();
+            }
+        }
+    }
+    out
+}
+
+/// The SmoothQuant exponent of the shipped engine.
+///
+/// The calibration file holds the `max|X|` of every input channel; the exponent is a build
+/// decision, so the key and the fold both take it from here. A new default makes a new key and a
+/// new cache, and an old alpha 0.5 cache is never read as an alpha 0.75 one.
+pub const SMOOTH_ALPHA: f32 = 0.75;
+
+/// The suffix of the int8 codes and of their scales in the cache and the host copy.
+const INT8_SUFFIX: &str = "#int8";
+const SCALE_SUFFIX: &str = "#scale";
+const DIVISOR_SUFFIX: &str = "#s";
+
+/// The per-input-channel maxima of the four block linears, from a calibration run.
+///
+/// This is what SmoothQuant needs: the `max|X|` of every input channel of qkv, o, gate_up and
+/// down, over a handful of sentences, plus the `alpha` the file was made with.
+pub struct SmoothStats {
+    pub alpha: f32,
+    pub max_x: HashMap<String, Vec<f32>>,
+}
+
+impl SmoothStats {
+    /// The file of one model: the f16 weight key, so a new adapter or scale needs a new run.
+    pub fn path(cache_dir: &Path, model_dir: &Path, adapter: Option<&Path>, strength: f32) -> Result<PathBuf> {
+        let key = smooth_key(model_dir, adapter, strength)?;
+        Ok(cache_dir.join(format!("smooth-{key}.json")))
+    }
+
+    pub fn load(path: &Path) -> Result<SmoothStats> {
+        let bytes = std::fs::read(path)
+            .map_err(|e| TtsError::ModelLoad(format!("{}: {e}; the 8-bit engine calibrates the stats again", path.display())))?;
+        let json: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|e| TtsError::ModelLoad(format!("{}: {e}", path.display())))?;
+        let alpha = json["alpha"].as_f64().unwrap_or(0.5) as f32;
+        let mut max_x = HashMap::new();
+        if let Some(map) = json["max_x"].as_object() {
+            for (name, list) in map {
+                let values: Vec<f32> =
+                    list.as_array().map(|a| a.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect()).unwrap_or_default();
+                if !values.is_empty() {
+                    max_x.insert(name.clone(), values);
+                }
+            }
+        }
+        Ok(SmoothStats { alpha, max_x })
+    }
+
+    pub fn max_x_of(&self, name: &str) -> Option<&[f32]> {
+        self.max_x.get(name).map(Vec::as_slice)
+    }
+
+    /// Write the stats for the next W8A8 load. The bench writes them after a calibration run.
+    pub fn write(&self, path: &Path) -> Result<()> {
+        let mut map = serde_json::Map::with_capacity(self.max_x.len());
+        for (name, values) in &self.max_x {
+            map.insert(name.clone(), serde_json::Value::from(values.iter().map(|&v| v as f64).collect::<Vec<f64>>()));
+        }
+        let json = serde_json::json!({ "alpha": self.alpha, "max_x": map });
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| TtsError::ModelLoad(format!("{}: {e}", dir.display())))?;
+        }
+        std::fs::write(path, serde_json::to_vec(&json).map_err(|e| TtsError::ModelLoad(e.to_string()))?)
+            .map_err(|e| TtsError::ModelLoad(format!("{}: {e}", path.display())))
+    }
+}
+
+/// The test of the fold: with `alpha` 0 the SmoothQuant scale is 1 and the W8A8 math is the plain
+/// per-channel quantization of the weights.
+pub fn smooth_alpha(stats: &SmoothStats) -> f32 {
+    stats.alpha
+}
+
+/// The linear whose output a norm feeds, so the norm's weight can carry the `1/s` fold.
+fn linear_of_norm(norm: &str) -> Option<String> {
+    if norm.ends_with(".input_layernorm.weight") {
+        Some(norm.replace(".input_layernorm.weight", ".self_attn.qkv_proj.weight"))
+    } else if norm.ends_with(".post_attention_layernorm.weight") {
+        Some(norm.replace(".post_attention_layernorm.weight", ".mlp.gate_up_proj.weight"))
+    } else {
+        None
+    }
+}
+
+/// Map the GPU element type to the cache's one.
+fn cache_dtype(dtype: DType) -> CacheDtype {
+    match dtype {
+        DType::F16 => CacheDtype::F16,
+        DType::I8 => CacheDtype::I8,
+        _ => CacheDtype::F32,
+    }
+}
+
+/// Map the cache's element type to the GPU one.
+fn cache_gpu_dtype(dtype: CacheDtype) -> DType {
+    match dtype {
+        CacheDtype::F16 => DType::F16,
+        CacheDtype::F32 => DType::F32,
+        CacheDtype::I8 => DType::I8,
     }
 }
 
@@ -106,7 +434,15 @@ pub struct OmniVoiceWeights {
     pub activation_bytes: usize,
     /// The seconds the load took, the LoRA merge and the uploads included.
     pub load_seconds: f64,
+    /// How the block matrices are stored.
+    pub format: WeightFormat,
     tensors: HashMap<String, Tensor>,
+    /// The int8 codes and the f16 scales of the quantized matrices, by weight name.
+    int8: HashMap<String, (Tensor, Tensor)>,
+    /// The SmoothQuant divisor `s` per input channel, for the linears that do not fold it into a
+    /// norm (o_proj and down_proj). The activation quantizer divides by it. Empty for the f16 and
+    /// W8A16 formats.
+    inv_s: HashMap<String, Tensor>,
 }
 
 /// True when this weight stays in f32: the norms (the LayerNorm and the per-head q/k norm).
@@ -125,6 +461,7 @@ pub struct HostTensor {
 pub enum HostData {
     F16(Vec<half::f16>),
     F32(Vec<f32>),
+    I8(Vec<i8>),
 }
 
 impl HostData {
@@ -132,6 +469,7 @@ impl HostData {
         match self {
             HostData::F16(v) => v.len() * 2,
             HostData::F32(v) => v.len() * 4,
+            HostData::I8(v) => v.len(),
         }
     }
 }
@@ -157,6 +495,110 @@ impl HostWeights {
 /// The key of a prepared weight set: the base and adapter files and the strength. A changed
 /// file, adapter or strength gives another key, so a stale cache is never read.
 pub fn weights_key(model_dir: &Path, adapter: Option<&Path>, strength: f32) -> Result<String> {
+    weights_key_for(model_dir, adapter, strength, WeightFormat::F16)
+}
+
+/// The key of one prepared set in one format and one exponent, as `load_cached_with` names it.
+///
+/// The format, the SmoothQuant mode and the exponent are part of the key, so an f16 cache is never
+/// read as an int8 one and an old alpha 0.5 cache is never read as an alpha 0.75 one.
+pub fn weights_key_with(
+    model_dir: &Path,
+    adapter: Option<&Path>,
+    strength: f32,
+    format: WeightFormat,
+    alpha: Option<f32>,
+) -> Result<String> {
+    let mut key = weights_key_for(model_dir, adapter, strength, format)?;
+    let mode = std::env::var("JEUVOICE_SMOOTH").unwrap_or_default();
+    if !mode.is_empty() && format == WeightFormat::W8A8 {
+        key.push_str(&format!("-{mode}"));
+    }
+    if format == WeightFormat::W8A8 {
+        key.push_str(&format!("-a{:.2}", alpha.unwrap_or(SMOOTH_ALPHA)));
+    }
+    Ok(key)
+}
+
+/// The version of the calibration: its sentence list and the text path that made it. A change to
+/// either makes a new key, so an old file is not read as a new calibration.
+const CALIBRATION_VERSION: u32 = 1;
+
+/// One round of FNV-1a over a string.
+fn hash_text(h: &mut u64, s: &str) {
+    for b in s.as_bytes() {
+        *h ^= u64::from(*b);
+        *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+/// A hash of a file's bytes, in 1 MiB chunks. A missing or unreadable file is an error: a
+/// calibration key must not be silently wrong.
+fn hash_file(path: &Path) -> Result<String> {
+    use std::io::Read;
+    let mut file = File::open(path).map_err(|e| TtsError::ModelLoad(format!("could not read {}: {e}", path.display())))?;
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = file.read(&mut buf).map_err(|e| TtsError::ModelLoad(format!("could not read {}: {e}", path.display())))?;
+        if n == 0 {
+            break;
+        }
+        for c in buf[..n].chunks_exact(8) {
+            let word = u64::from_le_bytes(c.try_into().expect("chunks_exact(8)"));
+            h ^= word;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        for &b in &buf[n - n % 8..n] {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    Ok(format!("{h:016x}"))
+}
+
+/// The revision of a model folder by content, never by its path or an mtime.
+///
+/// An HF snapshot folder is named by its commit, so its name is the revision. A downloaded
+/// adapter carries a `.jeuvoice-revision` marker. A folder with neither falls back to a hash of
+/// the weight file: the same bytes in another folder give the same revision, and a new model
+/// gives a new one.
+fn model_revision(dir: &Path, weight_file: &str) -> Result<String> {
+    let in_snapshots = dir.parent().and_then(|p| p.file_name()).is_some_and(|n| n == "snapshots");
+    if in_snapshots && let Some(name) = dir.file_name() {
+        return Ok(format!("snapshot:{}", name.to_string_lossy()));
+    }
+    let marker = dir.join(".jeuvoice-revision");
+    if let Ok(text) = std::fs::read_to_string(&marker) {
+        let text = text.trim();
+        if !text.is_empty() {
+            return Ok(format!("rev:{text}"));
+        }
+    }
+    Ok(format!("hash:{}", hash_file(&dir.join(weight_file))?))
+}
+
+/// The key of the SmoothQuant calibration of one model, by content.
+///
+/// The key is the base model revision, the adapter revision, the strength and the calibration
+/// version. A moved data folder or a new mtime keeps the file; a new model, adapter or strength
+/// makes a new one.
+pub fn smooth_key(model_dir: &Path, adapter: Option<&Path>, strength: f32) -> Result<String> {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    hash_text(&mut h, "smooth");
+    hash_text(&mut h, &model_revision(model_dir, "model.safetensors")?);
+    match adapter {
+        Some(dir) => hash_text(&mut h, &model_revision(dir, "adapter_model.safetensors")?),
+        None => hash_text(&mut h, "no-adapter"),
+    }
+    hash_text(&mut h, &strength.to_bits().to_string());
+    hash_text(&mut h, &CALIBRATION_VERSION.to_string());
+    Ok(format!("{h:016x}"))
+}
+
+/// The key of a prepared weight set in one weight format. The format is part of the key, so an
+/// f16 cache is never read as an int8 one.
+pub fn weights_key_for(model_dir: &Path, adapter: Option<&Path>, strength: f32, format: WeightFormat) -> Result<String> {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     fn text(h: &mut u64, s: &str) {
         for b in s.as_bytes() {
@@ -183,6 +625,10 @@ pub fn weights_key(model_dir: &Path, adapter: Option<&Path>, strength: f32) -> R
         }
     }
     text(&mut h, &strength.to_bits().to_string());
+    if format != WeightFormat::F16 {
+        // The f16 key stays as it was, so an install keeps its existing cache file.
+        text(&mut h, format.tag());
+    }
     Ok(format!("{h:016x}"))
 }
 
@@ -190,26 +636,6 @@ fn text_hash(h: &mut u64, s: &str) {
     for b in s.as_bytes() {
         *h ^= u64::from(*b);
         *h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-}
-
-fn cache_error(e: std::io::Error) -> TtsError {
-    TtsError::ModelLoad(format!("the weight cache does not read: {e}"))
-}
-
-/// Map the cache's element type to the GPU one.
-fn gpu_dtype(dtype: CacheDtype) -> DType {
-    match dtype {
-        CacheDtype::F16 => DType::F16,
-        CacheDtype::F32 => DType::F32,
-    }
-}
-
-/// Map the GPU element type to the cache's one.
-fn cache_dtype(dtype: DType) -> CacheDtype {
-    match dtype {
-        DType::F16 => CacheDtype::F16,
-        _ => CacheDtype::F32,
     }
 }
 
@@ -221,6 +647,11 @@ fn f32_bytes(values: &[f32]) -> &[u8] {
 fn half_bytes(values: &[half::f16]) -> &[u8] {
     // SAFETY: `f16` is two plain bytes and the slice keeps the data alive for the call.
     unsafe { std::slice::from_raw_parts(values.as_ptr().cast::<u8>(), values.len() * 2) }
+}
+
+fn i8_bytes(values: &[i8]) -> &[u8] {
+    // SAFETY: `i8` is one plain byte and the slice keeps the data alive for the call.
+    unsafe { std::slice::from_raw_parts(values.as_ptr().cast::<u8>(), values.len()) }
 }
 
 impl OmniVoiceWeights {
@@ -261,12 +692,47 @@ impl OmniVoiceWeights {
         cache_dir: Option<&Path>,
         keep_host: bool,
     ) -> Result<(OmniVoiceWeights, Option<HostWeights>)> {
+        Self::load_cached_with(
+            gpu,
+            model_dir,
+            adapter,
+            adapter_strength,
+            cfg,
+            cache_dir,
+            keep_host,
+            WeightFormat::F16,
+            &KeepF16::default(),
+            None,
+        )
+    }
+
+    /// [`Self::load_cached`] in the chosen weight format. `Int8` quantizes the four linear
+    /// matrices of the 28 blocks after the LoRA merge; everything else stays f16 or f32.
+    #[allow(clippy::too_many_arguments)]
+    pub fn load_cached_with(
+        gpu: &Gpu,
+        model_dir: &Path,
+        adapter: Option<&Path>,
+        adapter_strength: f32,
+        cfg: &OmniVoiceConfig,
+        cache_dir: Option<&Path>,
+        keep_host: bool,
+        format: WeightFormat,
+        keep: &KeepF16,
+        alpha: Option<f32>,
+    ) -> Result<(OmniVoiceWeights, Option<HostWeights>)> {
         cfg.check()?;
         if !adapter_strength.is_finite() {
             return Err(TtsError::ModelLoad(format!("the adapter strength {adapter_strength} is not a number")));
         }
         let started = Instant::now();
-        let key = weights_key(model_dir, adapter, adapter_strength)?;
+        // `JEUVOICE_SMOOTH` turns the W8A8 fold off or to one side (see below). The cache key must
+        // tell the runs apart, or one cache would be read back into another run.
+        let mut key = weights_key_with(model_dir, adapter, adapter_strength, format, alpha)?;
+        // A keep list makes another set of codes, so it makes another cache.
+        if format == WeightFormat::W8A8 && !keep.is_empty() {
+            key.push_str(&format!("-k{:x}", fnv(keep.spec())));
+        }
         if let Some(dir) = cache_dir {
             let path = dir.join(format!("merged-{key}.f16"));
             if path.is_file() {
@@ -299,7 +765,7 @@ impl OmniVoiceWeights {
         // The plan: every float tensor of the checkpoint, and the activations after them. The
         // fused matrices (P3) replace their parts, so the parts are not planned.
         let mut plan = ArenaPlan::new();
-        let mut planned: Vec<(String, Tensor, bool)> = Vec::new();
+        let mut planned: Vec<PlannedWeight> = Vec::new();
         let mut fused: HashMap<String, Vec<String>> = HashMap::new();
         for name in base.names() {
             let e = base.get(name).expect("the name came from the index");
@@ -312,14 +778,37 @@ impl OmniVoiceWeights {
             match fused_group(name) {
                 Some((fused_name, parts)) => {
                     let (rows, cols) = fused_shape(&base, &parts)?;
-                    let t = plan.add(DType::F16, &[rows, cols]);
-                    planned.push((fused_name.clone(), t, false));
+                    if format.is_quantized() && quantizable(&fused_name) && !keep.keeps(&fused_name) {
+                        let data = plan.add(DType::I8, &[rows, cols]);
+                        let scale = plan.add(DType::F16, &[rows]);
+                        planned.push(PlannedWeight { name: fused_name.clone(), data, scale: Some(scale), inv_s: None, f32_keep: false });
+                    } else {
+                        let data = plan.add(DType::F16, &[rows, cols]);
+                        planned.push(PlannedWeight { name: fused_name.clone(), data, scale: None, inv_s: None, f32_keep: false });
+                    }
                     fused.insert(fused_name, parts);
                 }
                 None => {
                     let f32_keep = stays_f32(name);
-                    let dtype = if f32_keep { DType::F32 } else { DType::F16 };
-                    planned.push((name.to_string(), plan.add(dtype, &e.shape), f32_keep));
+                    if format.is_quantized() && !f32_keep && quantizable(name) && !keep.keeps(name) {
+                        let (rows, cols) = (e.shape[0], e.shape[1]);
+                        let data = plan.add(DType::I8, &[rows, cols]);
+                        let scale = plan.add(DType::F16, &[rows]);
+                        // qkv and gate_up fold their 1/s into the norm weight; o and down keep it
+                        // here for the activation quantize step.
+                        let inv_s =
+                            if format == WeightFormat::W8A8 && !folds_into_norm(name) { Some(plan.add(DType::F32, &[cols])) } else { None };
+                        planned.push(PlannedWeight { name: name.to_string(), data, scale: Some(scale), inv_s, f32_keep: false });
+                    } else {
+                        let dtype = if f32_keep { DType::F32 } else { DType::F16 };
+                        planned.push(PlannedWeight {
+                            name: name.to_string(),
+                            data: plan.add(dtype, &e.shape),
+                            scale: None,
+                            inv_s: None,
+                            f32_keep,
+                        });
+                    }
                 }
             }
         }
@@ -328,13 +817,38 @@ impl OmniVoiceWeights {
         let activation_bytes = plan.total_bytes() - weight_bytes;
         let arena = Arena::new(gpu, &plan)?;
 
+        // The W8A8 format needs the calibration maxima of the block linears. They live next to
+        // the weight cache, keyed by the model, the adapter and the strength.
+        let smooth = match format {
+            WeightFormat::W8A8 => {
+                let dir = cache_dir.ok_or_else(|| {
+                    TtsError::ModelLoad("the W8A8 weights need the weight cache folder, which holds the SmoothQuant stats".into())
+                })?;
+                let path = SmoothStats::path(dir, model_dir, adapter, adapter_strength)?;
+                let stats = SmoothStats::load(&path)?;
+                log::info!("the SmoothQuant stats load from {} (alpha {:.2})", path.display(), alpha.unwrap_or(SMOOTH_ALPHA));
+                Some(stats)
+            }
+            _ => None,
+        };
+        // The linears come first, so the norm that feeds qkv or gate_up finds its 1/s already
+        // computed when it is uploaded.
+        if smooth.is_some() {
+            planned.sort_by_key(|p| if p.scale.is_some() { 0 } else { 1 });
+        }
+        let mut fold: HashMap<String, Vec<f32>> = HashMap::new();
+
         // The scale of the adapter: `(alpha / r) · strength`, from its config and the preset.
         let scale = match adapter {
             Some(dir) => adapter_scale(dir, adapter_strength)?,
             None => AdapterScale::trained(1.0, 1),
         };
 
-        let mut writer = cache_dir.and_then(|dir| match CacheWriter::create(dir, &key, planned.len()) {
+        // An int8 matrix writes two entries (the codes and the scales), and a W8A8 linear that
+        // keeps its 1/s outside the norm writes a third, so the count is not the number of
+        // planned weights.
+        let entries = cache_entries(&planned);
+        let mut writer = cache_dir.and_then(|dir| match CacheWriter::create(dir, &key, entries) {
             Ok(w) => Some(w),
             Err(e) => {
                 log::warn!("the voice weight cache is not written: {e}");
@@ -343,42 +857,151 @@ impl OmniVoiceWeights {
         });
         let mut host_entries = keep_host.then(Vec::new);
         let mut tensors = HashMap::new();
-        for (name, t, f32_keep) in planned {
+        let mut int8: HashMap<String, (Tensor, Tensor)> = HashMap::new();
+        let mut inv_map: HashMap<String, Tensor> = HashMap::new();
+        for p in planned {
+            let PlannedWeight { name, data, scale: scale_t, inv_s: inv_t, f32_keep } = p;
             // A fused matrix reads its parts in order, each with its own LoRA merge.
-            let values = match fused.remove(&name) {
+            let mut values = match fused.remove(&name) {
                 None => read_merged(&base, adapter_idx.as_ref(), &name, scale)?,
                 Some(parts) => {
-                    let mut all = Vec::with_capacity(t.numel());
+                    let mut all = Vec::with_capacity(data.numel());
                     for part in &parts {
                         all.extend(read_merged(&base, adapter_idx.as_ref(), part, scale)?);
                     }
                     all
                 }
             };
-            if f32_keep {
-                arena.upload(gpu, &t, &values)?;
+            if let Some(scale_t) = scale_t {
+                // Symmetric per-row quantization of the merged f32 weights: the LoRA merge is
+                // already in the values, so the codes describe the adapter as trained.
+                let (rows, cols) = (data.shape()[0], data.shape()[1]);
+                // W8A8: SmoothQuant moves the per-input-channel difficulty of the activations
+                // into the weights before the quantize, and keeps the `1/s` where the activation
+                // side can use it.
+                if let Some(stats) = &smooth {
+                    let max_x = stats.max_x_of(&name).ok_or_else(|| {
+                        TtsError::ModelLoad(format!(
+                            "the SmoothQuant stats have no entry for {name}; delete the file so the engine calibrates again"
+                        ))
+                    })?;
+                    if max_x.len() != cols {
+                        return Err(TtsError::ModelLoad(format!(
+                            "the SmoothQuant stats of {name} cover {} channels, not {cols}; delete the file so the engine calibrates again",
+                            max_x.len()
+                        )));
+                    }
+                    let max_w = channel_max(&values, rows, cols);
+                    // `JEUVOICE_SMOOTH=0` turns the fold off, which leaves a plain per-channel
+                    // int8 model. A developer uses it to tell a fold bug from a kernel bug;
+                    // `norm` and `act` keep the fold on one side only.
+                    let mode = std::env::var("JEUVOICE_SMOOTH").unwrap_or_default();
+                    let alpha = alpha.unwrap_or(SMOOTH_ALPHA);
+                    let s = match mode.as_str() {
+                        "0" => vec![1.0f32; cols],
+                        "norm" if !folds_into_norm(&name) => vec![1.0f32; cols],
+                        "act" if folds_into_norm(&name) => vec![1.0f32; cols],
+                        _ => smooth_scales(max_x, &max_w, alpha),
+                    };
+                    if std::env::var("JEUVOICE_SMOOTH_DEBUG").is_ok() && name.ends_with("layers.0.self_attn.qkv_proj.weight") {
+                        let mut sorted = s.clone();
+                        sorted.sort_by(|a, b| a.total_cmp(b));
+                        eprintln!("smooth {name}: min {:.3} median {:.3} max {:.3}", sorted[0], sorted[cols / 2], sorted[cols - 1]);
+                    }
+                    for (i, v) in values.iter_mut().enumerate() {
+                        *v *= s[i % cols];
+                    }
+                    if folds_into_norm(&name) {
+                        fold.insert(name.clone(), s.clone());
+                    }
+                    if let Some(inv_t) = inv_t {
+                        let divisor: Vec<f32> = s.clone();
+                        arena.upload(gpu, &inv_t, &divisor)?;
+                        if let Some(w) = writer.as_mut() {
+                            w.entry(&format!("{name}{DIVISOR_SUFFIX}"), CacheDtype::F32, &inv_t.shape(), f32_bytes(&divisor))
+                                .map_err(TtsError::ModelLoad)?;
+                        }
+                        if let Some(entries) = host_entries.as_mut() {
+                            entries.push(HostTensor {
+                                name: format!("{name}{DIVISOR_SUFFIX}"),
+                                dtype: DType::F32,
+                                shape: inv_t.shape().to_vec(),
+                                data: HostData::F32(divisor),
+                            });
+                        }
+                        inv_map.insert(name.clone(), inv_t);
+                    }
+                }
+                let (codes, scales) = jeuvoice_gpu::ops::quantize_rows(&values, rows, cols);
+                arena.upload(gpu, &data, &codes)?;
+                arena.upload(gpu, &scale_t, &scales)?;
                 if let Some(w) = writer.as_mut() {
-                    w.entry(&name, cache_dtype(t.dtype()), &t.shape(), f32_bytes(&values)).map_err(TtsError::ModelLoad)?;
+                    w.entry(&format!("{name}{INT8_SUFFIX}"), CacheDtype::I8, &data.shape(), i8_bytes(&codes))
+                        .map_err(TtsError::ModelLoad)?;
+                    w.entry(&format!("{name}{SCALE_SUFFIX}"), CacheDtype::F16, &scale_t.shape(), half_bytes(&scales))
+                        .map_err(TtsError::ModelLoad)?;
+                }
+                if let Some(entries) = host_entries.as_mut() {
+                    entries.push(HostTensor {
+                        name: format!("{name}{INT8_SUFFIX}"),
+                        dtype: DType::I8,
+                        shape: data.shape().to_vec(),
+                        data: HostData::I8(codes),
+                    });
+                    entries.push(HostTensor {
+                        name: format!("{name}{SCALE_SUFFIX}"),
+                        dtype: DType::F16,
+                        shape: scale_t.shape().to_vec(),
+                        data: HostData::F16(scales),
+                    });
+                }
+                int8.insert(name, (data, scale_t));
+            } else if f32_keep {
+                // W8A8: the norm that feeds qkv or gate_up carries that matrix's 1/s, so the
+                // activation quantize needs no per-channel divide. The output is the same up to
+                // one f32 rounding of the product.
+                if smooth.is_some()
+                    && let Some(owner) = linear_of_norm(&name)
+                    && let Some(s) = fold.get(&owner)
+                {
+                    if std::env::var("JEUVOICE_SMOOTH_DEBUG").is_ok() && name.ends_with("layers.0.input_layernorm.weight") {
+                        eprintln!("fold {name}: gamma[0] {:.4} s[0] {:.4} -> {:.6}", values[0], s[0], values[0] / s[0]);
+                    }
+                    for (i, v) in values.iter_mut().enumerate() {
+                        if i < s.len() {
+                            *v /= s[i];
+                        }
+                    }
+                }
+                arena.upload(gpu, &data, &values)?;
+                if let Some(w) = writer.as_mut() {
+                    w.entry(&name, cache_dtype(data.dtype()), &data.shape(), f32_bytes(&values)).map_err(TtsError::ModelLoad)?;
                 }
                 if let Some(entries) = host_entries.as_mut() {
                     entries.push(HostTensor {
                         name: name.clone(),
-                        dtype: t.dtype(),
-                        shape: t.shape().to_vec(),
+                        dtype: data.dtype(),
+                        shape: data.shape().to_vec(),
                         data: HostData::F32(values),
                     });
                 }
+                tensors.insert(name, data);
             } else {
                 let half: Vec<half::f16> = values.iter().map(|&v| half::f16::from_f32(v)).collect();
-                arena.upload(gpu, &t, &half)?;
+                arena.upload(gpu, &data, &half)?;
                 if let Some(w) = writer.as_mut() {
-                    w.entry(&name, cache_dtype(t.dtype()), &t.shape(), half_bytes(&half)).map_err(TtsError::ModelLoad)?;
+                    w.entry(&name, cache_dtype(data.dtype()), &data.shape(), half_bytes(&half)).map_err(TtsError::ModelLoad)?;
                 }
                 if let Some(entries) = host_entries.as_mut() {
-                    entries.push(HostTensor { name: name.clone(), dtype: t.dtype(), shape: t.shape().to_vec(), data: HostData::F16(half) });
+                    entries.push(HostTensor {
+                        name: name.clone(),
+                        dtype: data.dtype(),
+                        shape: data.shape().to_vec(),
+                        data: HostData::F16(half),
+                    });
                 }
+                tensors.insert(name, data);
             }
-            tensors.insert(name, t);
         }
 
         // The RoPE table, once. The positions follow the head-row layout of the pass, and
@@ -388,8 +1011,8 @@ impl OmniVoiceWeights {
 
         if let Some(w) = writer {
             match w.finish() {
-                Ok(path) => log::info!("the voice weights are cached at {}", path.display()),
-                Err(e) => log::warn!("the voice weight cache is not written: {e}"),
+                Ok(path) => eprintln!("the voice weights are cached at {}", path.display()),
+                Err(e) => eprintln!("the voice weight cache is not written: {e}"),
             }
         }
         let host = host_entries.map(|entries| HostWeights { key: key.clone(), entries });
@@ -401,7 +1024,10 @@ impl OmniVoiceWeights {
                 weight_bytes,
                 activation_bytes,
                 load_seconds: started.elapsed().as_secs_f64(),
+                format,
                 tensors,
+                int8,
+                inv_s: inv_map,
             },
             host,
         ))
@@ -418,13 +1044,17 @@ impl OmniVoiceWeights {
         let activation_bytes = plan.total_bytes() - weight_bytes;
         let arena = Arena::new(gpu, &plan)?;
         let mut tensors = HashMap::new();
+        let mut all: HashMap<String, Tensor> = HashMap::new();
         for (e, t) in host.entries.iter().zip(planned) {
             match &e.data {
                 HostData::F16(v) => arena.upload(gpu, &t, v)?,
                 HostData::F32(v) => arena.upload(gpu, &t, v)?,
+                HostData::I8(v) => arena.upload(gpu, &t, v)?,
             }
-            tensors.insert(e.name.clone(), t);
+            all.insert(e.name.clone(), t);
         }
+        let (format, int8, inv_s) = split_int8(&mut all);
+        tensors.extend(all);
         let inv = jeuvoice_gpu::ops::rope_inv_freq(cfg.rope_theta, cfg.head_dim);
         arena.upload(gpu, &act.inv_freq, &inv)?;
         Ok(OmniVoiceWeights {
@@ -434,7 +1064,10 @@ impl OmniVoiceWeights {
             weight_bytes,
             activation_bytes,
             load_seconds: started.elapsed().as_secs_f64(),
+            format,
             tensors,
+            int8,
+            inv_s,
         })
     }
 
@@ -451,21 +1084,37 @@ impl OmniVoiceWeights {
         let mut reader = BufReader::with_capacity(1 << 20, file);
         let meta = read_meta(&mut reader, file_len, key).map_err(TtsError::ModelLoad)?;
         let mut plan = ArenaPlan::new();
-        let planned: Vec<Tensor> = meta.iter().map(|m| plan.add(gpu_dtype(m.dtype), &m.shape)).collect();
+        let planned: Vec<Tensor> = meta.iter().map(|m| plan.add(cache_gpu_dtype(m.dtype), &m.shape)).collect();
         let weight_bytes = plan.total_bytes();
         let act = Activations::plan(&mut plan, cfg);
         let activation_bytes = plan.total_bytes() - weight_bytes;
         let arena = Arena::new(gpu, &plan)?;
-        let mut tensors = HashMap::new();
         let mut host_entries = keep_host.then(Vec::new);
+        let mut all: HashMap<String, Tensor> = HashMap::new();
         for (m, t) in meta.iter().zip(planned) {
             reader.seek(SeekFrom::Start(m.data_pos)).map_err(cache_error)?;
-            let count = (m.bytes as usize) / if m.dtype == CacheDtype::F16 { 2 } else { 4 };
+            let count = m.bytes as usize / m.dtype.bytes() as usize;
             match m.dtype {
+                CacheDtype::I8 => {
+                    let mut data = vec![0i8; count];
+                    // SAFETY: `data` holds `count` `i8` values, and `count` was checked to cover
+                    // `m.bytes`, so the slice has exactly that many writable bytes.
+                    reader
+                        .read_exact(unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), m.bytes as usize) })
+                        .map_err(cache_error)?;
+                    arena.upload(gpu, &t, &data)?;
+                    if let Some(entries) = host_entries.as_mut() {
+                        entries.push(HostTensor {
+                            name: m.name.clone(),
+                            dtype: t.dtype(),
+                            shape: m.shape.clone(),
+                            data: HostData::I8(data),
+                        });
+                    }
+                }
                 CacheDtype::F16 => {
                     let mut data = vec![half::f16::ZERO; count];
-                    // SAFETY: `data` holds `count` `f16` values, and `count` was checked to
-                    // cover `m.bytes`, so the slice has exactly that many writable bytes.
+                    // SAFETY: as above, with `f16`.
                     reader
                         .read_exact(unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), m.bytes as usize) })
                         .map_err(cache_error)?;
@@ -481,8 +1130,7 @@ impl OmniVoiceWeights {
                 }
                 CacheDtype::F32 => {
                     let mut data = vec![0.0f32; count];
-                    // SAFETY: `data` holds `count` `f32` values, and `count` was checked to
-                    // cover `m.bytes`, so the slice has exactly that many writable bytes.
+                    // SAFETY: as above, with `f32`.
                     reader
                         .read_exact(unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), m.bytes as usize) })
                         .map_err(cache_error)?;
@@ -497,8 +1145,10 @@ impl OmniVoiceWeights {
                     }
                 }
             }
-            tensors.insert(m.name.clone(), t);
+            all.insert(m.name.clone(), t);
         }
+        let (format, int8, inv_s) = split_int8(&mut all);
+        let tensors = all;
         let inv = jeuvoice_gpu::ops::rope_inv_freq(cfg.rope_theta, cfg.head_dim);
         arena.upload(gpu, &act.inv_freq, &inv)?;
         let host = host_entries.map(|entries| HostWeights { key: key.to_string(), entries });
@@ -510,7 +1160,10 @@ impl OmniVoiceWeights {
                 weight_bytes,
                 activation_bytes,
                 load_seconds: started.elapsed().as_secs_f64(),
+                format,
                 tensors,
+                int8,
+                inv_s,
             },
             host,
         ))
@@ -535,6 +1188,21 @@ impl OmniVoiceWeights {
         self.tensors.contains_key(name)
     }
 
+    /// The int8 codes and the f16 scales of `name`, when the model holds it as int8.
+    pub fn get_int8(&self, name: &str) -> Option<(&Tensor, &Tensor)> {
+        self.int8.get(name).map(|(codes, scale)| (codes, scale))
+    }
+
+    /// The SmoothQuant divisor of `name`, when the W8A8 path keeps it outside a norm.
+    pub fn inv_s_of(&self, name: &str) -> Option<&Tensor> {
+        self.inv_s.get(name)
+    }
+
+    /// The int8 scratch of one GEMM: the quantized input, its row scale and the i32 product.
+    pub fn w8a8_scratch(&self, rows: usize, k: usize, n: usize) -> (Tensor, Tensor, Tensor) {
+        (self.act.x_i8.prefix_as(&[rows, k]), self.act.x_scale.prefix_as(&[rows]), self.act.acc_i32.prefix_as(&[rows, n]))
+    }
+
     pub fn len(&self) -> usize {
         self.tensors.len()
     }
@@ -542,6 +1210,59 @@ impl OmniVoiceWeights {
     pub fn is_empty(&self) -> bool {
         self.tensors.is_empty()
     }
+}
+
+/// A small stable hash of a string, for a cache key.
+fn fnv(text: &str) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for b in text.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// The shortest of the entry counts: one per weight, plus one for each int8 pair and divisor.
+fn cache_entries(planned: &[PlannedWeight]) -> usize {
+    planned.iter().map(|p| 1 + usize::from(p.scale.is_some()) + usize::from(p.inv_s.is_some())).sum()
+}
+
+/// One planned weight: the arena tensor(s) that hold it.
+struct PlannedWeight {
+    name: String,
+    /// The f16 or f32 weights, or the int8 codes.
+    data: Tensor,
+    /// The f16 per-row scales of an int8 matrix.
+    scale: Option<Tensor>,
+    /// The SmoothQuant divisor of a W8A8 linear that keeps it outside a norm.
+    inv_s: Option<Tensor>,
+    f32_keep: bool,
+}
+
+/// Split the uploaded tensors into the plain weights, the int8 pairs and the SmoothQuant divisors.
+///
+/// The cache and the host copy name the codes `name#int8`, the scales `name#scale` and the
+/// divisors `name#s`, so the model rebuilds its maps from the names alone, whichever path
+/// loaded it.
+#[allow(clippy::type_complexity)]
+fn split_int8(all: &mut HashMap<String, Tensor>) -> (WeightFormat, HashMap<String, (Tensor, Tensor)>, HashMap<String, Tensor>) {
+    let mut int8 = HashMap::new();
+    let mut inv_s = HashMap::new();
+    let keys: Vec<String> = all.keys().cloned().collect();
+    for key in keys {
+        if let Some(name) = key.strip_suffix(DIVISOR_SUFFIX) {
+            if let Some(t) = all.remove(&key) {
+                inv_s.insert(name.to_string(), t);
+            }
+            continue;
+        }
+        let Some(name) = key.strip_suffix(INT8_SUFFIX) else { continue };
+        let Some(codes) = all.remove(&key) else { continue };
+        let Some(scale) = all.remove(&format!("{name}{SCALE_SUFFIX}")) else { continue };
+        int8.insert(name.to_string(), (codes, scale));
+    }
+    let format = if int8.is_empty() { WeightFormat::F16 } else { WeightFormat::W8A8 };
+    (format, int8, inv_s)
 }
 
 /// The parts of the fused attention matrix, in row order: q | k | v.
@@ -638,6 +1359,67 @@ fn merge_pair(adapter: &TensorIndex, a_key: &str, name: &str, values: &mut [f32]
     }
     merge_into(values, &a, &b, out_dim, in_dim, r, scale);
     Ok(())
+}
+
+#[cfg(test)]
+mod smooth_key_tests {
+    use super::*;
+
+    fn model(dir: &Path, revision: &str) {
+        let snap = dir.join("snapshots").join(revision);
+        std::fs::create_dir_all(&snap).unwrap();
+        std::fs::write(snap.join("model.safetensors"), b"weights").unwrap();
+        std::fs::write(snap.join("config.json"), b"{}").unwrap();
+    }
+
+    fn adapter(dir: &Path, revision: &str) {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join("adapter_model.safetensors"), b"adapter").unwrap();
+        std::fs::write(dir.join(".jeuvoice-revision"), revision).unwrap();
+    }
+
+    #[test]
+    fn the_smooth_key_ignores_the_path_and_the_mtime() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        model(a.path(), "rev123");
+        model(b.path(), "rev123");
+        let adapter_a = a.path().join("adapter");
+        let adapter_b = b.path().join("adapter");
+        adapter(&adapter_a, "arev1");
+        adapter(&adapter_b, "arev1");
+        let snap = |root: &Path| root.join("snapshots").join("rev123");
+        let key_a = smooth_key(&snap(a.path()), Some(&adapter_a), 1.0).unwrap();
+        let key_b = smooth_key(&snap(b.path()), Some(&adapter_b), 1.0).unwrap();
+        assert_eq!(key_a, key_b, "another folder with the same revision gives the same key");
+        // A new mtime and the same bytes keep the key.
+        std::fs::write(snap(b.path()).join("model.safetensors"), b"weights").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(snap(b.path()).join("config.json"), b"{}").unwrap();
+        assert_eq!(smooth_key(&snap(b.path()), Some(&adapter_b), 1.0).unwrap(), key_a);
+        // A new revision, adapter or strength makes a new key.
+        assert_ne!(smooth_key(&snap(a.path()), Some(&adapter_a), 0.5).unwrap(), key_a);
+        model(b.path(), "rev456");
+        let snap456 = b.path().join("snapshots").join("rev456");
+        assert_ne!(smooth_key(&snap456, Some(&adapter_b), 1.0).unwrap(), key_a);
+        adapter(&adapter_b, "arev2");
+        assert_ne!(smooth_key(&snap456, Some(&adapter_b), 1.0).unwrap(), key_a);
+    }
+
+    #[test]
+    fn a_folder_without_a_revision_hashes_its_weight_file() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        for root in [a.path(), b.path()] {
+            std::fs::create_dir_all(root).unwrap();
+            std::fs::write(root.join("model.safetensors"), b"same bytes").unwrap();
+        }
+        let key_a = smooth_key(a.path(), None, 1.0).unwrap();
+        let key_b = smooth_key(b.path(), None, 1.0).unwrap();
+        assert_eq!(key_a, key_b, "the content decides, not the folder");
+        std::fs::write(a.path().join("model.safetensors"), b"other bytes").unwrap();
+        assert_ne!(smooth_key(a.path(), None, 1.0).unwrap(), key_a);
+    }
 }
 
 #[cfg(test)]

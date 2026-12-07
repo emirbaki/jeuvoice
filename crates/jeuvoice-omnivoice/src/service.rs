@@ -115,6 +115,44 @@ pub struct Voice {
     audio: AudioWeights,
 }
 
+/// The calibration sentences of the faster engine.
+///
+/// Plain Turkish, no digits and no foreign words: the 30 pref sentences of the bench set, the same
+/// list the bench calibration used. The text path and this list are part of the calibration key
+/// (`CALIBRATION_VERSION` in `weights`), so a change to either makes a new file.
+const CALIBRATION_SENTENCES: &[&str] = &[
+    "Einstein bu fikri ilk ortaya attığında, bilim insanlarının çoğu ona gülmüştü.",
+    "Çocukken hepimiz gökyüzünün neden mavi olduğunu sormuşuzdur.",
+    "Leonardo da Vinci, defterlerine yazılarını hep tersten yazardı.",
+    "Bilim insanları bu durumu açıklayabilmek için yıllarca çalıştılar.",
+    "Ortalama bir insan, hayatı boyunca yaklaşık yirmi beş yıl uyuyarak geçiriyor.",
+    "Antalya'nın sahillerinde, her yıl binlerce deniz kaplumbağası yumurtluyor.",
+    "Brezilya'daki Amazon ormanları, dünyanın oksijeninin önemli bir kısmını üretiyor.",
+    "Bazen en büyük keşifler, tamamen tesadüfen ortaya çıkar.",
+    "Akşamları yatmadan önce ekrana bakmak, uyku kalitemizi ciddi şekilde düşürüyor.",
+    "Bu deneyin sonuçları, bilim dünyasında büyük bir şaşkınlık yarattı.",
+    "Sesin boşlukta yayılamaması, uzayı tamamen sessiz bir yer yapıyor.",
+    "Okulda öğrendiğimiz bu bilginin aslında yanlış olduğu ortaya çıktı.",
+    "Peki, bu kadar küçük bir ülke nasıl bu kadar zengin oldu?",
+    "Eskiden insanlar, saatlerini güneşin konumuna bakarak ayarlardı.",
+    "Bu teori, ancak yüzyıllar sonra kanıtlanabildi.",
+    "Uykusuz geçen tek bir gece bile, hafızamızı ciddi şekilde etkileyebiliyor.",
+    "Trafikte en çok vakit kaybettiğimiz yerler, aslında kavşaklar değil.",
+    "Fillerin hafızası neden bu kadar güçlü?",
+    "Tesla, gece yarısı laboratuvarında tek başına çalışmayı severdi.",
+    "Uzmanlara göre, günde sadece on dakika yürümek bile ömrümüzü uzatıyor.",
+    "Bir zamanlar bu bölgede, devasa dinozorlar dolaşıyordu.",
+    "Kaplumbağalar, iki yüz yıldan fazla yaşayabiliyor.",
+    "İnsanın dili, vücudundaki en esnek kaslardan biri.",
+    "Kilimanjaro'nun zirvesinde, ekvatorun hemen yakınında olmasına rağmen kar var.",
+    "Konya'daki bu eski kütüphanede, binlerce el yazması saklanıyor.",
+    "Satrancın ilk ortaya çıktığı yer, Hindistan olarak kabul ediliyor.",
+    "Selçuklu döneminde yapılan kervansaraylar, tüccarlar için güvenli bir sığınaktı.",
+    "Kimse ona inanmadı, ama sonunda haklı olduğu anlaşıldı.",
+    "Edirne'deki Selimiye Camii, Mimar Sinan'ın ustalık eseri olarak bilinir.",
+    "Bütün bu bilgiler, aslında her gün kullandığımız şeylerin arkasında saklı.",
+];
+
 impl Voice {
     /// Load the model folder and, when given, a LoRA adapter at its trained strength.
     pub fn load(model_dir: &Path, adapter: Option<&Path>) -> Result<Voice> {
@@ -138,13 +176,167 @@ impl Voice {
         cache_dir: Option<&Path>,
         keep_host: bool,
     ) -> Result<(Voice, Option<crate::weights::HostWeights>)> {
+        Self::load_cached_with(model_dir, adapter, adapter_scale, cache_dir, keep_host, crate::weights::WeightFormat::F16)
+    }
+
+    /// [`Self::load_cached`] in one weight format: the f16 engine or the 8-bit one.
+    ///
+    /// The W8A8 format reads the SmoothQuant calibration of the model from the cache folder. It
+    /// needs the int8 GEMM of the GPU crate; a build without it returns the error of the first
+    /// missing kernel, and the caller decides whether to fall back to f16.
+    pub fn load_cached_with(
+        model_dir: &Path,
+        adapter: Option<&Path>,
+        adapter_scale: f32,
+        cache_dir: Option<&Path>,
+        keep_host: bool,
+        format: crate::weights::WeightFormat,
+    ) -> Result<(Voice, Option<crate::weights::HostWeights>)> {
         let gpu = Gpu::open(0)?;
         let blas = Blas::load(&gpu)?;
         let cfg = OmniVoiceConfig::from_file(&model_dir.join("config.json"))?;
-        let (weights, host) = OmniVoiceWeights::load_cached(&gpu, model_dir, adapter, adapter_scale, &cfg, cache_dir, keep_host)?;
+        if format == crate::weights::WeightFormat::W8A8 {
+            Self::ensure_smooth_stats(model_dir, adapter, adapter_scale, cache_dir)?;
+        }
+        let (weights, host) = OmniVoiceWeights::load_cached_with(
+            &gpu,
+            model_dir,
+            adapter,
+            adapter_scale,
+            &cfg,
+            cache_dir,
+            keep_host,
+            format,
+            &Default::default(),
+            None,
+        )?;
         let bpe = Bpe::load(&model_dir.join("tokenizer.json"))?;
         let audio = AudioWeights::load(&gpu, model_dir)?;
         Ok((Voice { gpu, blas, cfg, bpe, weights, audio }, host))
+    }
+
+    /// The SmoothQuant stats of one model, calibrated on this machine when the file is missing.
+    ///
+    /// The 8-bit engine needs the per-input-channel maxima of the four block linears. The file is
+    /// keyed by the model content, so a moved data folder keeps it. When it is missing, the f16
+    /// model runs [`CALIBRATION_SENTENCES`] once, writes the file and frees the card before the
+    /// caller loads the 8-bit weights. About 30 s on the 4 GB card, once per machine.
+    pub fn ensure_smooth_stats(model_dir: &Path, adapter: Option<&Path>, adapter_scale: f32, cache_dir: Option<&Path>) -> Result<()> {
+        let Some(cache_dir) = cache_dir else {
+            return Err(TtsError::ModelLoad("the 8-bit weights need the weight cache folder, which holds the SmoothQuant stats".into()));
+        };
+        let path = crate::weights::SmoothStats::path(cache_dir, model_dir, adapter, adapter_scale)?;
+        if path.is_file() {
+            return Ok(());
+        }
+        Self::calibrate(model_dir, adapter, adapter_scale, cache_dir, &path)
+    }
+
+    /// Run the calibration sentences through the f16 model and keep the per-channel maxima.
+    fn calibrate(model_dir: &Path, adapter: Option<&Path>, adapter_scale: f32, cache_dir: &Path, path: &Path) -> Result<()> {
+        use crate::duration::{TrLength, estimate_frames_for};
+        use crate::parts::plan_parts_pron;
+        use crate::text::build_layout;
+
+        let started = std::time::Instant::now();
+        log::info!("the faster engine calibration starts: the calibration file is missing");
+        let gpu = Gpu::open(0)?;
+        let blas = Blas::load(&gpu)?;
+        let cfg = OmniVoiceConfig::from_file(&model_dir.join("config.json"))?;
+        let bpe = Bpe::load(&model_dir.join("tokenizer.json"))?;
+        let (weights, _) = OmniVoiceWeights::load_cached_with(
+            &gpu,
+            model_dir,
+            adapter,
+            adapter_scale,
+            &cfg,
+            Some(cache_dir),
+            false,
+            crate::weights::WeightFormat::F16,
+            &Default::default(),
+            None,
+        )?;
+        let tr = TrLength { on: true, rate: Some(7.55) };
+        let mut max_x: std::collections::HashMap<String, Vec<f32>> = std::collections::HashMap::new();
+        let mut failure: Option<String> = None;
+        for text in CALIBRATION_SENTENCES {
+            if failure.is_some() {
+                break;
+            }
+            let Some(part) = plan_parts_pron(text, &[], &[], &[], &[]).into_iter().next() else {
+                failure = Some(format!("no part for {text:?}"));
+                break;
+            };
+            let frames = estimate_frames_for(&part.text, Some("tr"), None, None, 1.0, tr);
+            let layout = match build_layout(
+                &bpe,
+                cfg.num_audio_codebook,
+                cfg.audio_mask_id as i32,
+                &part.text,
+                None,
+                Some("tr"),
+                None,
+                &[],
+                0,
+                frames,
+            ) {
+                Ok(layout) => layout,
+                Err(e) => {
+                    failure = Some(e.to_string());
+                    break;
+                }
+            };
+            let result = crate::forward::forward(
+                &weights,
+                &cfg,
+                &gpu,
+                &blas,
+                &layout.ids,
+                &layout.audio_mask,
+                1,
+                layout.len,
+                None,
+                None,
+                0,
+                &mut |name, arena, t| {
+                    if failure.is_some() || !name.starts_with("llm.layers.") || !name.ends_with(".weight") {
+                        return;
+                    }
+                    let (rows, cols) = (t.shape()[0], t.shape()[1]);
+                    match arena.download::<half::f16>(&gpu, t) {
+                        Ok(values) => {
+                            let entry = max_x.entry(name.to_string()).or_insert_with(|| vec![0.0f32; cols]);
+                            if entry.len() != cols {
+                                failure = Some(format!("{name} changed its width to {cols}"));
+                                return;
+                            }
+                            for r in 0..rows {
+                                for (j, &v) in values[r * cols..(r + 1) * cols].iter().enumerate() {
+                                    let v = v.to_f32().abs();
+                                    if v > entry[j] {
+                                        entry[j] = v;
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => failure = Some(format!("{name}: {e}")),
+                    }
+                },
+            );
+            if let Err(e) = result {
+                failure = Some(e.to_string());
+            }
+        }
+        if let Some(why) = failure {
+            return Err(TtsError::ModelLoad(format!("the faster engine calibration failed: {why}")));
+        }
+        let stats = crate::weights::SmoothStats { alpha: crate::weights::SMOOTH_ALPHA, max_x };
+        stats.write(path)?;
+        log::info!("the faster engine calibration wrote {} channels in {:.1} s", stats.max_x.len(), started.elapsed().as_secs_f64());
+        // The card keeps one model: the f16 weights go before the 8-bit ones load.
+        drop(weights);
+        gpu.stream().synchronize().ok();
+        Ok(())
     }
 
     /// Load from a host copy: the weights are a host-to-device copy, so no disk read of the
@@ -402,6 +594,107 @@ impl Voice {
         }
         let joined = crate::chunk::cross_fade(&waves, RATE);
         Ok(post_process(&joined, req.prompt.map(|p| p.rms)))
+    }
+
+    /// One forward pass of the text and the prompt with `taps` on every GEMM input.
+    ///
+    /// The SmoothQuant calibration reads the inputs of the four block linears before the quantize:
+    /// the bench downloads them and keeps the per-channel maximum. Nothing is sampled or decoded,
+    /// so the pass is the same work a render does for one step.
+    pub fn forward_taps(&self, req: &PartRequest, taps: &mut dyn FnMut(&str, &jeuvoice_gpu::Arena, &jeuvoice_gpu::Tensor)) -> Result<()> {
+        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
+            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
+            None => (None, &[][..], 0),
+        };
+        let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
+        let frames = estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr);
+        let layout = build_layout(
+            &self.bpe,
+            self.cfg.num_audio_codebook,
+            self.cfg.audio_mask_id as i32,
+            req.text,
+            ref_text,
+            req.language,
+            req.instruct,
+            prompt_ids,
+            prompt_len,
+            frames,
+        )?;
+        crate::forward::forward(
+            &self.weights,
+            &self.cfg,
+            &self.gpu,
+            &self.blas,
+            &layout.ids,
+            &layout.audio_mask,
+            1,
+            layout.len,
+            None,
+            None,
+            0,
+            taps,
+        )
+    }
+
+    /// One forward pass and the logits of every position and codebook of the pass.
+    pub fn forward_logits(&self, req: &PartRequest) -> Result<(usize, Vec<f32>)> {
+        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
+            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
+            None => (None, &[][..], 0),
+        };
+        let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
+        let frames = estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr);
+        let layout = build_layout(
+            &self.bpe,
+            self.cfg.num_audio_codebook,
+            self.cfg.audio_mask_id as i32,
+            req.text,
+            ref_text,
+            req.language,
+            req.instruct,
+            prompt_ids,
+            prompt_len,
+            frames,
+        )?;
+        crate::forward::forward(
+            &self.weights,
+            &self.cfg,
+            &self.gpu,
+            &self.blas,
+            &layout.ids,
+            &layout.audio_mask,
+            1,
+            layout.len,
+            None,
+            None,
+            0,
+            &mut |_, _, _| {},
+        )?;
+        let rows = self.weights.act.logits.rows(0, layout.len);
+        self.gpu.stream().synchronize().map_err(|e| TtsError::Render(e.to_string()))?;
+        let logits = self.weights.arena.download::<f32>(&self.gpu, &rows)?;
+        Ok((layout.len, logits))
+    }
+
+    /// The bytes of the model weights in the arena: f16 everywhere, or int8 codes for the four
+    /// linear matrices of each block.
+    pub fn weight_bytes(&self) -> usize {
+        self.weights.weight_bytes
+    }
+
+    /// The bytes of the activations that the arena holds for one pass.
+    pub fn activation_bytes(&self) -> usize {
+        self.weights.activation_bytes
+    }
+
+    /// How the block matrices are stored.
+    pub fn weight_format(&self) -> crate::weights::WeightFormat {
+        self.weights.format
+    }
+
+    /// The f16 values of one arena tensor, for the SmoothQuant calibration.
+    pub fn read_f16(&self, t: &jeuvoice_gpu::Tensor) -> Result<Vec<half::f16>> {
+        Ok(self.weights.arena.download::<half::f16>(&self.gpu, t)?)
     }
 
     /// The frames a part is expected to need, for a progress bar before the render starts.

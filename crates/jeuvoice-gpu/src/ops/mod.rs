@@ -10,6 +10,7 @@ mod conv1d;
 mod elementwise;
 mod embed;
 mod fastdiv;
+mod gemm_int8;
 mod gemm_lesson;
 mod guide;
 mod heads;
@@ -20,6 +21,7 @@ mod rmsnorm;
 mod rope;
 mod softmax;
 mod swiglu;
+mod w8a8;
 pub use attention::{
     ATTN_SCALE, AttnKind, BidirScratch, attention, attention_bidir, attention_bidir_grouped, attention_flash128, merge_heads, split_heads,
 };
@@ -32,6 +34,7 @@ pub use conv1d::{ConvKind, Layout, conv1d, conv1d_with_layout};
 pub use elementwise::{Width, add_into, add_into_f32, add_into_f32_f32, add_rows, bias_add, bias_gelu, bias_gelu_with, f16_to_f32};
 pub use embed::{embed, embed_audio_sum, embed_f32, embed_one, embed_one_f32, embed_with};
 pub use fastdiv::{FastDiv, fast_div, fast_div_test};
+pub use gemm_int8::{Q_MAX, quantize_rows};
 pub use gemm_lesson::{GemmKind, gemm_lesson, mma_probe};
 pub use guide::{guide_peak, product_topk};
 pub use heads::{from_heads, to_heads, to_heads_at};
@@ -42,6 +45,7 @@ pub use rmsnorm::{rmsnorm, rmsnorm_naive};
 pub use rope::{RopeKind, rmsnorm_rows, rmsnorm_rows_naive, rmsnorm_rows_warp, rope, rope_inv_freq, rope_rows, rope_with};
 pub use softmax::{SoftmaxKind, softmax_rows, softmax_rows_with};
 pub use swiglu::{SwigluKind, swiglu, swiglu_strided, swiglu_with};
+pub use w8a8::{ACT_MAX, dequant_i32, gemm_w8a8, quantize_act};
 
 use crate::{Arena, DType, Gpu, GpuError, Tensor};
 
