@@ -212,6 +212,20 @@ fn case_ok(key: &str, word: &str) -> bool {
     !is_all_caps(key) || is_all_caps(word) || !known_turkish(key)
 }
 
+/// The given names that are also a common noun of the circumflex table.
+///
+/// `Erkan` is a name and `erkân` is a noun; the hat belongs to the noun. A capitalized name in
+/// the middle of a sentence keeps its plain form, and the same word at the start of a sentence
+/// still folds, because a sentence can begin with the noun. The list comes from the text sweep:
+/// the capitalized words of the corpus that the table changed.
+pub const GIVEN_NAMES: &[&str] = &["abide", "bela", "erkan", "hadise", "kamil", "nigar"];
+
+/// True when `word` is a given name that keeps its plain form here: capitalized, known, and not
+/// the first word of a sentence.
+fn keeps_plain_name(text: &str, start: usize, word: &str) -> bool {
+    word.chars().next().is_some_and(char::is_uppercase) && GIVEN_NAMES.contains(&tr_lower(word).as_str()) && !sentence_start(text, start)
+}
+
 /// The built-in spoken form of a whole word, case-insensitive.
 fn builtin_word(word: &str) -> Option<String> {
     let low = tr_lower(word);
@@ -488,6 +502,9 @@ pub fn apply_protected(text: &str, user: &[(String, String)], protected: &[(usiz
             continue;
         } else if let Some(spoken) = builtin_word(stem).or_else(|| open_approved_word(stem)) {
             Some((spoken, 1usize))
+        } else if keeps_plain_name(text, tok.start, stem) {
+            // A given name in the middle of a sentence keeps its plain form: "Dün Erkan geldi."
+            None
         } else {
             circumflex_form(stem).map(|hat| (hat, 1usize))
         };
@@ -642,6 +659,28 @@ mod tests {
 
     fn user(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
         pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+    }
+
+    #[test]
+    fn a_given_name_keeps_its_plain_form_mid_sentence() {
+        // The user's rule: a known name that is also a common noun of the table keeps the plain
+        // form when it is not the first word, and the sentence start still folds.
+        assert_eq!(apply("Dün Erkan geldi.", &[]), "Dün Erkan geldi.");
+        assert_eq!(apply("Dün Kamil Bey geldi.", &[]), "Dün Kamil Bey geldi.");
+        assert_eq!(apply("Dün Erkan'ın evi.", &[]), "Dün Erkan'ın evi.");
+        assert_eq!(apply("Erkan geldi.", &[]), "Erkân geldi.", "the sentence start keeps the table rule");
+        assert_eq!(apply("Dün Hadise ve Bela geldi.", &[]), "Dün Hadise ve Bela geldi.");
+        // A common noun still folds, in any position.
+        assert_eq!(apply("Dün bela geldi.", &[]), "Dün belâ geldi.");
+    }
+
+    #[test]
+    fn the_hat_comes_off_hatta_and_stays_on_bela() {
+        // The user's decision: "hatta" has a short final a, so its table row is gone.
+        assert_eq!(apply("hatta", &[]), "hatta");
+        assert_eq!(apply("Hatta dün geldi.", &[]), "Hatta dün geldi.");
+        assert_eq!(apply("bela", &[]), "belâ");
+        assert_eq!(apply("Bela", &[]), "Belâ");
     }
 
     #[test]
