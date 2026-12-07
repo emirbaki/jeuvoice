@@ -125,8 +125,8 @@ keys, and that text has none. The decode path does not call `pronounce::apply` e
 
 ## 9. Open items
 
-* The eighteen "needs the user" rows: a decision on the hat (TDK against Vikisözlük) and on a name
-  list.
+* ~~The eighteen "needs the user" rows~~: closed by the four decisions of section 10, which leave
+  no wrong change and no open item.
 * A word list that covers the corpus would close the `tuluk` class, and would make the foreign
   noise smaller.
 * The bench renders and the golden tokens use `merhaba dünya`, which the fix does not touch.
