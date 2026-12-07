@@ -16,6 +16,15 @@ use symphonia::core::probe::Hint;
 /// Sample rate that Whisper expects.
 pub const WHISPER_RATE: u32 = 16_000;
 
+/// The samples of a pause, as the join and the take manifest count them.
+///
+/// A negative pause is silence. A pause over five seconds is capped at five seconds, so the
+/// joined wave and the manifest offsets always agree.
+pub fn gap_samples(pause: f64, rate: u32) -> usize {
+    let samples = (pause.max(0.0) * f64::from(rate)) as usize;
+    samples.min(rate as usize * 5)
+}
+
 /// Mono audio.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Audio {
@@ -333,4 +342,14 @@ impl OpusDecoder {
         let ch = self.channels;
         Ok(self.buffer[start * ch..frames * ch].chunks(ch).map(|f| f.iter().sum::<f32>() / ch as f32 * self.gain).collect())
     }
+}
+
+/// Write mono audio as a 16-bit WAV at its own sample rate.
+pub fn write_wav_16(path: &Path, audio: &Audio) -> std::io::Result<()> {
+    let spec = hound::WavSpec { channels: 1, sample_rate: audio.rate, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut w = hound::WavWriter::create(path, spec).map_err(std::io::Error::other)?;
+    for s in &audio.samples {
+        w.write_sample((s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).map_err(std::io::Error::other)?;
+    }
+    w.finalize().map_err(std::io::Error::other)
 }

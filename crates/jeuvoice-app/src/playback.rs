@@ -97,7 +97,7 @@ impl Playback {
         let mirror = Arc::new(Mirror { pos: AtomicU64::new(0), playing: AtomicBool::new(false) });
 
         let (st, mi) = (state.clone(), mirror.clone());
-        let err_fn = |e| eprintln!("sound output error: {e}");
+        let err_fn = |e| log::error!("sound output error: {e}");
         let stream = match format {
             cpal::SampleFormat::F32 => device.build_output_stream(
                 &config,

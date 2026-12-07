@@ -8,8 +8,8 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -18,6 +18,7 @@ use jeuvoice_gpu::{Arena, ArenaPlan, DType, Gpu, Graph, Tensor};
 use crate::config::OmniVoiceConfig;
 use crate::index::TensorIndex;
 use crate::lora::{AdapterScale, LORA_A, Shapes, check_adapter, interpolate_into, merge_into, other_half, replaced_name};
+use crate::weights_cache::{CacheDtype, CacheWriter, read_meta};
 use crate::{Result, TtsError};
 
 /// The most positions one pass can hold, from the decode plan. A render of 8.4 s uses 486; the
@@ -192,98 +193,24 @@ fn text_hash(h: &mut u64, s: &str) {
     }
 }
 
-const CACHE_MAGIC: &[u8; 4] = b"JVW2";
-const CACHE_VERSION: u32 = 1;
-
-fn write_u32(w: &mut impl Write, v: u32) -> Result<()> {
-    w.write_all(&v.to_le_bytes()).map_err(cache_error)?;
-    Ok(())
-}
-
-fn write_u64(w: &mut impl Write, v: u64) -> Result<()> {
-    w.write_all(&v.to_le_bytes()).map_err(cache_error)?;
-    Ok(())
-}
-
-fn read_u32(r: &mut impl Read) -> Result<u32> {
-    let mut b = [0u8; 4];
-    r.read_exact(&mut b).map_err(cache_error)?;
-    Ok(u32::from_le_bytes(b))
-}
-
-fn read_u64(r: &mut impl Read) -> Result<u64> {
-    let mut b = [0u8; 8];
-    r.read_exact(&mut b).map_err(cache_error)?;
-    Ok(u64::from_le_bytes(b))
-}
-
 fn cache_error(e: std::io::Error) -> TtsError {
     TtsError::ModelLoad(format!("the weight cache does not read: {e}"))
 }
 
-/// The meta of one tensor in a cache file.
-struct CacheMeta {
-    name: String,
-    dtype: DType,
-    shape: Vec<usize>,
-    bytes: u64,
-    /// Where the tensor data starts in the file. The writer puts each tensor's meta directly
-    /// before its data, so the reader seeks to each one.
-    data_pos: u64,
-}
-
-/// Write the prepared weights into a cache file while the load uploads them.
-struct CacheWriter {
-    file: BufWriter<File>,
-    tmp: PathBuf,
-    final_path: PathBuf,
-}
-
-impl CacheWriter {
-    fn create(dir: &Path, key: &str, count: usize) -> Result<Self> {
-        std::fs::create_dir_all(dir).map_err(cache_error)?;
-        let final_path = dir.join(format!("merged-{key}.f16"));
-        let tmp = dir.join(format!("merged-{key}.tmp"));
-        let file = File::create(&tmp).map_err(cache_error)?;
-        let mut writer = Self { file: BufWriter::new(file), tmp, final_path };
-        writer.file.write_all(CACHE_MAGIC).map_err(cache_error)?;
-        write_u32(&mut writer.file, CACHE_VERSION)?;
-        write_u32(&mut writer.file, key.len() as u32)?;
-        writer.file.write_all(key.as_bytes()).map_err(cache_error)?;
-        write_u32(&mut writer.file, count as u32)?;
-        Ok(writer)
-    }
-
-    fn entry(&mut self, name: &str, dtype: DType, shape: &[usize], bytes: &[u8]) -> Result<()> {
-        write_u32(&mut self.file, name.len() as u32)?;
-        self.file.write_all(name.as_bytes()).map_err(cache_error)?;
-        self.file.write_all(&[dtype_byte(dtype), shape.len() as u8]).map_err(cache_error)?;
-        for &d in shape {
-            write_u32(&mut self.file, d as u32)?;
-        }
-        write_u64(&mut self.file, bytes.len() as u64)?;
-        self.file.write_all(bytes).map_err(cache_error)?;
-        Ok(())
-    }
-
-    fn finish(mut self) -> Result<PathBuf> {
-        self.file.flush().map_err(cache_error)?;
-        self.file.get_ref().sync_all().map_err(cache_error)?;
-        drop(self.file);
-        std::fs::rename(&self.tmp, &self.final_path).map_err(cache_error)?;
-        Ok(self.final_path)
-    }
-}
-
-fn dtype_byte(dtype: DType) -> u8 {
+/// Map the cache's element type to the GPU one.
+fn gpu_dtype(dtype: CacheDtype) -> DType {
     match dtype {
-        DType::F16 => 1,
-        _ => 0,
+        CacheDtype::F16 => DType::F16,
+        CacheDtype::F32 => DType::F32,
     }
 }
 
-fn byte_dtype(b: u8) -> DType {
-    if b == 1 { DType::F16 } else { DType::F32 }
+/// Map the GPU element type to the cache's one.
+fn cache_dtype(dtype: DType) -> CacheDtype {
+    match dtype {
+        DType::F16 => CacheDtype::F16,
+        _ => CacheDtype::F32,
+    }
 }
 
 fn f32_bytes(values: &[f32]) -> &[u8] {
@@ -345,11 +272,11 @@ impl OmniVoiceWeights {
             if path.is_file() {
                 match Self::from_cache_file(gpu, cfg, &path, &key, keep_host, started) {
                     Ok((weights, host)) => {
-                        eprintln!("the voice weights load from the disk cache in {:.1} s", weights.load_seconds);
+                        log::info!("the voice weights load from the disk cache in {:.1} s", weights.load_seconds);
                         return Ok((weights, host));
                     }
                     Err(e) => {
-                        eprintln!("the voice weight cache is ignored and removed: {e}");
+                        log::warn!("the voice weight cache is ignored and removed: {e}");
                         let _ = std::fs::remove_file(&path);
                     }
                 }
@@ -410,7 +337,7 @@ impl OmniVoiceWeights {
         let mut writer = cache_dir.and_then(|dir| match CacheWriter::create(dir, &key, planned.len()) {
             Ok(w) => Some(w),
             Err(e) => {
-                eprintln!("the voice weight cache is not written: {e}");
+                log::warn!("the voice weight cache is not written: {e}");
                 None
             }
         });
@@ -431,7 +358,7 @@ impl OmniVoiceWeights {
             if f32_keep {
                 arena.upload(gpu, &t, &values)?;
                 if let Some(w) = writer.as_mut() {
-                    w.entry(&name, t.dtype(), &t.shape(), f32_bytes(&values))?;
+                    w.entry(&name, cache_dtype(t.dtype()), &t.shape(), f32_bytes(&values)).map_err(TtsError::ModelLoad)?;
                 }
                 if let Some(entries) = host_entries.as_mut() {
                     entries.push(HostTensor {
@@ -445,7 +372,7 @@ impl OmniVoiceWeights {
                 let half: Vec<half::f16> = values.iter().map(|&v| half::f16::from_f32(v)).collect();
                 arena.upload(gpu, &t, &half)?;
                 if let Some(w) = writer.as_mut() {
-                    w.entry(&name, t.dtype(), &t.shape(), half_bytes(&half))?;
+                    w.entry(&name, cache_dtype(t.dtype()), &t.shape(), half_bytes(&half)).map_err(TtsError::ModelLoad)?;
                 }
                 if let Some(entries) = host_entries.as_mut() {
                     entries.push(HostTensor { name: name.clone(), dtype: t.dtype(), shape: t.shape().to_vec(), data: HostData::F16(half) });
@@ -461,8 +388,8 @@ impl OmniVoiceWeights {
 
         if let Some(w) = writer {
             match w.finish() {
-                Ok(path) => eprintln!("the voice weights are cached at {}", path.display()),
-                Err(e) => eprintln!("the voice weight cache is not written: {e}"),
+                Ok(path) => log::info!("the voice weights are cached at {}", path.display()),
+                Err(e) => log::warn!("the voice weight cache is not written: {e}"),
             }
         }
         let host = host_entries.map(|entries| HostWeights { key: key.clone(), entries });
@@ -520,42 +447,11 @@ impl OmniVoiceWeights {
         started: Instant,
     ) -> Result<(OmniVoiceWeights, Option<HostWeights>)> {
         let file = File::open(path).map_err(cache_error)?;
+        let file_len = file.metadata().map_err(cache_error)?.len();
         let mut reader = BufReader::with_capacity(1 << 20, file);
-        let mut magic = [0u8; 4];
-        reader.read_exact(&mut magic).map_err(cache_error)?;
-        if &magic != CACHE_MAGIC {
-            return Err(TtsError::ModelLoad("the weight cache has no known magic".into()));
-        }
-        if read_u32(&mut reader)? != CACHE_VERSION {
-            return Err(TtsError::ModelLoad("the weight cache has another version".into()));
-        }
-        let key_len = read_u32(&mut reader)? as usize;
-        let mut got_key = vec![0u8; key_len];
-        reader.read_exact(&mut got_key).map_err(cache_error)?;
-        if got_key != key.as_bytes() {
-            return Err(TtsError::ModelLoad("the weight cache belongs to another model".into()));
-        }
-        let count = read_u32(&mut reader)? as usize;
-        let mut meta = Vec::with_capacity(count);
-        for _ in 0..count {
-            let name_len = read_u32(&mut reader)? as usize;
-            let mut name = vec![0u8; name_len];
-            reader.read_exact(&mut name).map_err(cache_error)?;
-            let mut head = [0u8; 2];
-            reader.read_exact(&mut head).map_err(cache_error)?;
-            let dtype = byte_dtype(head[0]);
-            let ndim = head[1] as usize;
-            let mut shape = Vec::with_capacity(ndim);
-            for _ in 0..ndim {
-                shape.push(read_u32(&mut reader)? as usize);
-            }
-            let bytes = read_u64(&mut reader)?;
-            let data_pos = reader.stream_position().map_err(cache_error)?;
-            meta.push(CacheMeta { name: String::from_utf8_lossy(&name).into_owned(), dtype, shape, bytes, data_pos });
-            reader.seek(SeekFrom::Current(bytes as i64)).map_err(cache_error)?;
-        }
+        let meta = read_meta(&mut reader, file_len, key).map_err(TtsError::ModelLoad)?;
         let mut plan = ArenaPlan::new();
-        let planned: Vec<Tensor> = meta.iter().map(|m| plan.add(m.dtype, &m.shape)).collect();
+        let planned: Vec<Tensor> = meta.iter().map(|m| plan.add(gpu_dtype(m.dtype), &m.shape)).collect();
         let weight_bytes = plan.total_bytes();
         let act = Activations::plan(&mut plan, cfg);
         let activation_bytes = plan.total_bytes() - weight_bytes;
@@ -564,10 +460,12 @@ impl OmniVoiceWeights {
         let mut host_entries = keep_host.then(Vec::new);
         for (m, t) in meta.iter().zip(planned) {
             reader.seek(SeekFrom::Start(m.data_pos)).map_err(cache_error)?;
-            let count = (m.bytes as usize) / if m.dtype == DType::F16 { 2 } else { 4 };
+            let count = (m.bytes as usize) / if m.dtype == CacheDtype::F16 { 2 } else { 4 };
             match m.dtype {
-                DType::F16 => {
+                CacheDtype::F16 => {
                     let mut data = vec![half::f16::ZERO; count];
+                    // SAFETY: `data` holds `count` `f16` values, and `count` was checked to
+                    // cover `m.bytes`, so the slice has exactly that many writable bytes.
                     reader
                         .read_exact(unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), m.bytes as usize) })
                         .map_err(cache_error)?;
@@ -575,14 +473,16 @@ impl OmniVoiceWeights {
                     if let Some(entries) = host_entries.as_mut() {
                         entries.push(HostTensor {
                             name: m.name.clone(),
-                            dtype: m.dtype,
+                            dtype: t.dtype(),
                             shape: m.shape.clone(),
                             data: HostData::F16(data),
                         });
                     }
                 }
-                _ => {
+                CacheDtype::F32 => {
                     let mut data = vec![0.0f32; count];
+                    // SAFETY: `data` holds `count` `f32` values, and `count` was checked to
+                    // cover `m.bytes`, so the slice has exactly that many writable bytes.
                     reader
                         .read_exact(unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), m.bytes as usize) })
                         .map_err(cache_error)?;
@@ -590,7 +490,7 @@ impl OmniVoiceWeights {
                     if let Some(entries) = host_entries.as_mut() {
                         entries.push(HostTensor {
                             name: m.name.clone(),
-                            dtype: m.dtype,
+                            dtype: t.dtype(),
                             shape: m.shape.clone(),
                             data: HostData::F32(data),
                         });

@@ -219,8 +219,9 @@ impl BurstPick {
     }
 }
 
-/// Detect the burst words of every paragraph of a project. The mel front end is cheap, so this
-/// runs on the UI thread after a render and after every fix.
+/// Detect the burst words of every paragraph of a project.
+///
+/// It decodes every paragraph, so callers run it on a worker, never on the UI thread.
 pub fn detect_project(project: &Project, projects_dir: &Path) -> Vec<BurstFlag> {
     let detector = BurstDetector::load_default();
     let audio_dir = projects_dir.join(&project.name).join("audio");
@@ -433,7 +434,8 @@ pub fn run(
     let mut chosen: Vec<Chosen> = Vec::new();
     let mut picks: Vec<BurstPick> = Vec::new();
     if !stopped {
-        let _ = api.unload();
+        // Whisper needs the card, but the host copy of the voice stays for the next render.
+        let _ = api.release_card();
         for (k, planned_word) in planned.iter().enumerate() {
             if cancel.load(Ordering::SeqCst) {
                 stopped = true;
@@ -1039,7 +1041,7 @@ struct PickWord {
 /// `<root>/burst_picks/`. A failure is a log line, never a dialog: the pick already happened.
 pub fn log_pick(root: &Path, project: &Project, projects_dir: &Path, pick: &BurstPick, chosen: PickChoice) {
     if let Err(e) = log_pick_to(root, project, projects_dir, pick, chosen) {
-        eprintln!("the burst pick log line is not written: {e}");
+        log::warn!("the burst pick log line is not written: {e}");
     }
 }
 
@@ -1417,7 +1419,7 @@ mod tests {
                 tokens: part.tokens_file.clone().map(PathBuf::from),
             }];
             let kept = take_parts::save_take(&audio_dir.join(&take_file), &drafts, 0.1, RATE).expect("the take parts");
-            api.unload().ok();
+            api.release_card().ok();
 
             // The words of the real take. The guard uses the same lazy Whisper after the voice
             // model is free.

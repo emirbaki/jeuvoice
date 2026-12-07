@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use jeuvoice_core::audio::Audio;
 use jeuvoice_core::project::{Paragraph, RenderSettings, Take, TakePart};
-use jeuvoice_core::splice::{cut_points, paragraph_audio, plan_splice, sentence_spans, split_sentences, timeline};
+use jeuvoice_core::splice::{cut_points, paragraph_audio, plan_splice, sentence_spans, split_sentences, timeline, timeline_words};
 use jeuvoice_core::transcript::Word;
 
 const RATE: u32 = 24_000;
@@ -199,6 +199,45 @@ fn region_across_a_paragraph_boundary_gives_two_splices() {
         }
     }
     assert_eq!(splices.len(), 2, "one splice per paragraph");
+}
+
+#[test]
+fn a_splice_shifts_the_words_of_the_next_paragraph() {
+    use jeuvoice_core::project::Project;
+    use jeuvoice_core::terms::Terms;
+
+    let (w1, t1) = (vec![word("Birinci", 0.1, 0.8), word("paragraf.", 0.9, 1.8)], "Birinci paragraf.");
+    let (w2, t2) = (vec![word("İkinci", 0.1, 0.8), word("paragraf.", 0.9, 1.8)], "İkinci paragraf.");
+    let mut p1 = paragraph(t1, w1, "p1.wav");
+    p1.index = 0;
+    let mut p2 = paragraph(t2, w2, "p2.wav");
+    p2.index = 1;
+    let mut files = HashMap::new();
+    files.insert("p1.wav".to_string(), sine(2.0, 220.0, 0.4));
+    files.insert("p2.wav".to_string(), sine(2.0, 330.0, 0.4));
+    files.insert("p1-new.wav".to_string(), sine(1.5, 220.0, 0.4));
+    let load = |f: &str| files[f].clone();
+    let mut project = Project {
+        version: 1,
+        name: "x".into(),
+        script: format!("{t1}\n\n{t2}"),
+        preset: "s".into(),
+        terms: Terms::default(),
+        render: RenderSettings::default(),
+        paragraphs: vec![p1.clone(), p2],
+    };
+    let (_, starts) = timeline(&project, &load, 0.3);
+    assert!((starts[1].1 - 2.3).abs() < 0.001);
+
+    // Replace 0.5 s of paragraph 1 with a 1.0 s source: the paragraph grows by 0.5 s.
+    p1.takes.push(take(2, "p1-new.wav"));
+    p1.splices.push(jeuvoice_core::project::Splice { take: 2, src: (0.0, 1.0), dst: (0.5, 1.0) });
+    project.paragraphs[0] = p1;
+    let (_, starts) = timeline(&project, &load, 0.3);
+    assert!((starts[1].1 - 2.8).abs() < 0.001, "the second paragraph starts after the longer first: {}", starts[1].1);
+    let words = timeline_words(&project, &starts);
+    let second = words.iter().find(|w| w.text == "İkinci").expect("the second paragraph has words");
+    assert!((second.start - 2.9).abs() < 0.001, "the word follows the final timeline: {}", second.start);
 }
 
 #[test]

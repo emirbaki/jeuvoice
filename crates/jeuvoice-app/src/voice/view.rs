@@ -1,6 +1,6 @@
 //! The Voice tab: project bar, script or timeline, takes, play bar and status.
 
-use jeuvoice_core::pronounce::{FlagKind, analyze};
+use jeuvoice_core::pronounce::FlagKind;
 use jeuvoice_core::transcript::STRETCH_WARN;
 use rune::tok::{space, type_};
 use rune::{Color, Drag, El, Key, KeyEvent, Phase, ScrollSpec, TextEdit, Tx, col, el, row, text, text_input};
@@ -348,6 +348,10 @@ fn main_column(s: &App) -> El {
     let t = crate::style::theme();
     let v = &s.voice;
     let title = v.project.as_ref().map(|p| p.name.clone()).unwrap_or_else(|| tr!("No project", "Proje yok").into());
+    let audio_label = match v.export_format {
+        crate::settings::ExportFormat::Wav => tr!("Export WAV", "WAV dışa aktar"),
+        crate::settings::ExportFormat::Mp3 => tr!("Export MP3", "MP3 dışa aktar"),
+    };
     let header = row()
         .w_full()
         .center_y()
@@ -365,8 +369,13 @@ fn main_column(s: &App) -> El {
             (v.project.is_some() || !v.script_field.text.trim().is_empty()) && !s.voices.is_busy() && !v.is_busy(),
             |s, _| s.generate_voice(),
         ))
-        .child(button("voice-export-wav", tr!("Export WAV", "WAV dışa aktar"), v.timeline.is_some(), |s, tx| s.voice.export_wav(tx)))
-        .child(button("voice-export-srt", tr!("Export SRT", "SRT dışa aktar"), v.timeline.is_some(), |s, tx| s.voice.export_srt(tx)));
+        .child(button("voice-export-options", tr!("Export options", "Dışa aktarma seçenekleri"), v.timeline.is_some(), |s, _| {
+            s.voice.export_open = !s.voice.export_open
+        }))
+        .child(button("voice-export-wav", audio_label, v.timeline.is_some(), |s, tx| s.voice.export_audio(tx)))
+        .child(button("voice-export-srt", tr!("Export SRT", "SRT dışa aktar"), v.timeline.is_some(), |s, tx| {
+            s.voice.export_subtitles(tx, false)
+        }));
 
     let mut main = col()
         .key("voice-main")
@@ -378,6 +387,9 @@ fn main_column(s: &App) -> El {
         .scroll(ScrollSpec { stick_bottom: false })
         .child(header)
         .child(name_row(s));
+    if v.export_open {
+        main = main.child(export_panel(s));
+    }
     match (v.timeline.as_ref(), v.project.as_ref()) {
         (Some(tl), Some(_)) => {
             main = main.child(wave_card(s, tl));
@@ -415,7 +427,107 @@ fn main_column(s: &App) -> El {
     main
 }
 
-/// Fix one word: the field says it as it should sound.
+/// The export choices for video work: format, loudness, subtitle sidecar and the
+/// per-paragraph export. The choices are saved with the settings.
+fn export_panel(s: &App) -> El {
+    use crate::settings::{ExportFormat, ExportLoudness};
+    let t = crate::style::theme();
+    let v = &s.voice;
+    let format = row()
+        .center_y()
+        .gap(space::S1)
+        .child(text(tr!("Format", "Biçim")).font(type_::LABEL).color(t.text_secondary))
+        .child(export_pill("voice-export-format-wav", "WAV", v.export_format == ExportFormat::Wav, |s, _| {
+            s.set_export_format(ExportFormat::Wav)
+        }))
+        .child(export_pill("voice-export-format-mp3", "MP3", v.export_format == ExportFormat::Mp3, |s, _| {
+            s.set_export_format(ExportFormat::Mp3)
+        }));
+    let loudness = row()
+        .center_y()
+        .gap(space::S1)
+        .child(text(tr!("Loudness", "Ses düzeyi")).font(type_::LABEL).color(t.text_secondary))
+        .child(export_pill("voice-export-loudness-off", tr!("Off", "Kapalı"), v.export_loudness == ExportLoudness::Off, |s, _| {
+            s.set_export_loudness(ExportLoudness::Off)
+        }))
+        .child(export_pill("voice-export-loudness-minus16", "-16 LUFS", v.export_loudness == ExportLoudness::Minus16, |s, _| {
+            s.set_export_loudness(ExportLoudness::Minus16)
+        }))
+        .child(export_pill("voice-export-loudness-minus14", "-14 LUFS", v.export_loudness == ExportLoudness::Minus14, |s, _| {
+            s.set_export_loudness(ExportLoudness::Minus14)
+        }));
+    col()
+        .key("voice-export-options-panel")
+        .w_full()
+        .gap(space::S2)
+        .padding(space::S2)
+        .radius(10.0)
+        .fill(t.card)
+        .child(section(tr!("Export for video", "Video için dışa aktar")))
+        .child(format)
+        .child(loudness)
+        .child(
+            row()
+                .center_y()
+                .gap(space::S2)
+                .child(export_switch(v.export_subtitles))
+                .child(text(tr!("Write an SRT next to the audio", "Sesin yanına SRT yaz")).font(type_::LABEL).color(t.text)),
+        )
+        .child(
+            row()
+                .gap(space::S1)
+                .child(button("voice-export-vtt", tr!("Export VTT", "VTT dışa aktar"), true, |s, tx| {
+                    s.voice.export_subtitles(tx, true)
+                }))
+                .child(button("voice-export-paragraphs", tr!("Each paragraph", "Her paragraf"), true, |s, tx| {
+                    s.voice.export_paragraphs(tx)
+                })),
+        )
+        .child(
+            text(tr!(
+                "WAV or MP3 for the timeline, and one WAV for each paragraph. The loudness change touches only the exported files.",
+                "Zaman çizgisi için WAV ya da MP3, her paragraf için bir WAV. Ses düzeyi değişikliği yalnızca dışa aktarılan dosyalara dokunur."
+            ))
+            .font(type_::LABEL)
+            .color(t.text_secondary)
+            .wrap(),
+        )
+}
+
+fn export_pill(key: &str, label: &str, on: bool, on_press: impl Fn(&mut App, ()) + 'static) -> El {
+    let t = crate::style::theme();
+    el().key(key)
+        .role("radio")
+        .checked(on)
+        .label(label)
+        .focusable(true)
+        .padding(space::S2)
+        .radius(10.0)
+        .fill(if on { crate::style::palette().accent.alpha(0.22) } else { t.control_track })
+        .hover(if on { crate::style::palette().accent.alpha(0.30) } else { crate::style::hover_fill() })
+        .cursor(rune::Cursor::Pointer)
+        .on_press(move |s: &mut App| on_press(s, ()))
+        .child(text(label).font(type_::LABEL).color(t.text))
+}
+
+fn export_switch(on: bool) -> El {
+    let t = crate::style::theme();
+    let knob = el().w(18.0).h(18.0).radius(9.0).fill(t.text);
+    let track = el()
+        .key("voice-export-subtitles")
+        .role("switch")
+        .checked(on)
+        .label(tr!("Write an SRT next to the audio", "Sesin yanına SRT yaz"))
+        .focusable(true)
+        .w(44.0)
+        .h(24.0)
+        .padding(3.0)
+        .radius(12.0)
+        .fill(if on { crate::style::palette().accent } else { t.control_track });
+    let track = track.hover(if on { crate::style::palette().accent.mix(rune::Color::WHITE, 0.14) } else { crate::style::hover_fill() });
+    let track = if on { track.justify_end() } else { track.justify_start() };
+    track.cursor(rune::Cursor::Pointer).on_press(move |s: &mut App| s.set_export_subtitles(!on)).child(knob)
+}
 fn fix_panel(s: &App) -> El {
     let t = crate::style::theme();
     let fix = s.voice.fix_word.as_ref().expect("fix panel shows for a word");
@@ -499,7 +611,7 @@ fn fix_panel(s: &App) -> El {
 fn pronunciation_panel(s: &App) -> El {
     let t = crate::style::theme();
     let v = &s.voice;
-    let flags = analyze(&v.script_field.text, &v.pronounce);
+    let flags = &v.pron_flags;
     let count = flags.len();
     let toggle_label = trf!("Pronunciation ({count} flagged)", "Telaffuz ({count} işaretli)");
     let mut block = col().key("voice-pronounce").w_full().gap(space::S2).child(
@@ -526,7 +638,7 @@ fn pronunciation_panel(s: &App) -> El {
                 .wrap(),
         );
     }
-    for flag in &flags {
+    for flag in flags {
         let word = flag.word.clone();
         let suggestion = flag.suggestion.clone().unwrap_or_default();
         let word_key = word.to_lowercase().replace([' ', '\'', '’'], "-");

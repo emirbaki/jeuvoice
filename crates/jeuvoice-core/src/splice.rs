@@ -112,6 +112,18 @@ pub fn timeline(project: &Project, load: &impl Fn(&str) -> Audio, para_pause: f6
     (Audio { samples: out, rate }, starts)
 }
 
+/// The timeline words of a project with paragraph `starts` (seconds), as [`timeline`]
+/// returns them. Each paragraph's word times move by its start.
+pub fn timeline_words(project: &Project, starts: &[(usize, f64)]) -> Vec<Word> {
+    let mut words = Vec::new();
+    for (para, &(_, start)) in project.paragraphs.iter().zip(starts.iter()) {
+        for w in &para.words {
+            words.push(Word { text: w.text.clone(), start: start + w.start, end: start + w.end, prob: w.prob });
+        }
+    }
+    words
+}
+
 /// Split `paragraph_text` on `.`, `?`, `!` (the mark stays with its sentence).
 pub fn split_sentences(text: &str) -> Vec<&str> {
     let mut out = Vec::new();

@@ -6,7 +6,9 @@
 
 mod cache;
 mod core_text;
+mod export;
 mod i18n;
+mod logging;
 mod marks;
 mod playback;
 mod runtime_paths;
@@ -55,7 +57,7 @@ fn load_with(
     if cuda_requested && use_gpu {
         match cuda() {
             Ok(loaded) => return Ok(loaded),
-            Err(e) => eprintln!("the Rust Whisper did not load, so whisper.cpp runs on the CPU: {e}"),
+            Err(e) => log::warn!("the Rust Whisper did not load, so whisper.cpp runs on the CPU: {e}"),
         }
     }
     whisper(use_gpu)
@@ -126,13 +128,16 @@ fn init() -> App {
     // render loads the main model, and the encoder before either of them.
     services::card::owner().register(whisper.clone());
     services::clone_prompt::register_card_family();
+    let settings = Settings::load();
+    // The start lines: version, OS, card, driver, models and the settings that matter.
+    logging::log_startup(&settings);
     App::new(Deps {
         whisper: whisper.clone(),
         ensure_model: Some(ensure),
         cache_dir: cache::default_dir(),
         sound: true,
         model: Some(whisper),
-        settings: Settings::load(),
+        settings,
         settings_path: Settings::default_path(),
         token_store: Arc::new(settings::KeyringStore),
         setup_paths: Some(paths),
@@ -144,8 +149,11 @@ fn init() -> App {
 const APP_ICON: &[u8] = include_bytes!("../../../packaging/windows/icon.png");
 
 fn main() {
+    // The log file and the panic hook come first: every later line reaches the folder.
+    logging::init();
+    logging::install_panic_hook();
     if let Err(e) = rune::set_app_icon(APP_ICON) {
-        eprintln!("{e}");
+        log::warn!("the app icon did not set: {e}");
     }
     rune::App::new(AppSpec::<App> {
         min_size: Some((900.0, 560.0)),

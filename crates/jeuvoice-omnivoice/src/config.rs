@@ -4,16 +4,6 @@ use std::path::{Path, PathBuf};
 
 use crate::{Result, TtsError};
 
-/// The special token ids of the OmniVoice layout. The `config.json` holds only the end and
-/// pad tokens, so the others are constants of the model, as in `ommivoice.py:1198-1273`.
-pub const TOK_DENOISE: u32 = 151669;
-pub const TOK_LANG_START: u32 = 151670;
-pub const TOK_LANG_END: u32 = 151671;
-pub const TOK_INSTRUCT_START: u32 = 151672;
-pub const TOK_INSTRUCT_END: u32 = 151673;
-pub const TOK_TEXT_START: u32 = 151674;
-pub const TOK_TEXT_END: u32 = 151675;
-
 /// The Qwen3 backbone and the audio head of the OmniVoice checkpoint.
 ///
 /// The values come from `config.json`: the top level holds the audio fields, and `llm_config`

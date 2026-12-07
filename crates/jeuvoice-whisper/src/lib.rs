@@ -50,6 +50,15 @@ impl std::fmt::Display for WhisperError {
     }
 }
 
+impl WhisperError {
+    /// The detail behind the plain sentence: the model, whisper or system text for the log.
+    pub fn detail(&self) -> &str {
+        match self {
+            Self::ModelLoad(d) | Self::Transcribe(d) | Self::Download(d) | Self::Io(d) => d,
+        }
+    }
+}
+
 impl std::error::Error for WhisperError {}
 
 #[derive(Clone, Debug)]
@@ -216,6 +225,9 @@ impl WhisperRs {
         call(0.0);
         let mut report = |p: i32| call((p as f32 / 100.0).clamp(0.0, 1.0));
         let report: Box<dyn FnMut(i32) + '_> = Box::new(&mut report);
+        // SAFETY: `report` borrows `call`, which lives until `state.full` below returns. The
+        // callback is only called inside that call, on this thread, so the borrow outlives
+        // every use. The transmute only drops the lifetime from the type.
         let report: Box<dyn FnMut(i32) + 'static> = unsafe { std::mem::transmute(report) };
         params.set_progress_callback_safe::<Option<Box<dyn FnMut(i32)>>, Box<dyn FnMut(i32)>>(Some(report));
 

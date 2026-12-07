@@ -22,11 +22,28 @@ use jeuvoice_core::train_prep::{self as prep, HfQuery, HttpViewer, Viewer};
 /// The id prefix of a prep job. A voice job never starts with it.
 const PREFIX: &str = "prep-";
 
+/// The most finished prep jobs the table keeps. A long session must not grow without bound.
+const JOB_CAP: usize = 100;
+
 struct Job {
     status: JobStatus,
     /// Set by `EngineApi::cancel`. No tab calls it yet.
     #[allow(dead_code)]
     cancel: Arc<AtomicBool>,
+}
+
+/// Drop a finished prep row above the cap. A running job is never dropped.
+fn prune(table: &mut HashMap<JobId, Job>) {
+    while table.len() >= JOB_CAP {
+        let Some(oldest) = table
+            .iter()
+            .find(|(_, j)| matches!(j.status.state, JobState::Done | JobState::Failed | JobState::Cancelled))
+            .map(|(id, _)| id.clone())
+        else {
+            break;
+        };
+        table.remove(&oldest);
+    }
 }
 
 /// The prep jobs of this process.
@@ -140,7 +157,11 @@ impl PrepJobs {
         let id = format!("{PREFIX}{}", self.next.fetch_add(1, Ordering::SeqCst));
         let cancel = Arc::new(AtomicBool::new(false));
         let status = JobStatus { state: JobState::Running, progress: 0.0, message: String::new(), result: None, error: None };
-        self.table.lock().unwrap_or_else(|e| e.into_inner()).insert(id.clone(), Job { status, cancel: cancel.clone() });
+        {
+            let mut table = self.table.lock().unwrap_or_else(|e| e.into_inner());
+            prune(&mut table);
+            table.insert(id.clone(), Job { status, cancel: cancel.clone() });
+        }
         let ctx = Ctx { id: id.clone(), table: self.table.clone(), cancel };
         std::thread::Builder::new()
             .name("jeuvoice-prep".into())
@@ -240,6 +261,9 @@ impl EngineApi for WithPrep {
     }
     fn unload(&self) -> Result<(), EngineError> {
         self.voice.unload()
+    }
+    fn release_card(&self) -> Result<(), EngineError> {
+        self.voice.release_card()
     }
     fn render(&self, req: &RenderRequest) -> Result<JobId, EngineError> {
         self.voice.render(req)

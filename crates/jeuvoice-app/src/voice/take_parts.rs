@@ -61,11 +61,6 @@ pub struct NewPart<'a> {
     pub tokens: Option<PathBuf>,
 }
 
-/// The samples of a pause, as [`jeuvoice_omnivoice::join::join_parts`] counts them.
-pub fn pause_samples(pause: f64, rate: u32) -> usize {
-    (pause.max(0.0) as f32 * rate as f32) as usize
-}
-
 /// The parts folder of `take`: `p00_t3.wav` gives `p00_t3.parts`.
 pub fn folder(take: &Path) -> PathBuf {
     let stem = take.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -124,7 +119,7 @@ impl TakeParts {
         let mut offset = self.parts.get(i)?.offset;
         for part in out.parts.iter_mut().skip(i) {
             part.offset = offset;
-            offset += part.samples + pause_samples(part.pause_after, rate);
+            offset += part.samples + jeuvoice_core::audio::gap_samples(part.pause_after, rate);
         }
         Some(out)
     }
@@ -160,7 +155,7 @@ pub fn save_take(take: &Path, parts: &[NewPart<'_>], pause: f64, rate: u32) -> s
             pause_after,
             tokens,
         });
-        offset += part.samples.len() + pause_samples(pause_after, rate);
+        offset += part.samples.len() + jeuvoice_core::audio::gap_samples(pause_after, rate);
     }
     let manifest = TakeParts { version: VERSION, rate, parts: spans };
     manifest.save(take)?;
@@ -300,6 +295,25 @@ mod tests {
         assert_eq!(moved.parts[1].offset, saved.parts[1].offset, "the part before keeps its place");
         assert_eq!(moved.parts[2].offset, saved.parts[2].offset + delta, "the part after moves");
         assert_eq!(moved.parts[1].tokens.as_deref(), Some("part_2.tokens"));
+    }
+
+    #[test]
+    fn a_pause_over_five_seconds_keeps_join_and_manifest_equal() {
+        use jeuvoice_omnivoice::join::join_parts;
+
+        let dir = tempfile::tempdir().unwrap();
+        let take = dir.path().join("p00_t9.wav");
+        let (a, b) = (wave(0.5), wave(0.5));
+        let parts = [
+            NewPart { index: 1, text: "bir".into(), language: "tr".into(), samples: &a, tokens: None },
+            NewPart { index: 2, text: "iki".into(), language: "tr".into(), samples: &b, tokens: None },
+        ];
+        // The Advanced field accepts any positive pause: 60 s is capped at 5 s in both places.
+        let pause = 60.0;
+        let saved = save_take(&take, &parts, pause, 24_000).unwrap();
+        let joined = join_parts(&[(0, a.clone()), (0, b.clone())], pause as f32, pause as f32, 24_000);
+        assert_eq!(saved.total_samples(), joined.len(), "the manifest offsets follow the joined wave");
+        assert_eq!(saved.parts[1].offset, a.len() + 24_000 * 5);
     }
 
     #[test]
