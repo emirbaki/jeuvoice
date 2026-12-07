@@ -266,6 +266,46 @@ impl Voice {
         Ok((tokens, TokenStages { prep_s, decode_s, steps }))
     }
 
+    /// One forward pass of the text and the prompt with `taps` on every GEMM input.
+    ///
+    /// The SmoothQuant calibration reads the inputs of the four block linears before the
+    /// quantize: the bench downloads them and keeps the per-channel maximum. Nothing is sampled
+    /// or decoded, so the pass is the same work a render does for one step.
+    pub fn forward_taps(&self, req: &PartRequest, taps: &mut dyn FnMut(&str, &jeuvoice_gpu::Arena, &jeuvoice_gpu::Tensor)) -> Result<()> {
+        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
+            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
+            None => (None, &[][..], 0),
+        };
+        let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
+        let frames = estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr);
+        let layout = build_layout(
+            &self.bpe,
+            self.cfg.num_audio_codebook,
+            self.cfg.audio_mask_id as i32,
+            req.text,
+            ref_text,
+            req.language,
+            req.instruct,
+            prompt_ids,
+            prompt_len,
+            frames,
+        )?;
+        crate::forward::forward(
+            &self.weights,
+            &self.cfg,
+            &self.gpu,
+            &self.blas,
+            &layout.ids,
+            &layout.audio_mask,
+            1,
+            layout.len,
+            None,
+            None,
+            0,
+            taps,
+        )
+    }
+
     /// The audio decoder and the post-process: the ids in, a finished 24 kHz part out.
     pub fn wave_from_tokens(&self, tokens: &Tokens, ref_rms: Option<f32>) -> Result<Vec<f32>> {
         let wave = decode_wave(&self.gpu, &self.blas, &self.audio, &tokens.ids, tokens.len)?;
@@ -551,6 +591,11 @@ impl Voice {
     /// How the block matrices are stored.
     pub fn weight_format(&self) -> crate::weights::WeightFormat {
         self.weights.format
+    }
+
+    /// The f16 values of one arena tensor, for the SmoothQuant calibration.
+    pub fn read_f16(&self, t: &jeuvoice_gpu::Tensor) -> Result<Vec<half::f16>> {
+        Ok(self.weights.arena.download::<half::f16>(&self.gpu, t)?)
     }
 }
 

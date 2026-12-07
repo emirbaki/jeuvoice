@@ -60,6 +60,12 @@ pub struct Activations {
     pub gate_up: Tensor,
     /// `[batches·t, audio_head_rows]` f32: the logits of every codebook.
     pub logits: Tensor,
+    /// `[batches·t, d_mlp]` i8 and `[batches·t]` f16: the quantized GEMM input of the W8A8 path
+    /// and its per-row scale. The largest GEMM width is the MLP's 3072.
+    pub x_i8: Tensor,
+    pub x_scale: Tensor,
+    /// `[batches·t, 2·d_mlp]` i32: the int8 product of the W8A8 path before the scales.
+    pub acc_i32: Tensor,
     /// `[head_dim / 2]` f32: the RoPE inverse frequencies.
     pub inv_freq: Tensor,
 }
@@ -83,6 +89,9 @@ impl Activations {
             gate: plan.add(DType::F16, &[rows, mlp]),
             gate_up: plan.add(DType::F16, &[rows, 2 * mlp]),
             logits: plan.add(DType::F32, &[rows, cfg.audio_head_rows()]),
+            x_i8: plan.add(DType::I8, &[rows, mlp]),
+            x_scale: plan.add(DType::F16, &[rows]),
+            acc_i32: plan.add(DType::I32, &[rows, 2 * mlp]),
             inv_freq: plan.add(DType::F32, &[hd / 2]),
             conf: plan.add(DType::F32, &[cfg.num_audio_codebook * t]),
             pick: plan.add(DType::I32, &[cfg.num_audio_codebook * t]),
@@ -97,13 +106,16 @@ impl Activations {
 ///
 /// `F16` is the engine of 2026-12-06: every weight is f16 (1.23 GB of backbone weights).
 /// `Int8` keeps the four linear matrices of each block (qkv, o, gate_up, down) as int8 codes with
-/// one f16 scale per output channel: the backbone drops to about two thirds, and the activations,
-/// the embeddings, the norms and the audio head stay f16. The codes are exact in f16, so the
-/// tensor cores still take f16 operands (see `jeuvoice_gpu::ops::gemm_w8a16`).
+/// one f16 scale per output channel: the backbone drops to about two thirds, the activations stay
+/// f16 and the kernel dequantizes the weights (W8A16).
+/// `W8A8` adds the activation quantize and SmoothQuant: the codes carry the per-input-channel
+/// scale of the fold, the activations are int8 per row, and the product runs on the int8 tensor
+/// cores at about twice the f16 rate. The embeddings, the norms and the audio head stay f16.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeightFormat {
     F16,
     Int8,
+    W8A8,
 }
 
 impl WeightFormat {
@@ -112,6 +124,7 @@ impl WeightFormat {
         match self {
             WeightFormat::F16 => "f16",
             WeightFormat::Int8 => "int8",
+            WeightFormat::W8A8 => "w8a8",
         }
     }
 
@@ -120,8 +133,14 @@ impl WeightFormat {
         match text.trim().to_ascii_lowercase().as_str() {
             "f16" => Some(WeightFormat::F16),
             "int8" => Some(WeightFormat::Int8),
+            "w8a8" => Some(WeightFormat::W8A8),
             _ => None,
         }
+    }
+
+    /// True for a format that holds the block matrices as int8 codes.
+    pub fn is_int8(self) -> bool {
+        matches!(self, WeightFormat::Int8 | WeightFormat::W8A8)
     }
 }
 
@@ -134,9 +153,119 @@ fn quantizable(name: &str) -> bool {
         || name.ends_with(".mlp.down_proj.weight")
 }
 
+/// True for a linear whose `1/s` rides in the norm weight (qkv and gate_up).
+fn folds_into_norm(name: &str) -> bool {
+    name.ends_with(".self_attn.qkv_proj.weight") || name.ends_with(".mlp.gate_up_proj.weight")
+}
+
+/// The per-input-channel SmoothQuant scale of one linear: `s = max|X|^alpha / max|W|^(1-alpha)`.
+///
+/// `max_x` is the per-channel maximum of the input activations over the calibration sentences and
+/// `max_w` the per-channel maximum of the weight over its output channels (the same vector for
+/// every row). Both are clamped away from zero, and `s` is clamped to `1e-3 ..= 1e3`, so a channel
+/// that is zero in one side cannot make the fold explode.
+pub fn smooth_scales(max_x: &[f32], max_w: &[f32], alpha: f32) -> Vec<f32> {
+    assert_eq!(max_x.len(), max_w.len(), "smooth_scales: the two vectors differ in width");
+    max_x
+        .iter()
+        .zip(max_w)
+        .map(|(&x, &w)| {
+            let s = x.max(1e-8).powf(alpha) / w.max(1e-8).powf(1.0 - alpha);
+            s.clamp(1e-3, 1e3)
+        })
+        .collect()
+}
+
+/// The per-channel maximum of `|w[i][j]|` over the rows of a `[rows, cols]` row-major matrix.
+pub fn channel_max(values: &[f32], rows: usize, cols: usize) -> Vec<f32> {
+    assert_eq!(values.len(), rows * cols, "channel_max: the values do not fill {rows} rows of {cols}");
+    let mut out = vec![0.0f32; cols];
+    for r in 0..rows {
+        for (j, &v) in values[r * cols..(r + 1) * cols].iter().enumerate() {
+            if v.abs() > out[j] {
+                out[j] = v.abs();
+            }
+        }
+    }
+    out
+}
+
 /// The suffix of the int8 codes and of their scales in the cache and the host copy.
 const INT8_SUFFIX: &str = "#int8";
 const SCALE_SUFFIX: &str = "#scale";
+const DIVISOR_SUFFIX: &str = "#s";
+
+/// The per-input-channel maxima of the four block linears, from a calibration run.
+///
+/// This is what SmoothQuant needs: the `max|X|` of every input channel of qkv, o, gate_up and
+/// down, over a handful of sentences, plus the `alpha` the file was made with.
+pub struct SmoothStats {
+    pub alpha: f32,
+    pub max_x: HashMap<String, Vec<f32>>,
+}
+
+impl SmoothStats {
+    /// The file of one model: the f16 weight key, so a new adapter or scale needs a new run.
+    pub fn path(cache_dir: &Path, model_dir: &Path, adapter: Option<&Path>, strength: f32) -> Result<PathBuf> {
+        let key = weights_key(model_dir, adapter, strength)?;
+        Ok(cache_dir.join(format!("smooth-{key}.json")))
+    }
+
+    pub fn load(path: &Path) -> Result<SmoothStats> {
+        let bytes = std::fs::read(path).map_err(|e| {
+            TtsError::ModelLoad(format!("{}: {e}. Run `bench calibrate` to write the SmoothQuant stats first", path.display()))
+        })?;
+        let json: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|e| TtsError::ModelLoad(format!("{}: {e}", path.display())))?;
+        let alpha = json["alpha"].as_f64().unwrap_or(0.5) as f32;
+        let mut max_x = HashMap::new();
+        if let Some(map) = json["max_x"].as_object() {
+            for (name, list) in map {
+                let values: Vec<f32> =
+                    list.as_array().map(|a| a.iter().map(|v| v.as_f64().unwrap_or(0.0) as f32).collect()).unwrap_or_default();
+                if !values.is_empty() {
+                    max_x.insert(name.clone(), values);
+                }
+            }
+        }
+        Ok(SmoothStats { alpha, max_x })
+    }
+
+    pub fn max_x_of(&self, name: &str) -> Option<&[f32]> {
+        self.max_x.get(name).map(Vec::as_slice)
+    }
+
+    /// Write the stats for the next W8A8 load. The bench writes them after a calibration run.
+    pub fn write(&self, path: &Path) -> Result<()> {
+        let mut map = serde_json::Map::with_capacity(self.max_x.len());
+        for (name, values) in &self.max_x {
+            map.insert(name.clone(), serde_json::Value::from(values.iter().map(|&v| v as f64).collect::<Vec<f64>>()));
+        }
+        let json = serde_json::json!({ "alpha": self.alpha, "max_x": map });
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| TtsError::ModelLoad(format!("{}: {e}", dir.display())))?;
+        }
+        std::fs::write(path, serde_json::to_vec(&json).map_err(|e| TtsError::ModelLoad(e.to_string()))?)
+            .map_err(|e| TtsError::ModelLoad(format!("{}: {e}", path.display())))
+    }
+}
+
+/// The test of the fold: with `alpha` 0 the SmoothQuant scale is 1 and the W8A8 math is the plain
+/// per-channel quantization of the weights.
+pub fn smooth_alpha(stats: &SmoothStats) -> f32 {
+    stats.alpha
+}
+
+/// The linear whose output a norm feeds, so the norm's weight can carry the `1/s` fold.
+fn linear_of_norm(norm: &str) -> Option<String> {
+    if norm.ends_with(".input_layernorm.weight") {
+        Some(norm.replace(".input_layernorm.weight", ".self_attn.qkv_proj.weight"))
+    } else if norm.ends_with(".post_attention_layernorm.weight") {
+        Some(norm.replace(".post_attention_layernorm.weight", ".mlp.gate_up_proj.weight"))
+    } else {
+        None
+    }
+}
 
 /// Every weight of the checkpoint by its file name, in the arena, plus the activations.
 pub struct OmniVoiceWeights {
@@ -155,6 +284,10 @@ pub struct OmniVoiceWeights {
     tensors: HashMap<String, Tensor>,
     /// The int8 codes and the f16 scales of the quantized matrices, by weight name.
     int8: HashMap<String, (Tensor, Tensor)>,
+    /// The SmoothQuant divisor `s` per input channel, for the linears that do not fold it into a
+    /// norm (o_proj and down_proj). The activation quantizer divides by it. Empty for the f16 and
+    /// W8A16 formats.
+    inv_s: HashMap<String, Tensor>,
 }
 
 /// True when this weight stays in f32: the norms (the LayerNorm and the per-head q/k norm).
@@ -426,7 +559,13 @@ impl OmniVoiceWeights {
             return Err(TtsError::ModelLoad(format!("the adapter strength {adapter_strength} is not a number")));
         }
         let started = Instant::now();
-        let key = weights_key_for(model_dir, adapter, adapter_strength, format)?;
+        // `JEUVOICE_SMOOTH` turns the W8A8 fold off or to one side (see below). The cache key must
+        // tell the runs apart, or one cache would be read back into another run.
+        let mode = std::env::var("JEUVOICE_SMOOTH").unwrap_or_default();
+        let mut key = weights_key_for(model_dir, adapter, adapter_strength, format)?;
+        if !mode.is_empty() && format == WeightFormat::W8A8 {
+            key.push_str(&format!("-{mode}"));
+        }
         if let Some(dir) = cache_dir {
             let path = dir.join(format!("merged-{key}.f16"));
             if path.is_file() {
@@ -472,26 +611,36 @@ impl OmniVoiceWeights {
             match fused_group(name) {
                 Some((fused_name, parts)) => {
                     let (rows, cols) = fused_shape(&base, &parts)?;
-                    if format == WeightFormat::Int8 && quantizable(&fused_name) {
+                    if format.is_int8() && quantizable(&fused_name) {
                         let data = plan.add(DType::I8, &[rows, cols]);
                         let scale = plan.add(DType::F16, &[rows]);
-                        planned.push(PlannedWeight { name: fused_name.clone(), data, scale: Some(scale), f32_keep: false });
+                        planned.push(PlannedWeight { name: fused_name.clone(), data, scale: Some(scale), inv_s: None, f32_keep: false });
                     } else {
                         let data = plan.add(DType::F16, &[rows, cols]);
-                        planned.push(PlannedWeight { name: fused_name.clone(), data, scale: None, f32_keep: false });
+                        planned.push(PlannedWeight { name: fused_name.clone(), data, scale: None, inv_s: None, f32_keep: false });
                     }
                     fused.insert(fused_name, parts);
                 }
                 None => {
                     let f32_keep = stays_f32(name);
-                    if format == WeightFormat::Int8 && !f32_keep && quantizable(name) {
+                    if format.is_int8() && !f32_keep && quantizable(name) {
                         let (rows, cols) = (e.shape[0], e.shape[1]);
                         let data = plan.add(DType::I8, &[rows, cols]);
                         let scale = plan.add(DType::F16, &[rows]);
-                        planned.push(PlannedWeight { name: name.to_string(), data, scale: Some(scale), f32_keep: false });
+                        // qkv and gate_up fold their 1/s into the norm weight; o and down keep it
+                        // here for the activation quantize step.
+                        let inv_s =
+                            if format == WeightFormat::W8A8 && !folds_into_norm(name) { Some(plan.add(DType::F32, &[cols])) } else { None };
+                        planned.push(PlannedWeight { name: name.to_string(), data, scale: Some(scale), inv_s, f32_keep: false });
                     } else {
                         let dtype = if f32_keep { DType::F32 } else { DType::F16 };
-                        planned.push(PlannedWeight { name: name.to_string(), data: plan.add(dtype, &e.shape), scale: None, f32_keep });
+                        planned.push(PlannedWeight {
+                            name: name.to_string(),
+                            data: plan.add(dtype, &e.shape),
+                            scale: None,
+                            inv_s: None,
+                            f32_keep,
+                        });
                     }
                 }
             }
@@ -501,15 +650,37 @@ impl OmniVoiceWeights {
         let activation_bytes = plan.total_bytes() - weight_bytes;
         let arena = Arena::new(gpu, &plan)?;
 
+        // The W8A8 format needs the calibration maxima of the block linears. They live next to
+        // the weight cache, keyed by the model, the adapter and the strength.
+        let smooth = match format {
+            WeightFormat::W8A8 => {
+                let dir = cache_dir.ok_or_else(|| {
+                    TtsError::ModelLoad("the W8A8 weights need the weight cache folder, which holds the SmoothQuant stats".into())
+                })?;
+                let path = SmoothStats::path(dir, model_dir, adapter, adapter_strength)?;
+                let stats = SmoothStats::load(&path)?;
+                eprintln!("the SmoothQuant stats load from {} (alpha {:.2})", path.display(), stats.alpha);
+                Some(stats)
+            }
+            _ => None,
+        };
+        // The linears come first, so the norm that feeds qkv or gate_up finds its 1/s already
+        // computed when it is uploaded.
+        if smooth.is_some() {
+            planned.sort_by_key(|p| if p.scale.is_some() { 0 } else { 1 });
+        }
+        let mut fold: HashMap<String, Vec<f32>> = HashMap::new();
+
         // The scale of the adapter: `(alpha / r) · strength`, from its config and the preset.
         let scale = match adapter {
             Some(dir) => adapter_scale(dir, adapter_strength)?,
             None => AdapterScale::trained(1.0, 1),
         };
 
-        // An int8 matrix writes two entries (the codes and the scales), so the count is not the
-        // number of planned weights.
-        let entries = planned.iter().map(|p| if p.scale.is_some() { 2 } else { 1 }).sum();
+        // An int8 matrix writes two entries (the codes and the scales), and a W8A8 linear that
+        // keeps its 1/s outside the norm writes a third, so the count is not the number of
+        // planned weights.
+        let entries = planned.iter().map(|p| 1 + usize::from(p.scale.is_some()) + usize::from(p.inv_s.is_some())).sum();
         let mut writer = cache_dir.and_then(|dir| match CacheWriter::create(dir, &key, entries) {
             Ok(w) => Some(w),
             Err(e) => {
@@ -520,10 +691,11 @@ impl OmniVoiceWeights {
         let mut host_entries = keep_host.then(Vec::new);
         let mut tensors = HashMap::new();
         let mut int8: HashMap<String, (Tensor, Tensor)> = HashMap::new();
+        let mut inv_map: HashMap<String, Tensor> = HashMap::new();
         for p in planned {
-            let PlannedWeight { name, data, scale: scale_t, f32_keep } = p;
+            let PlannedWeight { name, data, scale: scale_t, inv_s: inv_t, f32_keep } = p;
             // A fused matrix reads its parts in order, each with its own LoRA merge.
-            let values = match fused.remove(&name) {
+            let mut values = match fused.remove(&name) {
                 None => read_merged(&base, adapter_idx.as_ref(), &name, scale)?,
                 Some(parts) => {
                     let mut all = Vec::with_capacity(data.numel());
@@ -537,6 +709,58 @@ impl OmniVoiceWeights {
                 // Symmetric per-row quantization of the merged f32 weights: the LoRA merge is
                 // already in the values, so the codes describe the adapter as trained.
                 let (rows, cols) = (data.shape()[0], data.shape()[1]);
+                // W8A8: SmoothQuant moves the per-input-channel difficulty of the activations
+                // into the weights before the quantize, and keeps the `1/s` where the activation
+                // side can use it.
+                if let Some(stats) = &smooth {
+                    let max_x = stats.max_x_of(&name).ok_or_else(|| {
+                        TtsError::ModelLoad(format!("the SmoothQuant stats have no entry for {name}; run `bench calibrate` again"))
+                    })?;
+                    if max_x.len() != cols {
+                        return Err(TtsError::ModelLoad(format!(
+                            "the SmoothQuant stats of {name} cover {} channels, not {cols}; run `bench calibrate` again",
+                            max_x.len()
+                        )));
+                    }
+                    let max_w = channel_max(&values, rows, cols);
+                    // `JEUVOICE_SMOOTH=0` turns the fold off, which leaves a plain per-channel
+                    // int8 model. A developer uses it to tell a fold bug from a kernel bug;
+                    // `norm` and `act` keep the fold on one side only.
+                    let mode = std::env::var("JEUVOICE_SMOOTH").unwrap_or_default();
+                    let s = match mode.as_str() {
+                        "0" => vec![1.0f32; cols],
+                        "norm" if !folds_into_norm(&name) => vec![1.0f32; cols],
+                        "act" if folds_into_norm(&name) => vec![1.0f32; cols],
+                        _ => smooth_scales(max_x, &max_w, stats.alpha),
+                    };
+                    if std::env::var("JEUVOICE_SMOOTH_DEBUG").is_ok() && name.ends_with("layers.0.self_attn.qkv_proj.weight") {
+                        let mut sorted = s.clone();
+                        sorted.sort_by(|a, b| a.total_cmp(b));
+                        eprintln!("smooth {name}: min {:.3} median {:.3} max {:.3}", sorted[0], sorted[cols / 2], sorted[cols - 1]);
+                    }
+                    for (i, v) in values.iter_mut().enumerate() {
+                        *v *= s[i % cols];
+                    }
+                    if folds_into_norm(&name) {
+                        fold.insert(name.clone(), s.clone());
+                    }
+                    if let Some(inv_t) = inv_t {
+                        let divisor: Vec<f32> = s.clone();
+                        arena.upload(gpu, &inv_t, &divisor)?;
+                        if let Some(w) = writer.as_mut() {
+                            w.entry(&format!("{name}{DIVISOR_SUFFIX}"), DType::F32, &inv_t.shape(), f32_bytes(&divisor))?;
+                        }
+                        if let Some(entries) = host_entries.as_mut() {
+                            entries.push(HostTensor {
+                                name: format!("{name}{DIVISOR_SUFFIX}"),
+                                dtype: DType::F32,
+                                shape: inv_t.shape().to_vec(),
+                                data: HostData::F32(divisor),
+                            });
+                        }
+                        inv_map.insert(name.clone(), inv_t);
+                    }
+                }
                 let (codes, scales) = jeuvoice_gpu::ops::quantize_rows(&values, rows, cols);
                 arena.upload(gpu, &data, &codes)?;
                 arena.upload(gpu, &scale_t, &scales)?;
@@ -560,6 +784,22 @@ impl OmniVoiceWeights {
                 }
                 int8.insert(name, (data, scale_t));
             } else if f32_keep {
+                // W8A8: the norm that feeds qkv or gate_up carries that matrix's 1/s, so the
+                // activation quantize needs no per-channel divide. The output is the same up to
+                // one f32 rounding of the product.
+                if smooth.is_some()
+                    && let Some(owner) = linear_of_norm(&name)
+                    && let Some(s) = fold.get(&owner)
+                {
+                    if std::env::var("JEUVOICE_SMOOTH_DEBUG").is_ok() && name.ends_with("layers.0.input_layernorm.weight") {
+                        eprintln!("fold {name}: gamma[0] {:.4} s[0] {:.4} -> {:.6}", values[0], s[0], values[0] / s[0]);
+                    }
+                    for (i, v) in values.iter_mut().enumerate() {
+                        if i < s.len() {
+                            *v /= s[i];
+                        }
+                    }
+                }
                 arena.upload(gpu, &data, &values)?;
                 if let Some(w) = writer.as_mut() {
                     w.entry(&name, data.dtype(), &data.shape(), f32_bytes(&values))?;
@@ -614,6 +854,7 @@ impl OmniVoiceWeights {
                 format,
                 tensors,
                 int8,
+                inv_s: inv_map,
             },
             host,
         ))
@@ -639,7 +880,7 @@ impl OmniVoiceWeights {
             }
             all.insert(e.name.clone(), t);
         }
-        let (format, int8) = split_int8(&mut all);
+        let (format, int8, inv_s) = split_int8(&mut all);
         tensors.extend(all);
         let inv = jeuvoice_gpu::ops::rope_inv_freq(cfg.rope_theta, cfg.head_dim);
         arena.upload(gpu, &act.inv_freq, &inv)?;
@@ -653,6 +894,7 @@ impl OmniVoiceWeights {
             format,
             tensors,
             int8,
+            inv_s,
         })
     }
 
@@ -755,7 +997,7 @@ impl OmniVoiceWeights {
             }
             all.insert(m.name.clone(), t);
         }
-        let (format, int8) = split_int8(&mut all);
+        let (format, int8, inv_s) = split_int8(&mut all);
         tensors.extend(all);
         let inv = jeuvoice_gpu::ops::rope_inv_freq(cfg.rope_theta, cfg.head_dim);
         arena.upload(gpu, &act.inv_freq, &inv)?;
@@ -771,6 +1013,7 @@ impl OmniVoiceWeights {
                 format,
                 tensors,
                 int8,
+                inv_s,
             },
             host,
         ))
@@ -800,6 +1043,16 @@ impl OmniVoiceWeights {
         self.int8.get(name).map(|(codes, scale)| (codes, scale))
     }
 
+    /// The SmoothQuant divisor of `name`, when the W8A8 path keeps it outside a norm.
+    pub fn inv_s_of(&self, name: &str) -> Option<&Tensor> {
+        self.inv_s.get(name)
+    }
+
+    /// The int8 scratch of one GEMM: the quantized input, its row scale and the i32 product.
+    pub fn w8a8_scratch(&self, rows: usize, k: usize, n: usize) -> (Tensor, Tensor, Tensor) {
+        (self.act.x_i8.prefix_as(&[rows, k]), self.act.x_scale.prefix_as(&[rows]), self.act.acc_i32.prefix_as(&[rows, n]))
+    }
+
     pub fn len(&self) -> usize {
         self.tensors.len()
     }
@@ -816,24 +1069,41 @@ struct PlannedWeight {
     data: Tensor,
     /// The f16 per-row scales of an int8 matrix.
     scale: Option<Tensor>,
+    /// The SmoothQuant divisor of a W8A8 linear that keeps it outside a norm.
+    inv_s: Option<Tensor>,
     f32_keep: bool,
 }
 
-/// Split the uploaded tensors into the plain weights and the int8 pairs.
+/// Split the uploaded tensors into the plain weights, the int8 pairs and the SmoothQuant divisors.
 ///
-/// The cache and the host copy name the codes `name#int8` and the scales `name#scale`, so the
-/// model rebuilds its int8 map from the names alone, whichever path loaded it.
-fn split_int8(all: &mut HashMap<String, Tensor>) -> (WeightFormat, HashMap<String, (Tensor, Tensor)>) {
+/// The cache and the host copy name the codes `name#int8`, the scales `name#scale` and the
+/// divisors `name#s`, so the model rebuilds its maps from the names alone, whichever path
+/// loaded it.
+#[allow(clippy::type_complexity)]
+fn split_int8(all: &mut HashMap<String, Tensor>) -> (WeightFormat, HashMap<String, (Tensor, Tensor)>, HashMap<String, Tensor>) {
     let mut int8 = HashMap::new();
+    let mut inv_s = HashMap::new();
     let keys: Vec<String> = all.keys().cloned().collect();
     for key in keys {
+        if let Some(name) = key.strip_suffix(DIVISOR_SUFFIX) {
+            if let Some(t) = all.remove(&key) {
+                inv_s.insert(name.to_string(), t);
+            }
+            continue;
+        }
         let Some(name) = key.strip_suffix(INT8_SUFFIX) else { continue };
         let Some(codes) = all.remove(&key) else { continue };
         let Some(scale) = all.remove(&format!("{name}{SCALE_SUFFIX}")) else { continue };
         int8.insert(name.to_string(), (codes, scale));
     }
-    let format = if int8.is_empty() { WeightFormat::F16 } else { WeightFormat::Int8 };
-    (format, int8)
+    let format = if !inv_s.is_empty() {
+        WeightFormat::W8A8
+    } else if !int8.is_empty() {
+        WeightFormat::Int8
+    } else {
+        WeightFormat::F16
+    };
+    (format, int8, inv_s)
 }
 
 /// The parts of the fused attention matrix, in row order: q | k | v.

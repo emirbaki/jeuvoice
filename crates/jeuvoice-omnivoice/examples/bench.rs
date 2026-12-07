@@ -38,7 +38,7 @@ const SEEDS: [u64; 3] = [1, 101, 2001];
 const POSITION_TEMPERATURE: f32 = 5.0;
 
 /// The text of `bench golden`. Short, so the check costs one decode.
-const GOLDEN_TEXT: &str = "merhaba dÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¼nya";
+const GOLDEN_TEXT: &str = "merhaba dünya";
 const GOLDEN_SEED: u64 = 42;
 
 fn main() {
@@ -53,6 +53,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     match args.first().map(String::as_str) {
         Some("render") => render_command(&args[1..]),
         Some("inpaint") => inpaint_command(&args[1..]),
+        Some("calibrate") => calibrate_command(&args[1..]),
         Some("golden") => golden_command(&args[1..]),
         _ => Err(usage().into()),
     }
@@ -65,6 +66,7 @@ fn usage() -> String {
     text.push_str(
         "  bench inpaint --take <wav> --tokens <file> --text-file <txt> --words <json> --redo i,j --variant <name> --out <dir> [knobs]\n",
     );
+    text.push_str("  bench calibrate --sentences <jsonl> [--alpha 0.5] [--limit N]  (writes the SmoothQuant stats)\n");
     text.push_str("  bench golden  <out.bin> [--preset <dir>]\n");
     text.push_str("knobs: --num-step N --t-shift X --guidance G --cfg-steps a..b --weights f16|int8 --batch-candidates N\n");
     text.push_str("       --seeds 1,101,2001  --model <dir>  --adapter <dir>  --adapter-scale X\n");
@@ -330,6 +332,8 @@ struct Loaded {
     warm_s: f64,
     /// The bytes of the model weights in the arena.
     weight_bytes: usize,
+    /// The SmoothQuant stats file of this model, next to the weight cache.
+    smooth_path: PathBuf,
 }
 
 fn load(args: &Args, format: WeightFormat) -> Result<Loaded, Box<dyn std::error::Error>> {
@@ -392,7 +396,11 @@ fn load(args: &Args, format: WeightFormat) -> Result<Loaded, Box<dyn std::error:
         format.tag()
     );
     let tr = TrLength { on: true, rate: Some(args.number("--tr-rate")?.unwrap_or_else(|| preset.tr_rate(&models))) };
-    Ok(Loaded { voice, prompt, tr, preset, cold_s, warm_s, weight_bytes })
+    // The W8A8 load reads these stats and the calibration writes them, so both name the file the
+    // same way: next to the weight cache, keyed by the model, the adapter and the strength.
+    let cache_dir = models.parent().map(|p| p.join("weights-cache")).unwrap_or_else(|| PathBuf::from("."));
+    let smooth_path = jeuvoice_omnivoice::weights::SmoothStats::path(&cache_dir, &model_dir, adapter.as_deref(), scale)?;
+    Ok(Loaded { voice, prompt, tr, preset, cold_s, warm_s, weight_bytes, smooth_path })
 }
 
 /// The clone prompt of a reference clip, with the app's front end.
@@ -731,6 +739,76 @@ fn item_row(
         "wav": wav.display().to_string(),
         "tokens": tokens_path.display().to_string(),
     })
+}
+
+/// The SmoothQuant calibration: run the f16 model over the sentence set and keep the per-channel
+/// maximum of every block linear's input.
+///
+/// The stats go next to the weight cache, keyed by the model, the adapter and the strength, so a
+/// later `--weights w8a8` run reads the same file. `--limit` keeps the run short; 30 sentences are
+/// enough for the maxima.
+fn calibrate_command(argv: &[String]) -> Result<(), Box<dyn std::error::Error>> {
+    let args = Args::new(argv);
+    let sentences_path = PathBuf::from(args.get("--sentences").ok_or("calibrate needs --sentences <jsonl>")?);
+    let alpha: f32 = args.number("--alpha")?.unwrap_or(0.5);
+    let mut sentences = read_sentences(&sentences_path)?;
+    if let Some(ids) = args.str("--ids") {
+        let keep: Vec<String> = ids.split(',').map(|s| s.trim().to_string()).collect();
+        sentences.retain(|s| keep.contains(&s.id));
+    }
+    if let Some(limit) = args.number::<usize>("--limit")? {
+        sentences.truncate(limit);
+    }
+    let loaded = load(&args, WeightFormat::F16)?;
+    let knobs = knobs_of(&args, &loaded.preset, WeightFormat::F16)?;
+    let mut max_x: std::collections::BTreeMap<String, Vec<f32>> = std::collections::BTreeMap::new();
+    let mut failure: Option<String> = None;
+    let started = Instant::now();
+    for sentence in &sentences {
+        let parts = plan_parts_pron(&sentence.text, &terms_of(sentence, "en"), &terms_of(sentence, "quote"), &[], &[]);
+        let part = parts.first().ok_or_else(|| format!("item {} gives no part", sentence.id))?;
+        let req = PartRequest {
+            text: &part.text,
+            language: Some(part.language.as_str()),
+            instruct: None,
+            prompt: loaded.prompt.as_ref(),
+            params: knobs.params(1),
+            speed: 1.0,
+            tr: loaded.tr,
+        };
+        loaded.voice.forward_taps(&req, &mut |name, _arena, t| {
+            if failure.is_some() || !name.starts_with("llm.layers.") {
+                return;
+            }
+            let (rows, cols) = (t.shape()[0], t.shape()[1]);
+            match loaded.voice.read_f16(t) {
+                Ok(values) => {
+                    let entry = max_x.entry(name.to_string()).or_insert_with(|| vec![0.0f32; cols]);
+                    if entry.len() != cols {
+                        failure = Some(format!("{name} changed its width to {cols}"));
+                        return;
+                    }
+                    for r in 0..rows {
+                        for (j, &v) in values[r * cols..(r + 1) * cols].iter().enumerate() {
+                            let v = v.to_f32().abs();
+                            if v > entry[j] {
+                                entry[j] = v;
+                            }
+                        }
+                    }
+                }
+                Err(e) => failure = Some(format!("{name}: {e}")),
+            }
+        })?;
+        if let Some(why) = &failure {
+            return Err(format!("the calibration read failed: {why}").into());
+        }
+        eprintln!("{}: {} channels so far, {:.0} s", sentence.id, max_x.len(), started.elapsed().as_secs_f64());
+    }
+    let stats = jeuvoice_omnivoice::weights::SmoothStats { alpha, max_x: max_x.into_iter().collect() };
+    stats.write(&loaded.smooth_path)?;
+    println!("{} entries for alpha {alpha}, written to {}", stats.max_x.len(), loaded.smooth_path.display());
+    Ok(())
 }
 
 fn golden_command(argv: &[String]) -> Result<(), Box<dyn std::error::Error>> {
