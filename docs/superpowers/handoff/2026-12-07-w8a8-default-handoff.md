@@ -155,3 +155,70 @@ JSON, the text).
   effect until then.
 * The 9% longer "davullar" in W8A8 is the V1 trade the ear accepted; it is recorded, not fixed.
 * The other losing pairs of the first blind set still have no metric that sees them.
+
+## 10. A fresh install (2026-12-08)
+
+The 8-bit engine used to need a calibration file that only a developer's machine had. It now
+works on a fresh install.
+
+### The key by content
+
+`weights::smooth_key` keys the calibration by the model content, not by the path or an mtime:
+
+* the base model revision: an HF snapshot folder is named by its commit;
+* the adapter revision: its `.jeuvoice-revision` marker;
+* the strength and `CALIBRATION_VERSION`, the version of the sentence list and the text path.
+
+A folder with neither revision falls back to a hash of the weight file, so the same bytes in
+another folder give the same key. A moved data folder keeps its calibration; a new model, adapter,
+strength or sentence list makes a new one. Tests:
+`the_smooth_key_ignores_the_path_and_the_mtime` and
+`a_folder_without_a_revision_hashes_its_weight_file`.
+
+### The calibration on the machine
+
+`Voice::ensure_smooth_stats` looks for `smooth-<content key>.json` and, when it is missing, runs the
+calibration once: the f16 model loads, the 30 pref sentences run through the app text path with taps
+on the four block linears, the per-channel maximum is written, and the f16 weights are dropped
+before the 8-bit ones load. The sentence list is `CALIBRATION_SENTENCES` in `service.rs`, the same
+30 sentences the bench calibration used.
+
+Measured on this card (RTX 3050 Ti, 4 GB):
+
+| step | time |
+|---|---|
+| the calibration passes, f16 cache present | **9.5 s** (112 channels) |
+| the 8-bit load after it (cache present) | 1.6 s |
+| the whole first start, no f16 and no W8A8 cache | about 65 s, of which the two cache builds are most |
+
+So the calibration is under the task's 60 s line, and **no shipped file is needed**: item 2 is the
+answer. If the calibration ever grows past that, the same content key lets the adapter download
+carry the file and the app use it unchanged.
+
+The app shows it: the load job of the local engine and the render's prepare both print
+"Preparing the faster engine…" / "Hızlı motor hazırlanıyor…" when the next load will calibrate. A
+failed calibration still falls back to f16 with one log line.
+
+### The fresh-install test
+
+Deleted the calibration files and the adapter's 8-bit cache (the f16 cache kept), started the probe
+with `--weights w8a8`: it calibrated in 9.5 s, wrote `smooth-2eccbf3f6ddc0d5b.json`, loaded the
+8-bit weights (749 MB) and rendered. The whole-model test then calibrated the base model too
+(`smooth-f5c0a0f1339b1ff1.json`) and gave the same result as before: **top-1 228/232 = 98.3%**,
+max difference 2.68, mean 0.156 on a peak of 135.5 (the alpha is 0.75 and the fresh stats were
+made without a prompt, which moves the size of the error and not the picked token).
+
+### Files
+
+| file | change |
+|---|---|
+| `crates/jeuvoice-omnivoice/src/weights.rs` | `smooth_key`, `model_revision`, `hash_file`, `SmoothStats::path`, the two key tests |
+| `crates/jeuvoice-omnivoice/src/service.rs` | `CALIBRATION_SENTENCES`, `Voice::ensure_smooth_stats`, `Voice::calibrate`, the W8A8 load prepares the stats |
+| `crates/jeuvoice-omnivoice/tests/w8a8_gpu.rs` | ensures the stats first, so it covers the fresh path |
+| `crates/jeuvoice-omnivoice/examples/engine_probe.rs` | a small stderr logger, so the calibration time shows |
+| `crates/jeuvoice-app/src/services/local_engine.rs` | `will_calibrate`, the "Preparing the faster engine…" load message |
+| `crates/jeuvoice-app/src/voice/pipeline.rs` | the same line in the render's prepare progress |
+
+`scripts\check-all.cmd` passes and the release exe is rebuilt:
+`C:\Users\emir-\orca\workspaces\jeuvoice\bench\target\release\jeuvoice-app.exe`
+(43.9 MB, 2026-12-08 00:15, `quantize_rows_i8`, `gemm_i8_i32` and `sm_75` inside).
