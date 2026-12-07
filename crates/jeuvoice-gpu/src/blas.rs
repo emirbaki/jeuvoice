@@ -51,6 +51,9 @@ const CUBLAS_OP_T: i32 = 1;
 const CUDA_R_16F: i32 = 2;
 const CUDA_R_32F: i32 = 0;
 const CUBLAS_COMPUTE_32F: i32 = 68;
+const CUDA_R_8I: i32 = 3;
+const CUDA_R_32I: i32 = 10;
+const CUBLAS_COMPUTE_32I: i32 = 72;
 const CUBLAS_GEMM_DEFAULT: i32 = -1;
 
 #[cfg(windows)]
@@ -161,6 +164,58 @@ impl Blas {
                 CUDA_R_16F,
                 dim(n),
                 CUBLAS_COMPUTE_32F,
+                CUBLAS_GEMM_DEFAULT,
+            )
+        })
+    }
+
+    /// As `gemm_f16`, but int8 in and int32 out: the weight-only-then-activation int8 product of
+    /// the W8A8 path. The scales and the bias stay out of it: the caller applies them in an
+    /// epilogue kernel, where the row and column scales of the two int8 matrices meet.
+    ///
+    /// cuBLAS runs the int8 tensor cores (`IMMA`) here. `alpha` and `beta` are int32 on this
+    /// compute type, and `beta` 0 is the only useful value: the accumulation starts at zero and
+    /// the epilogue adds the rest.
+    #[allow(clippy::too_many_arguments)]
+    pub fn gemm_i8_i32(
+        &self,
+        gpu: &Gpu,
+        a: &DevSlice<'_, i8>,
+        op_a: Op,
+        b: &DevSlice<'_, i8>,
+        op_b: Op,
+        c: &DevSlice<'_, i32>,
+        m: usize,
+        n: usize,
+        k: usize,
+    ) -> Result<(), GpuError> {
+        let size = |r: usize, c: usize| r.checked_mul(c).unwrap_or_else(|| panic!("gemm_i8_i32: sizes overflow"));
+        assert!(a.len() >= size(m, k) && b.len() >= size(k, n) && c.len() >= size(m, n), "gemm_i8_i32: a buffer is too small");
+        let (lda, ldb) = (stored_cols(op_a, m, k), stored_cols(op_b, k, n));
+        let (alpha, beta) = (1i32, 0i32);
+        self.bind(gpu)?;
+        // SAFETY: the sizes are checked above, all three pointers are device memory of the
+        // current context, and alpha/beta are int32 as CUBLAS_COMPUTE_32I needs.
+        status("cublasGemmEx", unsafe {
+            (self.gemm_ex)(
+                self.handle,
+                cublas_op(op_b),
+                cublas_op(op_a),
+                dim(n),
+                dim(m),
+                dim(k),
+                (&alpha as *const i32).cast(),
+                b.cu_deviceptr() as *const c_void,
+                CUDA_R_8I,
+                dim(ldb),
+                a.cu_deviceptr() as *const c_void,
+                CUDA_R_8I,
+                dim(lda),
+                (&beta as *const i32).cast(),
+                c.cu_deviceptr() as *mut c_void,
+                CUDA_R_32I,
+                dim(n),
+                CUBLAS_COMPUTE_32I,
                 CUBLAS_GEMM_DEFAULT,
             )
         })

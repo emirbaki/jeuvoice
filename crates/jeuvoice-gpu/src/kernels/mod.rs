@@ -357,6 +357,127 @@ pub mod device {
         }
     }
 
+    // ---- The W8A8 path: per-row int8 activations and the dequantize epilogue ----
+
+    /// Per-row symmetric int8 quantization of an f16 activation matrix.
+    ///
+    /// `x` is `F16 [rows, d]`. `divisor` may be null, else `F32 [d]`: every value is divided by
+    /// `divisor[c]` first, which is the SmoothQuant `s` of the linear. The row's scale is
+    /// `max/127`, stored as f16, and the codes are rounded against that stored scale, so
+    /// `q * scale` is the value the int8 GEMM reads.
+    ///
+    /// # Safety
+    /// `x` is valid for `rows * d`, `y` for `rows * d` i8, `a_scale` for `rows`; `divisor`, when
+    /// not null, is valid for `d`. `y` and `x` do not overlap.
+    #[kernel]
+    pub unsafe fn quantize_rows_i8(x: *const f16, divisor: *const f32, y: *mut i8, a_scale: *mut f16, rows: u32, d: u32) {
+        let (rows, d) = (rows as usize, d as usize);
+        let r = thread::blockIdx_x() as usize;
+        if r >= rows || d == 0 {
+            return;
+        }
+        let base = r * d;
+        let tid = thread::threadIdx_x() as usize;
+        let mut max = 0.0f32;
+        let mut c = tid;
+        while c < d {
+            let v = unsafe { *x.add(base + c) } as f32;
+            let v = if divisor.is_null() { v } else { v / unsafe { *divisor.add(c) } };
+            if v.abs() > max {
+                max = v.abs();
+            }
+            c += ROW_BLOCK as usize;
+        }
+        let max = block_max(max);
+        let scale = (if max > 0.0 { max / 127.0 } else { 1.0 }) as f16;
+        if tid == 0 {
+            // SAFETY: one writer for the row's scale.
+            unsafe { *a_scale.add(r) = scale };
+        }
+        let inverse = if max > 0.0 { 127.0 / max } else { 0.0 };
+        let mut c = tid;
+        while c < d {
+            let v = unsafe { *x.add(base + c) } as f32;
+            let v = if divisor.is_null() { v } else { v / unsafe { *divisor.add(c) } };
+            let q = (v * inverse).round().clamp(-127.0, 127.0) as i32;
+            // SAFETY: c < d, inside the row.
+            unsafe { *y.add(base + c) = q as i8 };
+            c += ROW_BLOCK as usize;
+        }
+    }
+
+    /// The epilogue of the W8A8 GEMM: `y = alpha * (acc * a_scale[r] * w_scale[c]) + beta * y`.
+    ///
+    /// The int8 tensor cores give an i32 product; the two scales of the int8 operands meet here,
+    /// once per output, so neither quantizer has to know the other. The product stays f32 until
+    /// the single rounding into the output.
+    ///
+    /// # Safety
+    /// `acc` is valid for `rows * n` i32, `a_scale` for `rows`, `w_scale` for `n`, `y` for
+    /// `rows * n` f16, and `y` overlaps neither scale.
+    #[kernel]
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn dequant_i32_f16(
+        acc: *const i32,
+        a_scale: *const f16,
+        w_scale: *const f16,
+        y: *mut f16,
+        rows: u32,
+        n: u32,
+        alpha: f32,
+        beta: f32,
+    ) {
+        let i = thread::index_1d().get();
+        let (rows, n) = (rows as usize, n as usize);
+        if i >= rows * n || n == 0 {
+            return;
+        }
+        let (r, c) = (i / n, i % n);
+        // SAFETY: r < rows and c < n, so both scales and the accumulator are inside their buffers.
+        let v = unsafe { *acc.add(i) } as f32 * unsafe { *a_scale.add(r) } as f32 * unsafe { *w_scale.add(c) } as f32 * alpha;
+        let mut old = 0.0f32;
+        if beta != 0.0 {
+            // SAFETY: i < rows * n.
+            old = unsafe { *y.add(i) } as f32;
+        }
+        // SAFETY: i < rows * n.
+        unsafe { *y.add(i) = (v + beta * old) as f16 };
+    }
+
+    /// [`dequant_i32_f16`] into an f32 output, for a projection accumulated into the residual
+    /// stream.
+    ///
+    /// # Safety
+    /// As `dequant_i32_f16`, with `y` valid for `rows * n` f32.
+    #[kernel]
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn dequant_i32_f32(
+        acc: *const i32,
+        a_scale: *const f16,
+        w_scale: *const f16,
+        y: *mut f32,
+        rows: u32,
+        n: u32,
+        alpha: f32,
+        beta: f32,
+    ) {
+        let i = thread::index_1d().get();
+        let (rows, n) = (rows as usize, n as usize);
+        if i >= rows * n || n == 0 {
+            return;
+        }
+        let (r, c) = (i / n, i % n);
+        // SAFETY: as in `dequant_i32_f16`.
+        let v = unsafe { *acc.add(i) } as f32 * unsafe { *a_scale.add(r) } as f32 * unsafe { *w_scale.add(c) } as f32 * alpha;
+        let mut old = 0.0f32;
+        if beta != 0.0 {
+            // SAFETY: i < rows * n.
+            old = unsafe { *y.add(i) };
+        }
+        // SAFETY: i < rows * n.
+        unsafe { *y.add(i) = v + beta * old };
+    }
+
     // ---- Element-wise kernels (lesson 1: docs/cuda-lessons/01-eleman-eleman.md) ----
 
     /// Exact GELU: `0.5 v (1 + erf(v / sqrt 2))`, as `torch.nn.GELU()` in Whisper.
