@@ -26,23 +26,30 @@ const MAX_DIMS: usize = 8;
 pub(crate) enum CacheDtype {
     F16,
     F32,
+    I8,
 }
 
 impl CacheDtype {
-    fn bytes(self) -> u64 {
+    pub(crate) fn bytes(self) -> u64 {
         match self {
             Self::F16 => 2,
+            Self::I8 => 1,
             Self::F32 => 4,
         }
     }
 
     fn from_byte(b: u8) -> Self {
-        if b == 1 { Self::F16 } else { Self::F32 }
+        match b {
+            1 => Self::F16,
+            2 => Self::I8,
+            _ => Self::F32,
+        }
     }
 
     fn to_byte(self) -> u8 {
         match self {
             Self::F16 => 1,
+            Self::I8 => 2,
             Self::F32 => 0,
         }
     }

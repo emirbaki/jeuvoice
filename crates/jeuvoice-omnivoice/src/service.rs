@@ -138,10 +138,37 @@ impl Voice {
         cache_dir: Option<&Path>,
         keep_host: bool,
     ) -> Result<(Voice, Option<crate::weights::HostWeights>)> {
+        Self::load_cached_with(model_dir, adapter, adapter_scale, cache_dir, keep_host, crate::weights::WeightFormat::F16)
+    }
+
+    /// [`Self::load_cached`] in one weight format: the f16 engine or the 8-bit one.
+    ///
+    /// The W8A8 format reads the SmoothQuant calibration of the model from the cache folder. It
+    /// needs the int8 GEMM of the GPU crate; a build without it returns the error of the first
+    /// missing kernel, and the caller decides whether to fall back to f16.
+    pub fn load_cached_with(
+        model_dir: &Path,
+        adapter: Option<&Path>,
+        adapter_scale: f32,
+        cache_dir: Option<&Path>,
+        keep_host: bool,
+        format: crate::weights::WeightFormat,
+    ) -> Result<(Voice, Option<crate::weights::HostWeights>)> {
         let gpu = Gpu::open(0)?;
         let blas = Blas::load(&gpu)?;
         let cfg = OmniVoiceConfig::from_file(&model_dir.join("config.json"))?;
-        let (weights, host) = OmniVoiceWeights::load_cached(&gpu, model_dir, adapter, adapter_scale, &cfg, cache_dir, keep_host)?;
+        let (weights, host) = OmniVoiceWeights::load_cached_with(
+            &gpu,
+            model_dir,
+            adapter,
+            adapter_scale,
+            &cfg,
+            cache_dir,
+            keep_host,
+            format,
+            &Default::default(),
+            None,
+        )?;
         let bpe = Bpe::load(&model_dir.join("tokenizer.json"))?;
         let audio = AudioWeights::load(&gpu, model_dir)?;
         Ok((Voice { gpu, blas, cfg, bpe, weights, audio }, host))
@@ -402,6 +429,107 @@ impl Voice {
         }
         let joined = crate::chunk::cross_fade(&waves, RATE);
         Ok(post_process(&joined, req.prompt.map(|p| p.rms)))
+    }
+
+    /// One forward pass of the text and the prompt with `taps` on every GEMM input.
+    ///
+    /// The SmoothQuant calibration reads the inputs of the four block linears before the quantize:
+    /// the bench downloads them and keeps the per-channel maximum. Nothing is sampled or decoded,
+    /// so the pass is the same work a render does for one step.
+    pub fn forward_taps(&self, req: &PartRequest, taps: &mut dyn FnMut(&str, &jeuvoice_gpu::Arena, &jeuvoice_gpu::Tensor)) -> Result<()> {
+        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
+            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
+            None => (None, &[][..], 0),
+        };
+        let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
+        let frames = estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr);
+        let layout = build_layout(
+            &self.bpe,
+            self.cfg.num_audio_codebook,
+            self.cfg.audio_mask_id as i32,
+            req.text,
+            ref_text,
+            req.language,
+            req.instruct,
+            prompt_ids,
+            prompt_len,
+            frames,
+        )?;
+        crate::forward::forward(
+            &self.weights,
+            &self.cfg,
+            &self.gpu,
+            &self.blas,
+            &layout.ids,
+            &layout.audio_mask,
+            1,
+            layout.len,
+            None,
+            None,
+            0,
+            taps,
+        )
+    }
+
+    /// One forward pass and the logits of every position and codebook of the pass.
+    pub fn forward_logits(&self, req: &PartRequest) -> Result<(usize, Vec<f32>)> {
+        let (ref_text, prompt_ids, prompt_len) = match req.prompt {
+            Some(p) => (Some(p.text.as_str()), p.ids.as_slice(), p.frames()),
+            None => (None, &[][..], 0),
+        };
+        let ref_frames = if prompt_len > 0 { Some(prompt_len) } else { None };
+        let frames = estimate_frames_for(req.text, req.language, ref_text, ref_frames, req.speed, req.tr);
+        let layout = build_layout(
+            &self.bpe,
+            self.cfg.num_audio_codebook,
+            self.cfg.audio_mask_id as i32,
+            req.text,
+            ref_text,
+            req.language,
+            req.instruct,
+            prompt_ids,
+            prompt_len,
+            frames,
+        )?;
+        crate::forward::forward(
+            &self.weights,
+            &self.cfg,
+            &self.gpu,
+            &self.blas,
+            &layout.ids,
+            &layout.audio_mask,
+            1,
+            layout.len,
+            None,
+            None,
+            0,
+            &mut |_, _, _| {},
+        )?;
+        let rows = self.weights.act.logits.rows(0, layout.len);
+        self.gpu.stream().synchronize().map_err(|e| TtsError::Render(e.to_string()))?;
+        let logits = self.weights.arena.download::<f32>(&self.gpu, &rows)?;
+        Ok((layout.len, logits))
+    }
+
+    /// The bytes of the model weights in the arena: f16 everywhere, or int8 codes for the four
+    /// linear matrices of each block.
+    pub fn weight_bytes(&self) -> usize {
+        self.weights.weight_bytes
+    }
+
+    /// The bytes of the activations that the arena holds for one pass.
+    pub fn activation_bytes(&self) -> usize {
+        self.weights.activation_bytes
+    }
+
+    /// How the block matrices are stored.
+    pub fn weight_format(&self) -> crate::weights::WeightFormat {
+        self.weights.format
+    }
+
+    /// The f16 values of one arena tensor, for the SmoothQuant calibration.
+    pub fn read_f16(&self, t: &jeuvoice_gpu::Tensor) -> Result<Vec<half::f16>> {
+        Ok(self.weights.arena.download::<half::f16>(&self.gpu, t)?)
     }
 
     /// The frames a part is expected to need, for a progress bar before the render starts.

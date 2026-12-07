@@ -159,7 +159,9 @@ fn forward_inner(
         // 2. input_layernorm, then the fused attention projection: q | k | v in one matrix.
         rmsnorm_to_f16(gpu, ar, &a.x.rows(0, n), w.get(&format!("{p}.input_layernorm.weight"))?, &a.h.rows(0, n), eps)?;
         let qkv_w = q_w + 2 * kv_w;
-        gemm(gpu, blas, ar, &a.h.rows(0, n), w.get(&format!("{p}.self_attn.qkv_proj.weight"))?, &a.qkv.rows(0, n), qkv_w)?;
+        // The calibration reads the GEMM input of the block linear, before any quantize.
+        taps(&format!("{p}.self_attn.qkv_proj.weight"), ar, &a.h.rows(0, n));
+        gemm(w, gpu, blas, &a.h.rows(0, n), &format!("{p}.self_attn.qkv_proj.weight"), &a.qkv.rows(0, n), qkv_w)?;
 
         // 3. The head layout of each block, q/k-norm per head, and RoPE.
         to_heads_at(gpu, ar, &a.qkv.rows(0, n), 0, &q_all, rows, t, hq, hd)?;
@@ -192,13 +194,16 @@ fn forward_inner(
             if padded { Some(&valid_t) } else { None },
         )?;
         from_heads(gpu, ar, &att_all, &a.att_row.rows(0, n), rows, t, hq, hd)?;
-        accumulate(gpu, blas, ar, &a.att_row.rows(0, n), w.get(&format!("{p}.self_attn.o_proj.weight"))?, &a.x.rows(0, n), d)?;
+        taps(&format!("{p}.self_attn.o_proj.weight"), ar, &a.att_row.rows(0, n));
+        accumulate(w, gpu, blas, &a.att_row.rows(0, n), &format!("{p}.self_attn.o_proj.weight"), &a.x.rows(0, n), d)?;
 
         // 5. post_attention_layernorm and the SwiGLU MLP, with gate and up in one matrix.
         rmsnorm_to_f16(gpu, ar, &a.x.rows(0, n), w.get(&format!("{p}.post_attention_layernorm.weight"))?, &a.h.rows(0, n), eps)?;
-        gemm(gpu, blas, ar, &a.h.rows(0, n), w.get(&format!("{p}.mlp.gate_up_proj.weight"))?, &a.gate_up.rows(0, n), 2 * mlp)?;
+        taps(&format!("{p}.mlp.gate_up_proj.weight"), ar, &a.h.rows(0, n));
+        gemm(w, gpu, blas, &a.h.rows(0, n), &format!("{p}.mlp.gate_up_proj.weight"), &a.gate_up.rows(0, n), 2 * mlp)?;
         swiglu_strided(gpu, ar, &a.gate_up.rows(0, n), 0, mlp, &a.gate.rows(0, n))?;
-        accumulate(gpu, blas, ar, &a.gate.rows(0, n), w.get(&format!("{p}.mlp.down_proj.weight"))?, &a.x.rows(0, n), d)?;
+        taps(&format!("{p}.mlp.down_proj.weight"), ar, &a.gate.rows(0, n));
+        accumulate(w, gpu, blas, &a.gate.rows(0, n), &format!("{p}.mlp.down_proj.weight"), &a.x.rows(0, n), d)?;
 
         taps(&format!("hidden_{layer:02}"), ar, &a.x.rows(0, n));
     }
@@ -229,20 +234,65 @@ fn forward_inner(
 }
 
 /// `y [rows, n_in] = x [rows, n_in] · Wᵀ` with `W` stored `[n_out, n_in]`, as a Linear layer.
-fn gemm(gpu: &Gpu, blas: &Blas, ar: &Arena, x: &Tensor, w: &Tensor, y: &Tensor, n_out: usize) -> Result<()> {
-    let rows = x.shape()[0];
-    let n_in = x.shape()[1];
-    blas.gemm_f16(gpu, &ar.slice(x), Op::N, &ar.slice(w), Op::T, &ar.slice(y), rows, n_out, n_in, 1.0, 0.0)?;
-    Ok(())
+///
+/// The weights come from the model in f16, or as int8 codes whose per-channel scale carries
+/// SmoothQuant (W8A8, with the activations quantized here). Both paths compute the same product;
+/// the int8 one reads a quarter of the weight bytes from the card and runs the int8 tensor cores.
+fn gemm(w: &crate::weights::OmniVoiceWeights, gpu: &Gpu, blas: &Blas, x: &Tensor, name: &str, y: &Tensor, n_out: usize) -> Result<()> {
+    let ar = &w.arena;
+    let (rows, n_in) = (x.shape()[0], x.shape()[1]);
+    match w.get_int8(name) {
+        Some((codes, scale)) => {
+            let (xi8, xsc, acc) = w.w8a8_scratch(rows, n_in, n_out);
+            let inv = w.inv_s_of(name);
+            jeuvoice_gpu::ops::gemm_w8a8(gpu, blas, ar, x, inv, codes, &xi8, &xsc, &acc, scale, y, 1.0, 0.0)?;
+            Ok(())
+        }
+        None => {
+            blas.gemm_f16(gpu, &ar.slice(x), Op::N, &ar.slice(w.get(name)?), Op::T, &ar.slice(y), rows, n_out, n_in, 1.0, 0.0)?;
+            Ok(())
+        }
+    }
 }
 
 /// `x [rows, n_in] += x [rows, n_in] · Wᵀ` in f32: a projection accumulated into the residual
-/// stream, with `W` stored `[n_out, n_in]` (`n_out == n_in` here).
-fn accumulate(gpu: &Gpu, blas: &Blas, ar: &Arena, x: &Tensor, w: &Tensor, residual: &Tensor, n_out: usize) -> Result<()> {
-    let rows = x.shape()[0];
-    let n_in = x.shape()[1];
-    blas.gemm_f16_f32out(gpu, &ar.slice(x), Op::N, &ar.slice(w), Op::T, &ar.slice(residual), rows, n_out, n_in, 1.0, 1.0)?;
-    Ok(())
+/// stream, with `W` stored `[n_out, n_in]` (`n_out == n_in` here). The int8 form runs the same
+/// kernel as [`gemm`] with `beta = 1` into the f32 residual.
+fn accumulate(
+    w: &crate::weights::OmniVoiceWeights,
+    gpu: &Gpu,
+    blas: &Blas,
+    x: &Tensor,
+    name: &str,
+    residual: &Tensor,
+    n_out: usize,
+) -> Result<()> {
+    let ar = &w.arena;
+    let (rows, n_in) = (x.shape()[0], x.shape()[1]);
+    match w.get_int8(name) {
+        Some((codes, scale)) => {
+            let (xi8, xsc, acc) = w.w8a8_scratch(rows, n_in, n_out);
+            let inv = w.inv_s_of(name);
+            jeuvoice_gpu::ops::gemm_w8a8(gpu, blas, ar, x, inv, codes, &xi8, &xsc, &acc, scale, residual, 1.0, 1.0)?;
+            Ok(())
+        }
+        None => {
+            blas.gemm_f16_f32out(
+                gpu,
+                &ar.slice(x),
+                Op::N,
+                &ar.slice(w.get(name)?),
+                Op::T,
+                &ar.slice(residual),
+                rows,
+                n_out,
+                n_in,
+                1.0,
+                1.0,
+            )?;
+            Ok(())
+        }
+    }
 }
 
 /// The wide copy of the embedding into the f32 residual stream.
