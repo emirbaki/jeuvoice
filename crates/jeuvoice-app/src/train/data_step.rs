@@ -107,14 +107,16 @@ fn hf_form(s: &TrainData) -> El {
 
 fn sources_list(s: &TrainData) -> El {
     let mut list = col().w_full().gap(space::S1);
-    for (i, source) in s.sources().iter().enumerate() {
-        list = list.child(source_row(s, i, source));
+    for source in s.sources() {
+        list = list.child(source_row(s, source));
     }
     list
 }
 
-fn source_row(s: &TrainData, i: usize, source: &Source) -> El {
+fn source_row(s: &TrainData, source: &Source) -> El {
     let t = crate::style::theme();
+    let name = source.name.clone();
+    let row_key = format!("train-source-{name}");
     let clips = s.clips_of(&source.name);
     let kept: Vec<_> = clips.iter().filter(|c| c.clip.excluded.is_none()).collect();
     let min: f32 = kept.iter().map(|c| c.clip.duration_s).sum::<f32>() / 60.0;
@@ -137,22 +139,23 @@ fn source_row(s: &TrainData, i: usize, source: &Source) -> El {
         }
     };
     let mut card = row()
+        .key(row_key)
         .w_full()
         .gap(space::S2)
         .padding(space::S2)
         .radius(10.0)
         .fill(t.card)
         .child(col().gap(space::S1).grow(1.0).min_w(0.0).child(text(source.name.as_str()).font(type_::BODY).color(t.text)).child(
-            text(crate::core_text::message(&status)).key(format!("train-status-{i}")).font(type_::LABEL).color(t.text_secondary).wrap(),
+            text(crate::core_text::message(&status)).key(format!("train-status-{name}")).font(type_::LABEL).color(t.text_secondary).wrap(),
         ))
-        .child(button(&format!("train-wminus-{i}"), "−", source.weight > 1, {
+        .child(button(&format!("train-wminus-{name}"), "−", source.weight > 1, {
             let name = source.name.clone();
             move |s: &mut App, _| {
                 let w = s.train.sources().iter().find(|x| x.name == name).map(|x| x.weight).unwrap_or(1);
                 s.train.set_weight(&name, w - 1);
             }
         }))
-        .child(button(&format!("train-wplus-{i}"), "+", source.weight < 5, {
+        .child(button(&format!("train-wplus-{name}"), "+", source.weight < 5, {
             let name = source.name.clone();
             move |s: &mut App, _| {
                 let w = s.train.sources().iter().find(|x| x.name == name).map(|x| x.weight).unwrap_or(1);
@@ -161,18 +164,18 @@ fn source_row(s: &TrainData, i: usize, source: &Source) -> El {
         }));
     if unpointed {
         let name = source.name.clone();
-        card = card.child(button(&format!("train-pick-{i}"), tr!("Pick folder", "Klasör seç"), true, move |s: &mut App, tx| {
+        card = card.child(button(&format!("train-pick-{name}"), tr!("Pick folder", "Klasör seç"), true, move |s: &mut App, tx| {
             s.train.pick_local_folder(&name, tx)
         }));
     }
-    card = card.child(button(&format!("train-review-{i}"), tr!("Review", "İncele"), !clips.is_empty(), {
+    card = card.child(button(&format!("train-review-{name}"), tr!("Review", "İncele"), !clips.is_empty(), {
         let name = source.name.clone();
         move |s: &mut App, _| {
             s.train.review = Some(name.clone());
             s.train.editing = None;
         }
     }));
-    card.child(button(&format!("train-remove-{i}"), tr!("Remove", "Kaldır"), true, {
+    card.child(button(&format!("train-remove-{name}"), tr!("Remove", "Kaldır"), true, {
         let name = source.name.clone();
         move |s: &mut App, _| s.train.remove_source(&name)
     }))

@@ -269,6 +269,7 @@ fn word_row<S: 'static>(
             break;
         }
         let has = |m: Mark| marks.iter().any(|&(j, k)| j == i && k == m);
+        // The words of one transcript keep their order, so the index is a stable key.
         let key = format!("word-{i}");
         let target = (((w.start - v.start) / v.span) as f32 * width).max(0.0);
         let x = target.max(free_x);

@@ -16,6 +16,7 @@ use crate::marks::counts_text;
 use crate::services::speech::EnsureModel;
 use crate::settings::MemStore;
 use crate::state::{App, Deps};
+use crate::transcribe_tab::file_key;
 use crate::view::view;
 use crate::waveform::Mark;
 
@@ -168,10 +169,10 @@ fn dropping_files_transcribes_them() {
     rig.drop(vec![a.clone(), b.clone()]);
     rig.until("both files are done", |s| done(s, 0).is_some() && done(s, 1).is_some());
     let items = &rig.rt.state.transcribe.queue.items;
-    assert_eq!(items[0], (a, ItemState::Done(joel_ellie())));
+    assert_eq!(items[0], (a.clone(), ItemState::Done(joel_ellie())));
     assert_eq!(items[1], (b, ItemState::Done(joel_ellie())));
     assert!(rig.wakes.load(Ordering::SeqCst) > 0, "the worker wakes the window");
-    assert_eq!(rig.text("status-0"), "Done");
+    assert_eq!(rig.text(&format!("{}/status", file_key(&a))), "Done");
     // The transcripts are cached in the injected folder.
     assert!(rig.dir().join("cache").join("a.wav.json").exists());
 }
@@ -182,11 +183,11 @@ fn a_failed_file_does_not_stop_the_batch() {
     let bad = rig.dir().join("bad.wav");
     std::fs::write(&bad, b"this is not sound").unwrap();
     let good = wav(rig.dir(), "good.wav");
-    rig.drop(vec![bad, good]);
+    rig.drop(vec![bad.clone(), good]);
     rig.until("the good file is done", |s| done(s, 1).is_some());
     let ItemState::Failed(e) = &rig.rt.state.transcribe.queue.items[0].1 else { panic!("the bad file fails") };
     assert!(e.contains("bad.wav"), "the error names the file: {e}");
-    assert_eq!(rig.text("status-0"), *e, "the row shows the error as is");
+    assert_eq!(rig.text(&format!("{}/status", file_key(&bad))), *e, "the row shows the error as is");
 }
 
 /// Counts calls, so a test can tell whether Whisper ran.
@@ -223,9 +224,9 @@ fn the_model_download_shows_in_the_file_row() {
     });
     let mut rig = Rig::with(Arc::new(FakeTranscriber(joel_ellie())), Some(ensure), |_| {});
     let a = wav(rig.dir(), "a.wav");
-    rig.drop(vec![a]);
+    rig.drop(vec![a.clone()]);
     rig.until("the download shows", |s| s.transcribe.download.is_some());
-    assert_eq!(rig.text("status-0"), "Downloading the speech model… 37%");
+    assert_eq!(rig.text(&format!("{}/status", file_key(&a))), "Downloading the speech model… 37%");
     release_tx.send(()).unwrap();
     rig.until("the file is done", |s| done(s, 0).is_some());
     assert_eq!(rig.rt.state.transcribe.download, None);
@@ -255,8 +256,18 @@ fn clicking_a_difference_moves_the_playhead() {
     rig.tap("script");
     rig.rt.paste("Joel ve Ellie");
     rig.until("the diff is ready", |s| !s.transcribe.diff.is_empty());
-    let k = rig.rt.state.transcribe.diff.iter().position(|op| matches!(op, jeuvoice_core::script_diff::DiffOp::Missing { .. })).unwrap();
-    rig.tap(&format!("diff-{k}"));
+    let script = rig
+        .rt
+        .state
+        .transcribe
+        .diff
+        .iter()
+        .find_map(|op| match op {
+            jeuvoice_core::script_diff::DiffOp::Missing { script } => Some(*script),
+            _ => None,
+        })
+        .expect("a Missing word");
+    rig.tap(&format!("diff-missing-{script}"));
     assert_eq!(rig.rt.state.transcribe.view.playhead, 0.8, "the playhead jumps to \"Ellie\"");
 }
 
